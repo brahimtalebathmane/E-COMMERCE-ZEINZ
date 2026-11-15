@@ -28,7 +28,6 @@ export type DashboardData = {
   activeProducts: number;
   pipeline: {
     research: number;
-    ready: number;
     winner: number;
     failed: number;
   };
@@ -221,22 +220,17 @@ export function DashboardHome({
               <AdminCard title={a.dashboard.pipelineTitle}>
                 <div className="space-y-2">
                   <PipelineStat
-                    label={a.dashboard.pipelineResearch}
+                    label={a.productStatus.research}
                     value={data.pipeline.research}
                     tone="bg-slate-400"
                   />
                   <PipelineStat
-                    label={a.dashboard.pipelineReady}
-                    value={data.pipeline.ready}
-                    tone="bg-amber-400"
-                  />
-                  <PipelineStat
-                    label={a.dashboard.pipelineWinner}
+                    label={a.productStatus.winner}
                     value={data.pipeline.winner}
                     tone="bg-emerald-400"
                   />
                   <PipelineStat
-                    label={a.dashboard.pipelineFailed}
+                    label={a.productStatus.failed}
                     value={data.pipeline.failed}
                     tone="bg-red-400"
                   />

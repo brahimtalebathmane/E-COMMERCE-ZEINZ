@@ -54,10 +54,6 @@ export const adminAr = {
     kpiPending: "بانتظار المعالجة",
     kpiActiveProducts: "منتجات نشطة",
     pipelineTitle: "خط إنتاج المنتجات",
-    pipelineResearch: "بحث وتقصي",
-    pipelineReady: "قيد الاختبار",
-    pipelineWinner: "فائز / نشط",
-    pipelineFailed: "فاشل",
     recentTitle: "أحدث الطلبات",
     recentEmpty: "لا توجد طلبات بعد.",
     recentViewAll: "عرض كل الطلبات",
@@ -144,6 +140,12 @@ export const adminAr = {
     view: "عرض",
     noProducts: "لا توجد منتجات بعد.",
   },
+  /** Product pipeline statuses (migration 080). */
+  productStatus: {
+    research: "بحث وتقصي",
+    winner: "فائزة",
+    failed: "فاشلة",
+  },
   pipeline: {
     image: "الصورة",
     sourcingType: "نوع التوريد",
@@ -151,15 +153,12 @@ export const adminAr = {
     codMargin: "هامش COD المتوقع",
     marginLabel: "الهامش",
     marginUnset: "أدخل سعر التكلفة",
-    moveToTest: "نقل إلى مرحلة الاختبار",
     setupLanding: "إعداد صفحة الهبوط",
     priceColumn: "السعر",
-    markWinner: "فائز / نشط",
-    markFailed: "فاشل",
-    stage: "المرحلة",
-    statusReady: "جاهز للاختبار",
-    statusTesting: "قيد الاختبار",
-    emptyTab: "لا توجد منتجات في هذه المرحلة.",
+    markWinner: "فائزة",
+    markFailed: "فاشلة",
+    backToResearch: "إعادة إلى البحث",
+    emptyTab: "لا توجد منتجات في هذه الحالة.",
     statusUpdateFailed: "تعذر تحديث حالة المنتج",
     delete: "حذف",
     deleteConfirm:
@@ -175,7 +174,7 @@ export const adminAr = {
     slugHint:
       "يُولَّد المسار تلقائياً من الاسم عند الإنشاء. يمكنك تخصيصه لاحقاً من إعداد صفحة الهبوط أو تعديل المنتج.",
     researchHint:
-      "أدخل بيانات التوريد والتسعير فقط. بعد الحفظ، أكمل صفحة الهبوط من تبويب «البحث والتقصي».",
+      "أدخل بيانات التوريد والتسعير فقط. بعد الحفظ، أكمل صفحة الهبوط من تبويب «بحث وتقصي».",
   },
   researchForm: {
     title: "بيانات المنتج — مرحلة البحث",
@@ -200,12 +199,11 @@ export const adminAr = {
   landingSetup: {
     title: "إعداد صفحة الهبوط",
     subtitle:
-      "جميع الحقول اختيارية — يمكنك حفظ التقدم في أي وقت وإكمال الصفحة لاحقاً. الحفظ لا يغيّر مرحلة المنتج في خط الإنتاج؛ استخدم «إنهاء البحث» عند الجاهزية للاختبار.",
+      "جميع الحقول اختيارية — يمكنك حفظ التقدم في أي وقت وإكمال الصفحة لاحقاً. الحفظ لا يغيّر حالة المنتج.",
     backToPipeline: "العودة إلى المنتجات",
     cost: "التكلفة",
     displayCurrency: "العملة المعروضة",
     submit: "حفظ إعدادات صفحة الهبوط",
-    completeResearch: "إنهاء البحث والنقل إلى جاهز للاختبار",
     saving: "جاري الحفظ…",
   },
   editProduct: {
@@ -687,13 +685,8 @@ export const adminAr = {
     pricePlaceholder: "مثال: 1000",
     sectionPipeline: "البحث والاختبار",
     sectionPipelineHint:
-      "حالة الاختبار تحدد ظهور المنتج في المتجر (الفائز فقط). سعر التكلفة يُستخدم لحساب هامش COD في لوحة الإدارة.",
-    testStatus: "مرحلة الاختبار",
-    testStatusUnderResearch: "بحث وتقصي",
-    testStatusReady: "جاهز للاختبار",
-    testStatusTesting: "قيد الاختبار",
-    testStatusWinner: "فائز / نشط",
-    testStatusFailed: "فاشل",
+      "الحالة تحدد ظهور المنتج في الصفحة الرئيسية للمتجر (الفائزة فقط). التغييرات المسموحة: بحث ← فائزة أو فاشلة، فائزة ← فاشلة، فاشلة ← بحث. سعر التكلفة يُستخدم لحساب هامش COD في لوحة الإدارة.",
+    testStatus: "حالة المنتج",
     sourcingType: "نوع التوريد",
     sourcingTypeUnset: "— غير محدد —",
     sourcingLocal: "محلي",

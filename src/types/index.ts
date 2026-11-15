@@ -14,12 +14,8 @@ export type FAQ = {
 
 export type Spec = { label: string; value: string };
 
-export type ProductTestingStatus =
-  | "under_research"
-  | "ready_for_test"
-  | "testing"
-  | "winner"
-  | "failed";
+/** Product pipeline status (migration 080). Allowed changes: src/lib/product-test-status.ts. */
+export type ProductTestingStatus = "research" | "winner" | "failed";
 
 export type ProductSourcingType = "local" | "import";
 
@@ -200,8 +196,8 @@ export type CountryAdminRow = CountryRow & {
 };
 
 /**
- * Landing sections that may be empty while `test_status === 'under_research'`.
- * Populated when completing landing setup.
+ * Landing sections that may be empty while a product is in research.
+ * Filled in from the landing setup page.
  */
 export type ProductLandingContentFields = {
   description_ar?: string;

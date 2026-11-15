@@ -1,4 +1,5 @@
 import type { ProductTestingStatus, ProductSourcingType } from "@/types";
+import { adminAr } from "@/locales/admin-ar";
 
 /** Selling price used for COD margin (discount when set). */
 export function effectiveSellingPrice(
@@ -41,12 +42,12 @@ export function sourcingTypeLabel(
   return "—";
 }
 
+/** One tab per pipeline status (migration 080). */
 export const PIPELINE_TABS = [
-  { id: "research" as const, label: "البحث والتقصي" },
-  { id: "ready" as const, label: "جاهز للاختبار" },
-  { id: "winner" as const, label: "المنتجات النشطة / الفائزة" },
-  { id: "failed" as const, label: "غير صالحة / الفاشلة" },
-];
+  { id: "research" as const, label: adminAr.productStatus.research },
+  { id: "winner" as const, label: adminAr.productStatus.winner },
+  { id: "failed" as const, label: adminAr.productStatus.failed },
+] satisfies { id: ProductTestingStatus; label: string }[];
 
 export type PipelineTabId = (typeof PIPELINE_TABS)[number]["id"];
 
@@ -54,18 +55,5 @@ export function filterProductsByTab<T extends { test_status: ProductTestingStatu
   rows: T[],
   tab: PipelineTabId,
 ): T[] {
-  switch (tab) {
-    case "research":
-      return rows.filter((p) => p.test_status === "under_research");
-    case "ready":
-      return rows.filter(
-        (p) => p.test_status === "ready_for_test" || p.test_status === "testing",
-      );
-    case "winner":
-      return rows.filter((p) => p.test_status === "winner");
-    case "failed":
-      return rows.filter((p) => p.test_status === "failed");
-    default:
-      return rows;
-  }
+  return rows.filter((p) => p.test_status === tab);
 }

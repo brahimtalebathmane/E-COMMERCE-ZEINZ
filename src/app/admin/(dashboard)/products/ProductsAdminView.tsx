@@ -22,6 +22,7 @@ import {
   sourcingTypeLabel,
   type PipelineTabId,
 } from "@/lib/product-pipeline";
+import { isLandingVisible, nextProductTestStatuses } from "@/lib/product-test-status";
 import type { ProductTestingStatus } from "@/types";
 
 type Props = {
@@ -137,45 +138,55 @@ function PipelineActions({
   onStatus: (id: string, status: ProductTestingStatus) => void;
   onDelete: (id: string) => void;
 }) {
-  const canViewLanding = Boolean(row.slug) && row.test_status !== "failed";
+  const canViewLanding = Boolean(row.slug) && isLandingVisible(row.test_status);
 
   return (
     <div className="flex w-full flex-wrap items-stretch gap-2 sm:items-center sm:justify-end">
-      {tab === "research" || tab === "ready" ? (
+      {tab === "research" ? (
         <AdminLinkButton
-          href={
-            tab === "research"
-              ? `/admin/products/${row.id}/landing-setup`
-              : `/admin/products/${row.id}/edit`
-          }
+          href={`/admin/products/${row.id}/landing-setup`}
           variant="primary"
           className="w-full !px-3 !text-xs sm:w-auto"
         >
           {a.pipeline.setupLanding}
         </AdminLinkButton>
       ) : null}
-      {tab === "ready" ? (
-        <>
+      {nextProductTestStatuses(row.test_status).map((next) =>
+        next === "winner" ? (
           <AdminButton
+            key={next}
             type="button"
             variant="sm-ghost"
             disabled={busy}
-            onClick={() => onStatus(row.id, "winner")}
+            onClick={() => onStatus(row.id, next)}
             className="flex-1 !border-emerald-400/40 !bg-emerald-400/10 !text-[var(--success)] hover:!bg-emerald-400/20 sm:flex-none"
           >
             {a.pipeline.markWinner}
           </AdminButton>
+        ) : next === "failed" ? (
           <AdminButton
+            key={next}
             type="button"
             variant="danger"
             disabled={busy}
-            onClick={() => onStatus(row.id, "failed")}
+            onClick={() => onStatus(row.id, next)}
             className="flex-1 sm:flex-none"
           >
             {a.pipeline.markFailed}
           </AdminButton>
-        </>
-      ) : null}
+        ) : (
+          <AdminButton
+            key={next}
+            type="button"
+            variant="sm-ghost"
+            disabled={busy}
+            onClick={() => onStatus(row.id, next)}
+            className="flex-1 sm:flex-none"
+          >
+            {a.pipeline.backToResearch}
+          </AdminButton>
+        ),
+      )}
       {canViewLanding ? (
         <AdminLinkButton
           href={`/${row.slug}`}
@@ -224,17 +235,10 @@ export function ProductsAdminView({ products, currency }: Props) {
   const counts = useMemo(() => {
     const c: Record<PipelineTabId, number> = {
       research: 0,
-      ready: 0,
       winner: 0,
       failed: 0,
     };
-    for (const p of products) {
-      if (p.test_status === "under_research") c.research += 1;
-      else if (p.test_status === "ready_for_test" || p.test_status === "testing")
-        c.ready += 1;
-      else if (p.test_status === "winner") c.winner += 1;
-      else if (p.test_status === "failed") c.failed += 1;
-    }
+    for (const p of products) c[p.test_status] += 1;
     return c;
   }, [products]);
 
@@ -354,21 +358,13 @@ export function ProductsAdminView({ products, currency }: Props) {
                       <span className="text-sm font-bold tabular-nums text-[var(--foreground)]" dir="ltr">
                         {price(p)}
                       </span>
-                      {tab === "research" ? <MarginBadge row={p} /> : null}
-                      {tab === "ready" ? (
+                      {tab === "research" ? (
+                        <MarginBadge row={p} />
+                      ) : (
                         <AdminBadge hue={productPipelineHue(p.test_status)} size="sm">
-                          {p.test_status === "testing"
-                            ? a.pipeline.statusTesting
-                            : a.pipeline.statusReady}
+                          {a.productStatus[p.test_status]}
                         </AdminBadge>
-                      ) : null}
-                      {(tab === "winner" || tab === "failed") ? (
-                        <AdminBadge hue={productPipelineHue(p.test_status)} size="sm">
-                          {p.test_status === "winner"
-                            ? a.pipeline.markWinner
-                            : a.pipeline.markFailed}
-                        </AdminBadge>
-                      ) : null}
+                      )}
                     </div>
                   </div>
                 </div>
@@ -406,9 +402,6 @@ export function ProductsAdminView({ products, currency }: Props) {
                         <th className="px-4 py-3 text-start">{a.products.name}</th>
                         <th className="px-4 py-3 text-start">{a.products.slug}</th>
                         <th className="px-4 py-3 text-start">{a.products.price}</th>
-                        {tab === "ready" ? (
-                          <th className="px-4 py-3 text-start">{a.pipeline.stage}</th>
-                        ) : null}
                         <th className="px-4 py-3" />
                       </>
                     )}
@@ -449,13 +442,6 @@ export function ProductsAdminView({ products, currency }: Props) {
                         <td className="px-4 py-3 tabular-nums" dir="ltr">
                           {price(p)}
                         </td>
-                        {tab === "ready" ? (
-                          <td className="px-4 py-3 text-xs text-[var(--muted)]">
-                            {p.test_status === "testing"
-                              ? a.pipeline.statusTesting
-                              : a.pipeline.statusReady}
-                          </td>
-                        ) : null}
                         <td className="px-4 py-3 text-end">
                           <PipelineActions
                             row={p}

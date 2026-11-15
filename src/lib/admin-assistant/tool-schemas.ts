@@ -21,7 +21,7 @@ export const ADMIN_ASSISTANT_TOOLS = [
           },
           test_status: {
             type: "string",
-            enum: ["under_research", "ready_for_test", "testing", "winner", "failed"],
+            enum: ["research", "winner", "failed"],
             description: "Optional filter by pipeline test status.",
           },
           limit: { type: "number", description: "Max rows to return (default 20, max 50)." },
@@ -106,7 +106,7 @@ export const ADMIN_ASSISTANT_TOOLS = [
           slug: { type: "string", description: "URL slug; old slug is preserved for redirects." },
           test_status: {
             type: "string",
-            enum: ["under_research", "ready_for_test", "testing", "winner", "failed"],
+            enum: ["research", "winner", "failed"],
           },
           sourcing_type: { type: "string", enum: ["local", "import"] },
           sourcing_link: { type: "string" },
@@ -121,14 +121,14 @@ export const ADMIN_ASSISTANT_TOOLS = [
     function: {
       name: "update_product_test_status",
       description:
-        "Update only the research/pipeline test status of a product (under_research, ready_for_test, testing, winner, failed).",
+        "Update only the pipeline status of a product (research, winner, failed). Allowed changes: research -> winner or failed, winner -> failed, failed -> research.",
       parameters: {
         type: "object",
         properties: {
           product_id: { type: "string", description: "Product UUID." },
           test_status: {
             type: "string",
-            enum: ["under_research", "ready_for_test", "testing", "winner", "failed"],
+            enum: ["research", "winner", "failed"],
           },
         },
         required: ["product_id", "test_status"],

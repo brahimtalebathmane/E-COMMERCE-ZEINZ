@@ -5,14 +5,17 @@ import { allocateUniqueSlug, resolveProductSlugFields } from "@/lib/product-slug
 import { normalizeMetaPixelId } from "@/lib/meta-pixel-id";
 import { updateOrderStatusWithEffects } from "@/lib/orders/update-status";
 import type { OrderStatus, ProductSourcingType, ProductTestingStatus } from "@/types";
+import {
+  canChangeProductTestStatus,
+  isProductTestStatus,
+  parseProductTestStatus,
+} from "@/lib/product-test-status";
 
-const TEST_STATUSES: ProductTestingStatus[] = [
-  "under_research",
-  "ready_for_test",
-  "testing",
-  "winner",
-  "failed",
-];
+function statusChangeError(from: unknown, to: ProductTestingStatus): string | null {
+  return canChangeProductTestStatus(parseProductTestStatus(from), to)
+    ? null
+    : "This status change is not allowed. Allowed: research -> winner or failed, winner -> failed, failed -> research.";
+}
 
 const ORDER_STATUSES: OrderStatus[] = [
   "pending",
@@ -85,7 +88,7 @@ async function listProducts(ctx: AdminToolContext, args: ToolResult): Promise<To
     .limit(limit);
 
   const testStatus = asTrimmed(args.test_status);
-  if (testStatus && (TEST_STATUSES as string[]).includes(testStatus)) {
+  if (testStatus && isProductTestStatus(testStatus)) {
     query = query.eq("test_status", testStatus);
   }
 
@@ -223,7 +226,7 @@ async function createProduct(ctx: AdminToolContext, args: ToolResult): Promise<T
     sticky_footer_cta_bg_color: "",
     sticky_footer_cta_text_color: "",
     sticky_footer_show_timer: true,
-    test_status: "under_research" as const,
+    test_status: "research" as const,
     sourcing_type: sourcingType,
     sourcing_link: sourcingLink,
     cost_price: costPrice,
@@ -247,7 +250,7 @@ async function updateProduct(ctx: AdminToolContext, args: ToolResult): Promise<T
 
   const { data: existing, error: fetchErr } = await ctx.supabase
     .from("products")
-    .select("id, slug, old_slugs")
+    .select("id, slug, old_slugs, test_status")
     .eq("id", productId)
     .eq("country_id", ctx.countryId)
     .maybeSingle();
@@ -325,9 +328,11 @@ async function updateProduct(ctx: AdminToolContext, args: ToolResult): Promise<T
 
   if ("test_status" in args) {
     const status = asTrimmed(args.test_status);
-    if (!status || !(TEST_STATUSES as string[]).includes(status)) {
+    if (!status || !isProductTestStatus(status)) {
       return fail("test_status is invalid.");
     }
+    const notAllowed = statusChangeError(existing.test_status, status);
+    if (notAllowed) return fail(notAllowed);
     updates.test_status = status;
     changed.push("test_status");
   }
@@ -395,7 +400,7 @@ async function updateProductTestStatus(
   const productId = asTrimmed(args.product_id);
   const status = asTrimmed(args.test_status);
   if (!productId) return fail("product_id is required.");
-  if (!status || !(TEST_STATUSES as string[]).includes(status)) {
+  if (!status || !isProductTestStatus(status)) {
     return fail("test_status is invalid.");
   }
 
@@ -408,13 +413,19 @@ async function updateProductTestStatus(
 
   if (fetchErr) return fail(fetchErr.message);
   if (!existing) return fail("Product not found.");
+  const notAllowed = statusChangeError(existing.test_status, status);
+  if (notAllowed) return fail(notAllowed);
 
-  const { error: updateErr } = await ctx.supabase
+  const { data: changedRow, error: updateErr } = await ctx.supabase
     .from("products")
     .update({ test_status: status })
-    .eq("id", productId);
+    .eq("id", productId)
+    .eq("test_status", existing.test_status)
+    .select("id")
+    .maybeSingle();
 
   if (updateErr) return fail(updateErr.message);
+  if (!changedRow) return fail("The product status changed meanwhile; read it again before changing it.");
 
   revalidatePath("/");
   revalidatePath("/admin/products");

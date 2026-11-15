@@ -431,7 +431,16 @@ with c(num, file, kind, obj, detail, extra) as (values
   ('078','078_product_ad_sets.sql','trigger','trg_product_ad_campaigns_exclusion',null,null),
   ('078','078_product_ad_sets.sql','column','product_ad_campaign_unlinks','meta_adset_id',null),
   ('078','078_product_ad_sets.sql','table','ad_account_spend_daily',null,null),
-  ('078','078_product_ad_sets.sql','policy','ad_account_spend_daily','ad_account_spend_daily_select',null)
+  ('078','078_product_ad_sets.sql','policy','ad_account_spend_daily','ad_account_spend_daily_select',null),
+  -- 079
+  ('079','079_public_views_select_only.sql','anon_read_only','products_public',null,null),
+  ('079','079_public_views_select_only.sql','anon_read_only','countries_public',null,null),
+  -- 080
+  ('080','080_product_status_three.sql','enum','product_testing_status',null,'research,winner,failed'),
+  ('080','080_product_status_three.sql','column','products','test_status_legacy',null),
+  ('080','080_product_status_three.sql','view','products_public',null,null),
+  ('080','080_product_status_three.sql','index','products_test_status_idx',null,null),
+  ('080','080_product_status_three.sql','index','products_test_status_created_at_idx',null,null)
 ),
 notes(file, note) as (values
   ('004_product_whatsapp_e164.sql', 'Was deleted from the repo; restored from git 2026-10-06.'),
@@ -496,6 +505,18 @@ ev as (
         where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = c.obj)
       when 'anon_no_exec' then coalesce(
         not has_function_privilege('anon', to_regprocedure(c.obj)::oid, 'EXECUTE'), false)
+      -- SELECT for anon and authenticated, and no write privilege for either.
+      when 'anon_read_only' then case when to_regclass('public.' || c.obj) is null then false else
+        has_table_privilege('anon', 'public.' || c.obj, 'SELECT')
+        and has_table_privilege('authenticated', 'public.' || c.obj, 'SELECT')
+        and not has_table_privilege('anon', 'public.' || c.obj, 'INSERT,UPDATE,DELETE,TRUNCATE')
+        and not has_table_privilege('authenticated', 'public.' || c.obj, 'INSERT,UPDATE,DELETE,TRUNCATE')
+        end
+      -- Enum labels, in order, exactly equal to extra (comma separated).
+      when 'enum' then coalesce((select string_agg(e.enumlabel, ',' order by e.enumsortorder)
+        from pg_enum e join pg_type ty on ty.oid = e.enumtypid
+        join pg_namespace n on n.oid = ty.typnamespace
+        where n.nspname = 'public' and ty.typname = c.obj) = c.extra, false)
       -- Data checks: only run the count when the column it reads exists, so a
       -- missing earlier migration reports "no" instead of aborting the script.
       when 'data_zero' then case

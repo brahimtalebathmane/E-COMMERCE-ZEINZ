@@ -15,6 +15,7 @@ import {
   type ProfitOrderInput,
 } from "@/lib/analytics/profit";
 import type { OrderStatus } from "@/types";
+import { parseProductTestStatus } from "@/lib/product-test-status";
 import { DashboardHome, type DashboardData, type DashboardVisibility } from "./DashboardHome";
 
 export const dynamic = "force-dynamic";
@@ -192,15 +193,11 @@ export default async function AdminHomePage() {
     if (o.status === "pending") pendingOrders += 1;
   }
 
-  const pipeline = { research: 0, ready: 0, winner: 0, failed: 0 };
+  const pipeline = { research: 0, winner: 0, failed: 0 };
   if (canManageProducts) {
     for (const p of productRows) {
       if (p.deleted_at != null) continue;
-      const st = p.test_status;
-      if (st === "winner") pipeline.winner += 1;
-      else if (st === "failed") pipeline.failed += 1;
-      else if (st === "ready_for_test" || st === "testing") pipeline.ready += 1;
-      else pipeline.research += 1;
+      pipeline[parseProductTestStatus(p.test_status)] += 1;
     }
   }
 

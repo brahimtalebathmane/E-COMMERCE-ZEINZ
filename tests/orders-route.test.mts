@@ -219,6 +219,20 @@ test("affiliate product whose country has no currency: refused, nothing inserted
   assert.equal(db.rows("orders").length, 0);
 });
 
+test("research product accepts storefront orders (SA/KW affiliates are in research)", async () => {
+  db.rows("products").find((p) => p.id === OWNED_PRODUCT)!.test_status = "research";
+  const res = await POST(request({ product_id: OWNED_PRODUCT, customer_name: "Ali", phone: "+22246123456" }));
+  assert.equal(res.status, 200);
+  assert.equal(db.rows("orders").length, 1);
+});
+
+test("failed product: 403, nothing inserted", async () => {
+  db.rows("products").find((p) => p.id === OWNED_PRODUCT)!.test_status = "failed";
+  const res = await POST(request({ product_id: OWNED_PRODUCT, customer_name: "Ali", phone: "+22246123456" }));
+  assert.equal(res.status, 403);
+  assert.equal(db.rows("orders").length, 0);
+});
+
 test("archived product: 404, nothing inserted", async () => {
   db.rows("products").find((p) => p.id === OWNED_PRODUCT)!.deleted_at = new Date().toISOString();
   const res = await POST(request({ product_id: OWNED_PRODUCT, customer_name: "Ali", phone: "+22246123456" }));

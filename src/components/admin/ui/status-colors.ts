@@ -68,11 +68,8 @@ export function orderStatusHue(status: OrderStatus): StatusHue {
 
 export function productPipelineHue(status: ProductTestingStatus): StatusHue {
   switch (status) {
-    case "under_research":
+    case "research":
       return "slate";
-    case "ready_for_test":
-    case "testing":
-      return "amber";
     case "winner":
       return "emerald";
     case "failed":

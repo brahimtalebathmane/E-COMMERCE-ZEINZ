@@ -1,19 +1,5 @@
-import type { ProductAdminRow, ProductRow, ProductSourcingType, ProductTestingStatus } from "@/types";
-
-const TEST_STATUSES: ProductTestingStatus[] = [
-  "under_research",
-  "ready_for_test",
-  "testing",
-  "winner",
-  "failed",
-];
-
-function parseTestStatus(raw: unknown): ProductTestingStatus {
-  if (typeof raw === "string" && (TEST_STATUSES as string[]).includes(raw)) {
-    return raw as ProductTestingStatus;
-  }
-  return "under_research";
-}
+import type { ProductAdminRow, ProductRow, ProductSourcingType } from "@/types";
+import { parseProductTestStatus } from "@/lib/product-test-status";
 
 function parseSourcingType(raw: unknown): ProductSourcingType | null {
   if (raw === "local" || raw === "import") return raw;
@@ -150,7 +136,7 @@ export function mapProductRow(row: Record<string, unknown>): ProductAdminRow {
     contact_lines_ar: (row.contact_lines_ar as string[]) ?? [],
     contact_lines_fr: (row.contact_lines_fr as string[]) ?? [],
     meta_pixel_id: normalizeMetaPixelId(extractMetaPixelIdFromRow(row)),
-    test_status: parseTestStatus(row.test_status),
+    test_status: parseProductTestStatus(row.test_status),
     sourcing_type: parseSourcingType(row.sourcing_type),
     sourcing_link: (row.sourcing_link as string) ?? "",
     cost_price:

@@ -32,7 +32,7 @@ export default async function EditProductPage({ params }: PageProps) {
       <AdminPageHeader
         title={a.editProduct.title}
         actions={
-          product.test_status === "under_research" ? (
+          product.test_status === "research" ? (
             <AdminLinkButton href={`/admin/products/${id}/landing-setup`} variant="ghost">
               {a.pipeline.setupLanding}
             </AdminLinkButton>

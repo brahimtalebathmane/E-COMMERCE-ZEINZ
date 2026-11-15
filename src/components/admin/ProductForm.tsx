@@ -12,8 +12,8 @@ import type {
   CountryRow,
 } from "@/types";
 import { AFFILIATE_COUNTRIES } from "@/lib/countries";
+import { nextProductTestStatuses } from "@/lib/product-test-status";
 import {
-  completeLandingSetupAction,
   createProductAction,
   deleteProductAction,
   saveLandingConfigurationAction,
@@ -174,8 +174,10 @@ export function ProductForm({ mode, initial, countries }: Props) {
     initial?.discount_price != null ? String(initial.discount_price) : "",
   );
   const [displayCurrency, setDisplayCurrency] = useState(initial?.display_currency ?? "");
+  // Status as saved: the dropdown offers it plus the allowed changes from it.
+  const initialTestStatus: ProductTestingStatus = initial?.test_status ?? "research";
   const [testStatus, setTestStatus] = useState<ProductTestingStatus>(
-    initial?.test_status ?? "under_research",
+    initial?.test_status ?? "research",
   );
   const [sourcingType, setSourcingType] = useState<ProductSourcingType | "">(
     initial?.sourcing_type ?? "",
@@ -644,28 +646,6 @@ export function ProductForm({ mode, initial, countries }: Props) {
     }
   }
 
-  async function onCompleteResearch(e: React.MouseEvent) {
-    e.preventDefault();
-    if (!initial || mode !== "landing-setup" || initial.test_status !== "under_research") {
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    try {
-      const payload = buildPayload();
-      const result = await completeLandingSetupAction(initial.id, payload);
-      if (!result.ok) {
-        throw new Error(result.error);
-      }
-      router.push("/admin/products");
-      router.refresh();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : a.productForm.failedSave);
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function onDelete() {
     if (!initial || mode !== "edit") return;
     if (!confirm(a.productForm.deleteConfirm)) {
@@ -1031,13 +1011,12 @@ export function ProductForm({ mode, initial, countries }: Props) {
                   setTestStatus(e.target.value as ProductTestingStatus)
                 }
               >
-                <option value="under_research">
-                  {a.productForm.testStatusUnderResearch}
-                </option>
-                <option value="ready_for_test">{a.productForm.testStatusReady}</option>
-                <option value="testing">{a.productForm.testStatusTesting}</option>
-                <option value="winner">{a.productForm.testStatusWinner}</option>
-                <option value="failed">{a.productForm.testStatusFailed}</option>
+                {/* The saved status plus the changes allowed from it. */}
+                {[initialTestStatus, ...nextProductTestStatuses(initialTestStatus)].map((status) => (
+                  <option key={status} value={status}>
+                    {a.productStatus[status]}
+                  </option>
+                ))}
               </select>
             </div>
             <div>
@@ -1655,16 +1634,6 @@ export function ProductForm({ mode, initial, countries }: Props) {
                 ? a.productForm.create
                 : a.productForm.saveChanges}
         </button>
-        {mode === "landing-setup" && initial?.test_status === "under_research" ? (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={(e) => void onCompleteResearch(e)}
-            className="admin-btn-ghost w-full sm:w-auto"
-          >
-            {a.landingSetup.completeResearch}
-          </button>
-        ) : null}
         {mode === "edit" ? (
           <button
             type="button"

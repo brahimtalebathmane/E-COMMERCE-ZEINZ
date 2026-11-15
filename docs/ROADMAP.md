@@ -47,6 +47,8 @@ after creating stand-ins: roles anon/authenticated/service_role, schema `auth`
 | 4. Phase D reconciliation | `phase-d` → main | done | none (code only) | `7f6b61e` (2026-10-07) |
 | LeadSubmitted (WhatsApp funnel) | `lead-submitted` → main | done | 077 (2026-11-10 13:35 UTC) | `565eb2a` (2026-11-10 ~15:05 UTC) |
 | Ad set linking (ad spend fix) | `adset-linking` → main | done | 078 (2026-11-10 21:50 UTC) | `010a9d7` (2026-11-10 21:55 UTC) |
+| Public views read-only (security) | `product-statuses` | done | 079 (2026-11-15 11:48 UTC) | — (no code change) |
+| Product statuses (3) + WhatsApp-only | `product-statuses` | change 1 done; change 2 not started | 080 pending (apply right before the push) | — |
 | 5. Admin redesign (mobile-first) | `stage-5-redesign` | direction approved; push 1 (tokens, system font, 16px/44pt, tab bar, More sheet) pushed; next: push 2 orders list | none planned | — |
 
 ## Stage 1 — follow-ups
@@ -127,6 +129,18 @@ on 2026-11-10 the account spent ~$25, the app recorded $2.15 (production, read-o
 - [x] Owner: "backup done, apply" → 078 applied 2026-11-10 21:50 UTC, verified (tables, indexes, policies, RLS, 2 triggers, definer function, no anon grants, 27 campaign links unchanged, CLI history still 37).
 - [x] Owner approved → fast-forward main to `adset-linking` → pushed `010a9d7` (tsc + 116 tests re-run on main first). Railway deployment success.
 - [ ] Post-deploy: owner links each new ad set to its product; Nov 10 total in the app ≈ Ads Manager (~$25); unattributed card empty or ~0. Not yet checked on an iPhone screen (the page needs 078 on production).
+
+## Product statuses (3) and WhatsApp-only products — owner-approved 2026-11-15
+
+Pauses the Meta ads recommendation engine (resumes after this is merged; Phase 0
+report done 2026-11-14). Branch `product-statuses`, one gate per step.
+
+- [x] 079 (security, found during exploration): `products_public` / `countries_public` were auto-updatable, postgres-owned views with Supabase's default ALL grants, so the anon key could write products and countries through them. 079 keeps SELECT only. No app code writes through them. PGlite reproduces the hole and the fix (`views-079.mjs`).
+- [x] Owner: "backup done, apply" → 079 applied 2026-11-15 11:48 UTC, verified (grants, PostgREST anon reads 200 / writes 401, storefront 200, CLI history 37).
+- [x] Change 1 code: `research` / `winner` / `failed` (بحث وتقصي / فائزة / فاشلة). Allowed changes only research→winner, research→failed, winner→failed, failed→research (`src/lib/product-test-status.ts`), enforced in the list buttons, the edit form, the server actions (compare-and-set) and the admin assistant. Storefront: page for every status but failed; storefront orders for research + winner (SA/KW affiliates are research); home lists winner only. "Complete research" step removed (it only moved to ready_for_test).
+- [x] 080: new enum, old value kept in `test_status_legacy`, view rebuilt identically; down in `supabase/rollbacks/`. PGlite `statuses-080.mjs`: up → down → up identical; changes made after 080 survive the down.
+- [ ] Owner approval of change 1 → 080 applied right before the push (few-minute window: product creation / status changes fail and research storefront orders are refused until Netlify publishes; WhatsApp sales unaffected).
+- [ ] Change 2 (081 `ad_destination` landing_page | whatsapp_only, redirect to wa.me, default whatsapp_only for new local-operations products) — drafted and PGlite-tested in the plan, not in the repo yet.
 
 ## Stage 5 — Admin redesign: fast, smooth, mobile-first (Apple-level quality)
 
@@ -214,3 +228,5 @@ Motion and feel
 - 2026-11-10: ad set linking on branch `adset-linking` (ad spend undercounted since 11-09: niche campaigns hold several products and could not be linked). Checks: tsc, lint (no errors), npm test 116/116, check:server-actions, next build, test:migrations 125/125. Migration 078 pending "backup done, apply".
 - 2026-11-10 21:50 UTC: 078 applied on production (owner said "backup done, apply"), verified; old code keeps working with it. NEXT: owner approval to merge `adset-linking` and push, then link the ad sets and check Nov 10 ≈ $25.
 - 2026-11-10 21:55 UTC: ad set linking pushed (`010a9d7`); Railway deployment success; Netlify reports nothing to GitHub — owner to confirm Published. The built-in browser is not signed in to the admin, so the iPhone-size check of the new panel is still open. NEXT: owner links the ad sets, then checks Nov 10 ≈ $25 and the unattributed card.
+- 2026-11-15: branch `product-statuses`. 079 (views read-only) + change 1 (three statuses, 080) done. Checks: tsc, lint (no errors), npm test 127/127, check:server-actions, next build, test:migrations 144/144. NEXT: owner "backup done, apply" for 079; owner review of change 1, then 080 + push together; then change 2.
+- 2026-11-15 11:48 UTC: 079 applied on production (owner said "backup done, apply"), verified. NEXT: owner review of change 1 (three statuses), then commit, 080 + push together; then change 2.

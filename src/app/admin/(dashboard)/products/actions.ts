@@ -22,6 +22,11 @@ import type {
 import { revalidatePath } from "next/cache";
 import type { ResearchProductPayload } from "./research-types";
 import {
+  canChangeProductTestStatus,
+  isProductTestStatus,
+  parseProductTestStatus,
+} from "@/lib/product-test-status";
+import {
   validateProductMediaUrls,
   type MediaUrlFieldEntry,
 } from "@/lib/media-url-validation";
@@ -132,13 +137,15 @@ export type ProductPayload = {
   affiliate_sell_price: number | null;
 };
 
-const TEST_STATUSES: ProductTestingStatus[] = [
-  "under_research",
-  "ready_for_test",
-  "testing",
-  "winner",
-  "failed",
-];
+/** Thrown when a status change is not one of the allowed transitions. */
+const STATUS_CHANGE_NOT_ALLOWED =
+  "تغيير الحالة غير مسموح. المسموح: بحث ← فائزة أو فاشلة، فائزة ← فاشلة، فاشلة ← بحث.";
+
+function assertStatusChangeAllowed(from: unknown, to: ProductTestingStatus) {
+  if (!canChangeProductTestStatus(parseProductTestStatus(from), to)) {
+    throw new Error(STATUS_CHANGE_NOT_ALLOWED);
+  }
+}
 
 function trimText(v: string): string {
   return v.trim();
@@ -245,7 +252,7 @@ function validateLandingProductPayloadFormats(payload: ProductPayload) {
     throw new Error("Discount price must be a valid positive number.");
   }
 
-  if (!TEST_STATUSES.includes(payload.test_status)) {
+  if (!isProductTestStatus(payload.test_status)) {
     throw new Error("Invalid product test status.");
   }
 
@@ -531,7 +538,7 @@ function researchInsertDefaults(
     sticky_footer_cta_bg_color: "",
     sticky_footer_cta_text_color: "",
     sticky_footer_show_timer: true,
-    test_status: "under_research" as const,
+    test_status: "research" as const,
     sourcing_type: payload.sourcing_type,
     sourcing_link: payload.sourcing_link.trim(),
     cost_price: payload.cost_price,
@@ -570,7 +577,7 @@ export async function updateResearchProductAction(
   if (fetchErr || !existing) {
     throw new Error("Product not found");
   }
-  if (existing.test_status !== "under_research") {
+  if (existing.test_status !== "research") {
     throw new Error("Research fields can only be edited while in research stage.");
   }
 
@@ -704,7 +711,7 @@ export async function updateProductTestStatusAction(
   id: string,
   test_status: ProductTestingStatus,
 ) {
-  if (!TEST_STATUSES.includes(test_status)) {
+  if (!isProductTestStatus(test_status)) {
     throw new Error("Invalid product test status.");
   }
 
@@ -712,20 +719,29 @@ export async function updateProductTestStatusAction(
 
   const { data: existing, error: fetchErr } = await supabase
     .from("products")
-    .select("slug")
+    .select("slug, test_status")
     .eq("id", id)
     .maybeSingle();
 
   if (fetchErr || !existing) {
     throw new Error("Product not found");
   }
+  assertStatusChangeAllowed(existing.test_status, test_status);
 
-  const { error } = await supabase
+  // Compare-and-set on the status read above, so two clicks can't chain an
+  // illegal change (e.g. winner -> failed -> research in one stale screen).
+  const { data: changed, error } = await supabase
     .from("products")
     .update({ test_status })
-    .eq("id", id);
+    .eq("id", id)
+    .eq("test_status", existing.test_status)
+    .select("id")
+    .maybeSingle();
 
   if (error) throw new Error(error.message);
+  if (!changed) {
+    throw new Error("تغيّرت حالة هذا المنتج للتو — حدّث الصفحة وحاول مجدداً.");
+  }
 
   revalidatePath("/");
   if (existing.slug) {
@@ -899,65 +915,6 @@ export async function saveLandingConfigurationAction(
   }
 }
 
-/** Saves full landing content and moves product from research to ready_for_test. */
-export async function completeLandingSetupAction(
-  id: string,
-  payload: ProductPayload,
-): Promise<ProductActionResult> {
-  try {
-    validateLandingSetupPayload(payload);
-    await assertProductMediaUrlsValid(payload);
-    const { supabase } = await assertPermission(PERMISSIONS.manage_products);
-
-    const { data: existing, error: fetchErr } = await supabase
-      .from("products")
-      .select("id, slug, old_slugs, test_status")
-      .eq("id", id)
-      .maybeSingle();
-
-    if (fetchErr || !existing) {
-      return { ok: false, error: "Product not found" };
-    }
-    if (existing.test_status !== "under_research") {
-      return {
-        ok: false,
-        error: "Landing setup is only available for products in research.",
-      };
-    }
-
-    const { slug, old_slugs } = await resolveProductSlugFields(
-      supabase,
-      payload.slug,
-      payload.name_ar,
-      {
-        id,
-        slug: String(existing.slug),
-        old_slugs: (existing.old_slugs as string[]) ?? [],
-      },
-    );
-
-    const { error } = await supabase
-      .from("products")
-      .update({
-        ...landingFieldsFromPayload(payload),
-        slug,
-        old_slugs,
-        test_status: "ready_for_test",
-      })
-      .eq("id", id);
-
-    if (error) {
-      return { ok: false, error: error.message };
-    }
-
-    revalidateProductPaths(String(existing.slug), slug);
-    revalidatePath(`/admin/products/${id}/landing-setup`);
-    return { ok: true };
-  } catch (error) {
-    return productActionFailure(error);
-  }
-}
-
 export async function updateProductAction(
   id: string,
   payload: ProductPayload,
@@ -969,13 +926,14 @@ export async function updateProductAction(
 
     const { data: existing, error: fetchErr } = await supabase
       .from("products")
-      .select("id, slug, old_slugs, country_id")
+      .select("id, slug, old_slugs, country_id, test_status")
       .eq("id", id)
       .maybeSingle();
 
     if (fetchErr || !existing) {
       return { ok: false, error: "Product not found" };
     }
+    assertStatusChangeAllowed(existing.test_status, payload.test_status);
 
     const pipelineFields = await pipelineFieldsFromPayload(supabase, payload);
     await assertCountryChangeAllowed(

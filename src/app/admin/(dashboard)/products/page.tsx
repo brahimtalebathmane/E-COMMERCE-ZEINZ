@@ -2,20 +2,14 @@ import { createClient } from "@/lib/supabase/server";
 import { getCountryScope } from "@/lib/auth/country-scope";
 import { ProductsAdminView } from "./ProductsAdminView";
 import type { AdminProductPipelineRow } from "./types";
-import type { ProductSourcingType, ProductTestingStatus } from "@/types";
+import type { ProductSourcingType } from "@/types";
+import { parseProductTestStatus } from "@/lib/product-test-status";
 
 export const dynamic = "force-dynamic";
 
 function mapPipelineRow(row: Record<string, unknown>): AdminProductPipelineRow {
   const mediaType = row.media_type === "video" ? "video" : "image";
-  const st = row.test_status;
-  const test_status: ProductTestingStatus =
-    st === "ready_for_test" ||
-    st === "testing" ||
-    st === "winner" ||
-    st === "failed"
-      ? st
-      : "under_research";
+  const test_status = parseProductTestStatus(row.test_status);
   const sourcingRaw = row.sourcing_type;
   const sourcing_type: ProductSourcingType | null =
     sourcingRaw === "local" || sourcingRaw === "import" ? sourcingRaw : null;
