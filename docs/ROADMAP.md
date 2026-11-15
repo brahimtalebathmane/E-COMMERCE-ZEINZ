@@ -48,7 +48,7 @@ after creating stand-ins: roles anon/authenticated/service_role, schema `auth`
 | LeadSubmitted (WhatsApp funnel) | `lead-submitted` → main | done | 077 (2026-11-10 13:35 UTC) | `565eb2a` (2026-11-10 ~15:05 UTC) |
 | Ad set linking (ad spend fix) | `adset-linking` → main | done | 078 (2026-11-10 21:50 UTC) | `010a9d7` (2026-11-10 21:55 UTC) |
 | Public views read-only (security) | `product-statuses` | done | 079 (2026-11-15 11:48 UTC) | — (no code change) |
-| Product statuses (3) + WhatsApp-only | `product-statuses` | change 1 done; change 2 not started | 080 pending (apply right before the push) | — |
+| Product statuses (3) + WhatsApp-only | `product-statuses` | change 1 done and live; change 2 not started | 080 (2026-11-15 11:54 UTC) | change 1 `673732e` (2026-11-15 11:54 UTC) |
 | 5. Admin redesign (mobile-first) | `stage-5-redesign` | direction approved; push 1 (tokens, system font, 16px/44pt, tab bar, More sheet) pushed; next: push 2 orders list | none planned | — |
 
 ## Stage 1 — follow-ups
@@ -139,7 +139,7 @@ report done 2026-11-14). Branch `product-statuses`, one gate per step.
 - [x] Owner: "backup done, apply" → 079 applied 2026-11-15 11:48 UTC, verified (grants, PostgREST anon reads 200 / writes 401, storefront 200, CLI history 37).
 - [x] Change 1 code: `research` / `winner` / `failed` (بحث وتقصي / فائزة / فاشلة). Allowed changes only research→winner, research→failed, winner→failed, failed→research (`src/lib/product-test-status.ts`), enforced in the list buttons, the edit form, the server actions (compare-and-set) and the admin assistant. Storefront: page for every status but failed; storefront orders for research + winner (SA/KW affiliates are research); home lists winner only. "Complete research" step removed (it only moved to ready_for_test).
 - [x] 080: new enum, old value kept in `test_status_legacy`, view rebuilt identically; down in `supabase/rollbacks/`. PGlite `statuses-080.mjs`: up → down → up identical; changes made after 080 survive the down.
-- [ ] Owner approval of change 1 → 080 applied right before the push (few-minute window: product creation / status changes fail and research storefront orders are refused until Netlify publishes; WhatsApp sales unaffected).
+- [x] Owner approved change 1 → committed `673732e` → 080 applied ~11:54 UTC, verified → main fast-forwarded and pushed 11:54:32 UTC (about 20 s after 080).
 - [ ] Change 2 (081 `ad_destination` landing_page | whatsapp_only, redirect to wa.me, default whatsapp_only for new local-operations products) — drafted and PGlite-tested in the plan, not in the repo yet.
 
 ## Stage 5 — Admin redesign: fast, smooth, mobile-first (Apple-level quality)
@@ -230,3 +230,4 @@ Motion and feel
 - 2026-11-10 21:55 UTC: ad set linking pushed (`010a9d7`); Railway deployment success; Netlify reports nothing to GitHub — owner to confirm Published. The built-in browser is not signed in to the admin, so the iPhone-size check of the new panel is still open. NEXT: owner links the ad sets, then checks Nov 10 ≈ $25 and the unattributed card.
 - 2026-11-15: branch `product-statuses`. 079 (views read-only) + change 1 (three statuses, 080) done. Checks: tsc, lint (no errors), npm test 127/127, check:server-actions, next build, test:migrations 144/144. NEXT: owner "backup done, apply" for 079; owner review of change 1, then 080 + push together; then change 2.
 - 2026-11-15 11:48 UTC: 079 applied on production (owner said "backup done, apply"), verified. NEXT: owner review of change 1 (three statuses), then commit, 080 + push together; then change 2.
+- 2026-11-15 11:54 UTC: 080 applied on production (owner said "backup done, apply + push"), verified; `673732e` pushed 11:54:32 UTC. Netlify published 11:56:26 UTC (window ~2 min, 0 orders in it); Railway deployment success 11:58:11 UTC. Storefront home, winner, research and affiliate pages 200 on the new build. Admin products page not checked in a browser (needs the owner signed in). NEXT: change 2 (WhatsApp-only, 081) on `product-statuses`.
