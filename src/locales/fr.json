@@ -113,13 +113,15 @@
     "fr": "FR"
   },
   "siteFooter": {
-    "brand": "Zaine",
+    "brand": "Zeina | ZAINE",
     "tagline": "Achetez en toute confiance — pages produit claires et assistance réactive.",
     "contactHeading": "Contact",
     "phone": "Téléphone",
     "whatsapp": "WhatsApp",
     "email": "E-mail",
+    "addressLabel": "Adresse :",
+    "address": "MGZ1 N 1153, Teyaret, Nouakchott Nord, Nouakchott, Mauritanie",
     "hoursHint": "Réponse pendant les heures ouvrables. Pour les demandes urgentes, privilégiez WhatsApp.",
-    "copyright": "© {{year}} Zaine. Tous droits réservés."
+    "copyright": "© {{year}} Zeina (Zaine). Tous droits réservés."
   }
 }
