@@ -16,21 +16,49 @@ import {
   AdminTableHead,
   AdminTableRow,
   AdminTd,
-  AdminTextarea,
   AdminTh,
   type StatusHue,
 } from "@/components/admin/ui";
 import { ConfirmDialog } from "@/components/admin/ConfirmDialog";
+import {
+  campaignTemplateIssue,
+  defaultParams,
+  renderTemplateBody,
+  stopButtonIndex,
+  type ParamSpec,
+} from "@/lib/whatsapp/campaign-template";
+import type { WaTemplateInfo } from "@/lib/whatsapp/wa-send-client";
 import type { AudienceType, CampaignRow, CampaignStatus, MarketingData, RecipientRow } from "./data";
-import type { RecipientListRow } from "./actions";
+import type { RecipientListRow, RecipientStatus } from "./actions";
 import {
   createCampaignAction,
   listCampaignRecipientsAction,
+  listMarketingTemplatesAction,
   previewAudienceAction,
   resumeCampaignAction,
   searchCustomersAction,
   sendCampaignAction,
 } from "./actions";
+
+const RECIPIENT_STATUS: Record<RecipientStatus, { hue: StatusHue; label: string }> = {
+  pending: { hue: "slate", label: a.marketing.recipientStatusPending },
+  sending: { hue: "sky", label: a.marketing.recipientStatusSending },
+  sent: { hue: "emerald", label: a.marketing.recipientStatusSent },
+  failed: { hue: "red", label: a.marketing.recipientStatusFailed },
+  skipped: { hue: "amber", label: a.marketing.recipientStatusSkipped },
+};
+
+const TIER: Record<string, string> = {
+  TIER_50: "50", TIER_250: "250", TIER_1K: "1000", TIER_2K: "2000", TIER_10K: "10000", TIER_100K: "100000",
+};
+
+function limitText(limit: string | null | undefined): string | null {
+  if (!limit || limit === "TIER_NOT_SET") return null;
+  if (limit === "TIER_UNLIMITED") return a.marketing.limitUnlimited;
+  return TIER[limit] ? `${TIER[limit]} ${a.marketing.limitUnit}` : limit;
+}
+
+const templateKey = (t: Pick<WaTemplateInfo, "name" | "language">) => `${t.name}|${t.language}`;
 
 const STATUS_HUE: Record<CampaignStatus, StatusHue> = {
   draft: "slate",
@@ -59,16 +87,18 @@ function formatDate(value: string): string {
   return Number.isNaN(d.getTime()) ? "—" : DATE_FORMATTER.format(d);
 }
 
+type SenderStatus = { connected?: boolean; qualityRating?: string | null; messagingLimit?: string | null };
+
 function SenderStatusBadge() {
-  const [connected, setConnected] = useState<boolean | null>(null);
+  const [status, setStatus] = useState<SenderStatus | null>(null);
   const [checking, setChecking] = useState(true);
 
   const check = useCallback(() => {
     setChecking(true);
     fetch("/api/admin/marketing-sender-status", { cache: "no-store" })
       .then((res) => res.json())
-      .then((json: { connected?: boolean }) => setConnected(Boolean(json.connected)))
-      .catch(() => setConnected(false))
+      .then((json: SenderStatus) => setStatus(json))
+      .catch(() => setStatus({ connected: false }))
       .finally(() => setChecking(false));
   }, []);
 
@@ -76,16 +106,29 @@ function SenderStatusBadge() {
     check();
   }, [check]);
 
+  const quality = status?.qualityRating ? a.marketing.quality[status.qualityRating as keyof typeof a.marketing.quality] ?? status.qualityRating : null;
+  const limit = limitText(status?.messagingLimit);
+
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex flex-wrap items-center gap-2">
       <span className="text-xs font-semibold text-[var(--muted)]">{a.marketing.senderStatusLabel}</span>
       {checking ? (
         <AdminBadge hue="slate" size="sm">…</AdminBadge>
-      ) : connected ? (
+      ) : status?.connected ? (
         <AdminBadge hue="emerald" size="sm">{a.marketing.senderConnected}</AdminBadge>
       ) : (
         <AdminBadge hue="red" size="sm">{a.marketing.senderDisconnected}</AdminBadge>
       )}
+      {!checking && status?.connected && quality ? (
+        <AdminBadge hue={status.qualityRating === "GREEN" ? "emerald" : status.qualityRating === "RED" ? "red" : "amber"} size="sm" dot={false}>
+          {a.marketing.qualityLabel}: {quality}
+        </AdminBadge>
+      ) : null}
+      {!checking && status?.connected && limit ? (
+        <AdminBadge hue="slate" size="sm" dot={false}>
+          {a.marketing.limitLabel}: {limit}
+        </AdminBadge>
+      ) : null}
       <button
         type="button"
         onClick={check}
@@ -101,9 +144,45 @@ function SenderStatusBadge() {
 export function MarketingView({ data }: { data: MarketingData }) {
   const router = useRouter();
 
-  const [messageText, setMessageText] = useState("");
+  const [templates, setTemplates] = useState<WaTemplateInfo[] | null>(null);
+  const [templatesError, setTemplatesError] = useState<string | null>(null);
+  const [selectedKey, setSelectedKey] = useState("");
+  const [params, setParams] = useState<ParamSpec[]>([]);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [imageUploading, setImageUploading] = useState(false);
+
+  const selectedTemplate = useMemo(
+    () => templates?.find((t) => templateKey(t) === selectedKey) ?? null,
+    [templates, selectedKey],
+  );
+  const templateIssue = campaignTemplateIssue(selectedTemplate, params, imageUrl);
+  const stopIndex = selectedTemplate ? stopButtonIndex(selectedTemplate) : null;
+
+  useEffect(() => {
+    let cancelled = false;
+    listMarketingTemplatesAction().then((res) => {
+      if (cancelled) return;
+      if (res.ok) setTemplates(res.templates);
+      else {
+        setTemplates([]);
+        setTemplatesError(res.error);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  function onSelectTemplate(key: string) {
+    setSelectedKey(key);
+    const t = templates?.find((x) => templateKey(x) === key);
+    setParams(t ? defaultParams(t) : []);
+    if (t?.headerFormat?.toUpperCase() !== "IMAGE") setImageUrl(null);
+  }
+
+  function setParam(index: number, spec: ParamSpec) {
+    setParams((prev) => prev.map((p, i) => (i === index ? spec : p)));
+  }
 
   const [audienceType, setAudienceType] = useState<AudienceType>("all_confirmed");
   const [productId, setProductId] = useState<string>("");
@@ -213,7 +292,7 @@ export function MarketingView({ data }: { data: MarketingData }) {
   }
 
   const canSend =
-    messageText.trim().length > 0 &&
+    templateIssue === null &&
     Boolean(recipientCount && recipientCount > 0) &&
     (audienceType !== "by_product" || Boolean(productId)) &&
     senderConnected === true &&
@@ -223,9 +302,12 @@ export function MarketingView({ data }: { data: MarketingData }) {
     setConfirmOpen(false);
     setCreating(true);
     try {
+      if (!selectedTemplate) return;
       const createRes = await createCampaignAction({
-        messageText,
-        imageUrl,
+        templateName: selectedTemplate.name,
+        templateLanguage: selectedTemplate.language,
+        params,
+        headerImageUrl: imageUrl,
         audienceType,
         productId: audienceType === "by_product" ? productId : null,
         excludeShippedProductIds: excludeProductIds,
@@ -241,7 +323,8 @@ export function MarketingView({ data }: { data: MarketingData }) {
         return;
       }
       toast.success(a.marketing.sendSuccess);
-      setMessageText("");
+      setSelectedKey("");
+      setParams([]);
       setImageUrl(null);
       setManualSelected([]);
       setManualSearchResults([]);
@@ -301,35 +384,93 @@ export function MarketingView({ data }: { data: MarketingData }) {
       <AdminCard className="space-y-6">
         <h2 className="text-base font-semibold text-[var(--foreground)]">{a.marketing.newCampaign}</h2>
 
-        <AdminTextarea
-          label={a.marketing.messageText}
-          placeholder={a.marketing.messageTextPlaceholder}
-          rows={5}
-          value={messageText}
-          onChange={(e) => setMessageText(e.target.value)}
-        />
-
         <div className="space-y-2">
-          <span className="text-xs font-semibold text-[var(--foreground)]">{a.marketing.image}</span>
-          {imageUrl ? (
-            <div className="flex items-center gap-3">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={imageUrl} alt="" className="h-20 w-20 rounded-lg object-cover" />
-              <AdminButton type="button" variant="ghost" onClick={() => setImageUrl(null)}>
-                {a.marketing.removeImage}
-              </AdminButton>
-            </div>
+          {templates === null ? (
+            <p className="text-sm text-[var(--muted)]">{a.marketing.templatesLoading}</p>
+          ) : templates.length === 0 ? (
+            <p className="admin-alert-error">{templatesError ? `${a.marketing.templatesError} ${templatesError}` : a.marketing.templatesEmpty}</p>
           ) : (
-            <input
-              type="file"
-              accept="image/jpeg,image/png,image/webp,image/gif"
-              disabled={imageUploading}
-              onChange={(e) => void onImageChange(e.target.files?.[0] ?? null)}
-              className="admin-input"
-            />
+            <AdminSelect label={a.marketing.template} value={selectedKey} onChange={(e) => onSelectTemplate(e.target.value)}>
+              <option value="">{a.marketing.templatePlaceholder}</option>
+              {templates.map((t) => (
+                <option key={templateKey(t)} value={templateKey(t)}>
+                  {t.name} ({t.language})
+                </option>
+              ))}
+            </AdminSelect>
           )}
-          {imageUploading ? <p className="text-xs text-[var(--muted)]">{a.marketing.uploadingImage}</p> : null}
         </div>
+
+        {selectedTemplate ? (
+          <div className="space-y-4">
+            {params.map((p, i) => (
+              <div key={i} className="grid gap-2 sm:grid-cols-[auto_1fr] sm:items-end">
+                <AdminSelect
+                  label={a.marketing.templateVariable.replace("{n}", `{{${i + 1}}}`)}
+                  value={p.kind}
+                  onChange={(e) =>
+                    setParam(i, e.target.value === "customer_name" ? { kind: "customer_name" } : { kind: "text", value: "" })
+                  }
+                >
+                  <option value="customer_name">{a.marketing.variableCustomerName}</option>
+                  <option value="text">{a.marketing.variableText}</option>
+                </AdminSelect>
+                {p.kind === "text" ? (
+                  <input
+                    className="admin-input"
+                    maxLength={200}
+                    placeholder={a.marketing.variableTextPlaceholder}
+                    value={p.value}
+                    onChange={(e) => setParam(i, { kind: "text", value: e.target.value.replace(/[\r\n\t]/g, " ") })}
+                  />
+                ) : null}
+              </div>
+            ))}
+
+            {selectedTemplate.headerFormat?.toUpperCase() === "IMAGE" ? (
+              <div className="space-y-2">
+                <span className="text-xs font-semibold text-[var(--foreground)]">{a.marketing.headerImage}</span>
+                {imageUrl ? (
+                  <div className="flex items-center gap-3">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={imageUrl} alt="" className="h-20 w-20 rounded-lg object-cover" />
+                    <AdminButton type="button" variant="ghost" onClick={() => setImageUrl(null)}>
+                      {a.marketing.removeImage}
+                    </AdminButton>
+                  </div>
+                ) : (
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png"
+                    disabled={imageUploading}
+                    onChange={(e) => void onImageChange(e.target.files?.[0] ?? null)}
+                    className="admin-input"
+                  />
+                )}
+                {imageUploading ? <p className="text-xs text-[var(--muted)]">{a.marketing.uploadingImage}</p> : null}
+              </div>
+            ) : null}
+
+            <div className="rounded-xl border border-[var(--admin-border)] bg-[var(--fill)] p-3">
+              <p className="text-xs font-semibold text-[var(--muted)]">{a.marketing.templatePreview}</p>
+              <p className="mt-2 whitespace-pre-wrap text-sm" dir="auto">{renderTemplateBody(selectedTemplate.body, params)}</p>
+              {selectedTemplate.footer ? <p className="mt-2 text-xs text-[var(--muted)]">{selectedTemplate.footer}</p> : null}
+              {selectedTemplate.buttons.length ? (
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {selectedTemplate.buttons.map((b, i) => (
+                    <span key={i} className="rounded-full border border-[var(--admin-border)] px-3 py-1 text-xs">{b.text}</span>
+                  ))}
+                </div>
+              ) : null}
+              {stopIndex !== null ? (
+                <p className="mt-2 text-xs text-[var(--muted)]">
+                  {a.marketing.stopButtonNote.replace("{button}", selectedTemplate.buttons[stopIndex]?.text ?? "")}
+                </p>
+              ) : null}
+            </div>
+            {templateIssue ? <p className="text-xs text-[var(--danger)]">{templateIssue}</p> : null}
+          </div>
+        ) : null}
 
         <div className="space-y-3">
           <span className="text-xs font-semibold text-[var(--foreground)]">{a.marketing.audienceType}</span>
@@ -478,6 +619,7 @@ export function MarketingView({ data }: { data: MarketingData }) {
             <AdminTableHead>
               <AdminTableRow>
                 <AdminTh>{a.marketing.colDate}</AdminTh>
+                <AdminTh>{a.marketing.colTemplate}</AdminTh>
                 <AdminTh>{a.marketing.colAudience}</AdminTh>
                 <AdminTh>{a.marketing.colStatus}</AdminTh>
                 <AdminTh align="end">{a.marketing.colRecipients}</AdminTh>
@@ -490,6 +632,13 @@ export function MarketingView({ data }: { data: MarketingData }) {
               {data.campaigns.map((c: CampaignRow) => (
                 <AdminTableRow key={c.id}>
                   <AdminTd>{formatDate(c.createdAt)}</AdminTd>
+                  <AdminTd>
+                    {c.channel === "template" ? (
+                      <span dir="ltr">{c.templateName}</span>
+                    ) : (
+                      <span className="text-[var(--muted)]">{a.marketing.oldCampaign}</span>
+                    )}
+                  </AdminTd>
                   <AdminTd>{AUDIENCE_LABEL[c.audienceType]}</AdminTd>
                   <AdminTd>
                     <AdminBadge hue={STATUS_HUE[c.status]} size="sm">
@@ -501,7 +650,7 @@ export function MarketingView({ data }: { data: MarketingData }) {
                   <AdminTd align="end" mono>{c.failedCount}</AdminTd>
                   <AdminTd align="end">
                     <div className="flex items-center justify-end gap-2">
-                      {c.status === "failed" ? (
+                      {c.status === "failed" && c.channel === "template" ? (
                         <button
                           type="button"
                           disabled={resumingId === c.id}
@@ -590,15 +739,8 @@ function RecipientsDrawer({
                   <span className="min-w-0 truncate">
                     {r.customerName ?? "—"} <span className="text-[var(--muted)]" dir="ltr">{r.phone}</span>
                   </span>
-                  <AdminBadge
-                    hue={r.status === "sent" ? "emerald" : r.status === "failed" ? "red" : "slate"}
-                    size="sm"
-                  >
-                    {r.status === "sent"
-                      ? a.marketing.recipientStatusSent
-                      : r.status === "failed"
-                        ? a.marketing.recipientStatusFailed
-                        : a.marketing.recipientStatusPending}
+                  <AdminBadge hue={(RECIPIENT_STATUS[r.status] ?? RECIPIENT_STATUS.pending).hue} size="sm">
+                    {(RECIPIENT_STATUS[r.status] ?? RECIPIENT_STATUS.pending).label}
                   </AdminBadge>
                 </li>
               ))}

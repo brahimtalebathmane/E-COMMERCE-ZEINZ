@@ -1,0 +1,174 @@
+# WhatsApp sales bot (YCloud + Supabase + Claude)
+
+Status source for phases: the "WhatsApp sales bot" section of `docs/ROADMAP.md`.
+
+## Architecture (approved 2026-11-26)
+
+| Part | Runs on |
+|---|---|
+| Webhook, message storage, bot engine, Claude calls, sending through the provider | Supabase Edge Functions (`supabase/functions/`) |
+| Admin pages (`/admin/whatsapp`), test chat screen | Next.js on Netlify |
+| Order creation, `LeadSubmitted`, push on handoff | Existing Next.js code, called by the Edge Function (Phase 3–4) |
+| `Purchase` on "مؤكد" | Existing `updateOrderStatusWithEffects` |
+
+- YCloud is only a pipe (API + webhooks). Its AI agent, inbox, contacts,
+  campaigns and CTWA tracking are not used.
+- Everything YCloud-specific is in `supabase/functions/_shared/provider/ycloud.ts`
+  behind the `WhatsAppProvider` interface (`provider/types.ts`). Another
+  provider = one new adapter file + one case in `provider/index.ts`.
+- The Railway Baileys worker (`server.js`, `whatsapp.js`, `ctwa-capture.js`,
+  `marketing-worker.js`, `whatsapp-dashboard/`) is retired (owner decision
+  2026-11-26, see "Railway / Baileys retirement" below). Its files stay in the
+  repo for now; nothing in the app calls it any more. Never re-link Baileys to
+  the official number.
+
+## Railway / Baileys retirement (2026-11-27)
+
+| Railway feature | Replacement |
+|---|---|
+| Inbound capture → `whatsapp_contacts` / `whatsapp_ad_clicks` | `ycloud-webhook` + `wa_ingest_message()` (085) |
+| `POST /api/send-whatsapp` (order confirmations) | `wa-send` Edge Function, `post-order-dispatch.ts` (free text inside the 24h window, template `zeinz_order_received` outside it; Mauritania only) |
+| Marketing worker (Baileys, 20–45 s pacing, 80/day) | Template campaigns: `wa-send` `campaign_tick`, called every minute by the Netlify scheduled function `wa-campaign-tick-scheduled`; 20 per tick, daily cap `WA_CAMPAIGN_DAILY_CAP` (default 250), auto-pause after 3 failures in a row, opt-outs skipped (086) |
+| `GET /status` (marketing page badge) | `/api/admin/marketing-sender-status` → `wa-send` `status` (connected, quality, messaging tier) |
+| `POST /send`, QR dashboard, `/api/qr`, `/api/reconnect`, `/api/logs`, copy of the Next.js app | dropped |
+
+`wa-send` (JWT verification ON) accepts only the service-role JWT; the
+provider key stays in Supabase secrets. Every accepted send is recorded in
+`wa_messages` (sender `system`) with its ids. Campaigns skip customers with
+`opted_out` or `marketing_opt_out` (the "إيقاف العروض" button of the marketing
+templates sends payload `ZEINZ_STOP_PROMO`). Old free-text campaigns stay
+visible as "قديمة (نص حر)" and cannot be sent or resumed.
+
+### Templates (Arabic `ar`, submitted by the owner in YCloud)
+
+| Name | Category | Variables | Used by |
+|---|---|---|---|
+| `zeinz_order_received` | Utility | name, product × qty, total (MRU) | order confirmations |
+| `zeinz_order_no_answer` | Utility | name, product | "لم يرد" (bot Phase 3) |
+| `zeinz_new_product` | Marketing, image header, quick reply "إيقاف العروض" | name, product, price | campaigns |
+| `zeinz_special_offer` | Marketing, image header, quick reply "إيقاف العروض" | name, product, old price, new price | campaigns |
+
+The campaign form lists whatever MARKETING templates are APPROVED on the
+account; the stop-promotions payload goes on the template's first quick-reply
+button.
+
+### Going live, in order
+
+1. pg_dump → apply 086 → verify (`verify_migrations.sql` row 086 = yes).
+2. Deploy `wa-send` (JWT ON) and redeploy `ycloud-webhook` (carries the
+   button payload for opt-outs).
+3. Push the branch (Netlify: order confirmations, campaign form, scheduler).
+   Then delete the Netlify variables `WHATSAPP_SERVICE_URL`,
+   `MARKETING_SENDER_URL`, `MARKETING_SENDER_API_KEY` (and the unused
+   `NEXT_PUBLIC_WHATSAPP_E164` if set).
+4. Stop the Railway service (after the first real ad click is captured by the
+   webhook). In the WhatsApp Business app, remove any leftover linked device
+   of Baileys (Settings → Linked devices). Delete the Railway volume (Baileys
+   session) about a week later.
+
+## Phase 1 — store only (no replies)
+
+What it does:
+- `ycloud-webhook` verifies `YCloud-Signature` (HMAC-SHA256 over
+  `<t>.<raw body>`, 300 s tolerance), stores the event in `wa_webhook_events`
+  (duplicate id → 200, nothing else), answers 200, then processes in the
+  background (`EdgeRuntime.waitUntil`).
+- `wa_ingest_message()` (migration 085) stores the message and updates the
+  conversation in one transaction, idempotent by wamid / provider id.
+  - Live customer messages with a phone ALSO feed `whatsapp_contacts`
+    (through `record_whatsapp_inbound`) and `whatsapp_ad_clicks` — the tables
+    the admin WhatsApp-sale picker and the Purchase / LeadSubmitted attribution
+    read. This replaces the Railway worker's capture.
+  - Staff echoes (`whatsapp.smb.message.echoes`) are stored as staff and set
+    `mode = 'human'`, `human_until = sent + 12 h` (bot silent; matters from Phase 3).
+  - History (`whatsapp.smb.history`) is imported as context only: no 24h
+    window, no takeover, no contacts feed, media not copied.
+  - Customer and staff media are copied to the private bucket `wa-media`
+    (max 20 MB); a failed download keeps the message with `media_status = failed`.
+- A processing failure leaves the event unprocessed with its error; the next
+  webhooks retry it (lease of 2 minutes, at most 5 attempts).
+- `/admin/whatsapp`: conversation list (filters, search, Realtime, sound on
+  `needs_attention`) and conversation view (messages, media, mode, 24h window,
+  ad click, buttons إرجاع للبوت / إيقاف البوت لهذه المحادثة / تمت المعالجة).
+  Permission `view_whatsapp_conversations`.
+
+### Going live, in order (each step needs the owner's go-ahead)
+
+1. **Railway watch paths** (owner, Railway → WhatsApp service → Settings →
+   Build → Watch Paths), so pushes of this work do not restart the worker:
+
+   ```
+   /server.js
+   /whatsapp.js
+   /marketing-worker.js
+   /ctwa-capture.js
+   /whatsapp-dashboard/**
+   /Dockerfile
+   /.dockerignore
+   /railway.toml
+   /package.json
+   /package-lock.json
+   ```
+
+   This branch changes none of these files. (Same list as
+   `deploy/railway/whatsapp-watch-paths.txt` on the `ads-engine` branch.)
+2. **Backup**: pg_dump of production, saved outside the repo (needs
+   `SUPABASE_DB_URL` in `.env`).
+3. **Migration 085** (`supabase/migrations/085_wa_inbox.sql`), then
+   `supabase/checks/verify_migrations.sql` → row 085 = yes.
+4. **Deploy the Edge Function** `ycloud-webhook` with JWT verification OFF
+   (the provider cannot send a Supabase JWT; the signature is the auth).
+5. **Secrets** (owner, Supabase → Edge Functions → Secrets):
+   `YCLOUD_API_KEY` (YCloud → Developers → API key),
+   `WA_BUSINESS_PHONE` = `+22233713957`.
+   Optional: `WA_HUMAN_TAKEOVER_HOURS` (default 12).
+   Until `YCLOUD_WEBHOOK_SECRET` exists every request fails the signature
+   check and gets 401; YCloud retries any non-2xx answer (10 s, 30 s, 5 min,
+   30 min, 1 h, 2 h, 2 h), so events sent in that gap arrive once the secret
+   is set. Missing secrets are logged by name (`secrets missing`). Without
+   `YCLOUD_API_KEY`, messages are still stored but media is marked failed.
+6. **Register the webhook** (owner, YCloud → Developers → Webhooks → Add endpoint):
+   - URL: `https://ultlrcfsamyekgeerqcv.supabase.co/functions/v1/ycloud-webhook`
+   - Events: `whatsapp.inbound_message.received`, `whatsapp.message.updated`,
+     `whatsapp.smb.message.echoes`, `whatsapp.smb.history`
+   - Copy the endpoint's signing secret into the Supabase secret
+     `YCLOUD_WEBHOOK_SECRET`.
+7. **Check** (read-only SQL):
+
+   ```sql
+   select type, count(*), count(*) filter (where processed_at is null) as unprocessed,
+          max(received_at) as last
+   from wa_webhook_events group by type order by last desc;
+
+   select max(updated_at) as last_contact_write from whatsapp_contacts;
+   select max(created_at) as last_click_write from whatsapp_ad_clicks;
+
+   select event_id, type, attempts, error from wa_webhook_events
+   where error is not null order by received_at desc limit 20;
+   ```
+
+   Then from a team phone: an ad click (referral + `ctwa_clid` stored), a
+   reply from the WhatsApp Business app (stored as staff, chat in "الموظفون
+   حتى …"), a voice note and an image (media stored).
+8. **Push the admin page** (after step 1): merge `whatsapp-bot`, push, check
+   Netlify Published, open `/admin/whatsapp`.
+
+Steps 2–7 do not need a git push: capture is restored as soon as the webhook
+is registered, independently of the admin page.
+
+## Checks before each phase is done
+
+- Unit: `npm test` (adapter `tests/wa-ycloud-adapter.test.ts`, webhook cycle on
+  PGlite `tests/wa-webhook.test.mts`, inbox helpers `tests/wa-inbox-view.test.ts`).
+- SQL: `npm run test:migrations` (`tests/pglite/scenarios/wa-inbox-085.mjs`).
+- Edge Function types (no Deno on this machine):
+  `npx tsc -p supabase/functions/tsconfig.json`.
+- `npx tsc --noEmit`, `npx next lint`, `npm run check:server-actions`, `npx next build`.
+
+## Known limits (Phase 1)
+
+- Processed webhook events are kept; a 30-day purge comes with Phase 4.
+- History media is not copied (YCloud does not sync media older than 14 days anyway).
+- Whether YCloud sends echoes for our own API sends is not documented. From
+  Phase 3 the bot records the wamid of every message it sends, so such an echo
+  is recognised as a duplicate and can never hand the chat to "staff".

@@ -17,6 +17,10 @@ export type CampaignRow = {
   sentCount: number;
   failedCount: number;
   createdAt: string;
+  /** template = sent through the official API; baileys_text = historical (Railway worker, retired). */
+  channel: "template" | "baileys_text";
+  templateName: string | null;
+  headerImageUrl: string | null;
 };
 
 export type ProductOption = { id: string; nameAr: string };
@@ -43,7 +47,7 @@ export async function loadMarketingData(
     cookieClient
       .from("marketing_campaigns")
       .select(
-        "id, message_text, image_url, audience_type, product_id, exclude_shipped_product_ids, status, total_recipients, sent_count, failed_count, created_at",
+        "id, message_text, image_url, audience_type, product_id, exclude_shipped_product_ids, status, total_recipients, sent_count, failed_count, created_at, channel, template_name, header_image_url",
       )
       .eq("country_id", countryId)
       .order("created_at", { ascending: false }),
@@ -73,6 +77,9 @@ export async function loadMarketingData(
         sentCount: c.sent_count,
         failedCount: c.failed_count,
         createdAt: c.created_at,
+        channel: c.channel === "template" ? "template" : "baileys_text",
+        templateName: c.template_name ?? null,
+        headerImageUrl: c.header_image_url ?? null,
       })),
       products: (productsRes.data ?? []).map((p) => ({ id: String(p.id), nameAr: p.name_ar ?? "" })),
     },

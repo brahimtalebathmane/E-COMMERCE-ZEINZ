@@ -25,6 +25,10 @@
 [functions."meta-stuck-events-scheduled"]
   schedule = "*/30 * * * *"
 
+# WhatsApp campaigns: sends the next batch through the wa-send Edge Function.
+[functions."wa-campaign-tick-scheduled"]
+  schedule = "* * * * *"
+
 # Stamps x-visitor-country-code on "/" only, for the homepage catalog's
 # geo-filter (see netlify/edge-functions/geo-country.ts). Deliberately not
 # applied to /[slug] landing pages — ad traffic/shared links must always load.

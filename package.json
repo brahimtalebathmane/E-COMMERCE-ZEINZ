@@ -6,9 +6,9 @@
     "node": ">=20.19.0"
   },
   "scripts": {
-    "dev": "node server.js",
+    "dev": "next dev",
     "build": "next build",
-    "start": "node server.js",
+    "start": "next start",
     "lint": "next lint",
     "test": "tsx --import ./tests/support/server-only-stub.mjs --experimental-test-module-mocks --test tests/*.test.ts tests/*.test.mts",
     "test:migrations": "node tests/pglite/run-migration-checks.mjs",

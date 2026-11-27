@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
 import { requirePermissionApi } from "@/lib/auth/api-access";
 import { PERMISSIONS } from "@/lib/auth/permissions";
-import { resolveWhatsAppServiceBase } from "@/lib/whatsapp-service-url";
+import { getWhatsAppNumberStatus } from "@/lib/whatsapp/wa-send-client";
 
 /**
- * Server-side proxy to the Railway WhatsApp service's GET /status. The admin
- * panel must never call that service directly from the browser — this route
- * is the only thing that does, keeping MARKETING_SENDER_API_KEY server-only.
+ * The official WhatsApp number's standing, for the marketing page badge:
+ * connected or not, quality rating and messaging tier (how many customers a
+ * campaign may reach per 24 h). Read through the wa-send Edge Function, which
+ * holds the provider key. Replaces the Railway/Baileys /status check.
  */
 export async function GET() {
   const admin = await requirePermissionApi(PERMISSIONS.marketing_messages);
@@ -14,24 +15,17 @@ export async function GET() {
     return admin.response;
   }
 
-  const base =
-    (process.env.MARKETING_SENDER_URL || "").trim().replace(/\/$/, "") ||
-    resolveWhatsAppServiceBase();
-  if (!base) {
-    return NextResponse.json({ connected: false, error: "Sender service not configured." });
-  }
-
   try {
-    const res = await fetch(`${base}/status`, {
-      headers: { "x-api-key": process.env.MARKETING_SENDER_API_KEY || "" },
-      signal: AbortSignal.timeout(10_000),
-      cache: "no-store",
-    });
-    if (!res.ok) {
-      return NextResponse.json({ connected: false, error: `Status check returned ${res.status}` });
+    const number = await getWhatsAppNumberStatus();
+    if (!number) {
+      return NextResponse.json({ connected: false, error: "Business number not found on the WhatsApp account." });
     }
-    const json = (await res.json()) as { connected?: boolean };
-    return NextResponse.json({ connected: Boolean(json.connected) });
+    return NextResponse.json({
+      connected: number.status === "CONNECTED",
+      status: number.status,
+      qualityRating: number.qualityRating,
+      messagingLimit: number.messagingLimit,
+    });
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     return NextResponse.json({ connected: false, error: msg });
