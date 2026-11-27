@@ -203,8 +203,12 @@ marker + attempts + optional WhatsApp message: free text in the window,
 `zeinz_order_no_answer` outside it).
 
 Secrets: `ANTHROPIC_API_KEY`, `YCLOUD_API_KEY`, `WA_BUSINESS_PHONE`;
-optional `ZEINZ_APP_URL` (default `https://zeinee.com`). Deploy `wa-bot` WITH
-JWT verification; `ycloud-webhook` without.
+optional `ZEINZ_APP_URL` (default `https://zeinee.com`). Deploy `wa-bot` and
+`ycloud-webhook` with JWT verification OFF. The Edge runtime's service key is
+a different credential from Netlify's (found 2026-11-27), so `wa-bot` and
+`/api/internal/wa-bot` each accept a caller whose key is their own or one
+Supabase accepts for a service-role-only function (`_shared/service-auth.ts`,
+`src/lib/auth/service-bearer.ts`); anon keys and user sessions get 403/401.
 
 Go-live: whitelist mode first (only the listed numbers get answers), then
 untick "وضع التجربة" in `/admin/whatsapp/bot` for everyone. Emergency stop:

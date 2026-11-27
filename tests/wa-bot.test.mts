@@ -18,6 +18,8 @@ import { normalizeMauritanianPhone } from "../supabase/functions/_shared/bot/too
 import { buildHistory, detectLanguage } from "../supabase/functions/_shared/bot/prompt.ts";
 import { handleBotRequest, type BotHandlerDeps } from "../supabase/functions/_shared/bot/handler.ts";
 import { newCustomerMessages } from "../supabase/functions/_shared/webhook.ts";
+import { roleFromAuthorization } from "../supabase/functions/_shared/wa-send-handler.ts";
+import { createServiceAuth, presentedKey } from "../supabase/functions/_shared/service-auth.ts";
 import type { AppClient, BotMessage, CreateOrderInput } from "../supabase/functions/_shared/bot/types.ts";
 import type { Recipient, SendResult } from "../supabase/functions/_shared/provider/types.ts";
 
@@ -437,7 +439,14 @@ function jwt(role: string) {
 
 test("handler: service role only; run answers 202 and runs in the background; input validated", async () => {
   const background: Array<Promise<unknown>> = [];
-  const h: BotHandlerDeps = { bot: deps, missing: [], waitUntil: (p) => background.push(p), pingApp: async () => ({ ok: true, status: 200 }), log: () => {} };
+  const h: BotHandlerDeps = {
+    authorize: async (headers) => roleFromAuthorization(headers.get("Authorization")) === "service_role",
+    bot: deps,
+    missing: [],
+    waitUntil: (p) => background.push(p),
+    pingApp: async () => ({ ok: true, status: 200 }),
+    log: () => {},
+  };
   const post = (body: unknown, auth = jwt("service_role")) =>
     handleBotRequest(new Request("http://x/wa-bot", { method: "POST", headers: { Authorization: auth }, body: JSON.stringify(body) }), h);
   assert.equal((await post({ action: "run" }, jwt("anon"))).status, 403);
@@ -456,6 +465,35 @@ test("handler: service role only; run answers 202 and runs in the background; in
     { ...h, bot: null, missing: ["ANTHROPIC_API_KEY"] },
   );
   assert.equal(unconfigured.status, 503);
+});
+
+test("service auth: own key at once; another key only if Supabase runs a service-only function with it; cached", async () => {
+  const asked: Array<{ url: string; headers: Record<string, string> }> = [];
+  let accept = true;
+  const fakeFetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    asked.push({ url: String(url), headers: init?.headers as Record<string, string> });
+    return new Response("null", { status: accept ? 200 : 401 });
+  }) as typeof fetch;
+  let now = 1_000;
+  const auth = createServiceAuth({ ownKey: "own-secret", supabaseUrl: "https://p.supabase.co/", fetch: fakeFetch, now: () => now });
+  const hdr = (v: Record<string, string>) => new Headers(v);
+
+  assert.equal(await auth(hdr({ Authorization: "Bearer own-secret" })), true);
+  assert.equal(asked.length, 0, "own key needs no round trip");
+  assert.equal(presentedKey(hdr({ apikey: "sb_secret_x" })), "sb_secret_x");
+
+  assert.equal(await auth(hdr({ Authorization: "Bearer aaa.bbb.ccc" })), true);
+  assert.equal(asked[0].url, "https://p.supabase.co/rest/v1/rpc/wa_bot_latest");
+  assert.deepEqual([asked[0].headers.apikey, asked[0].headers.Authorization], ["aaa.bbb.ccc", "Bearer aaa.bbb.ccc"]);
+  assert.equal(await auth(hdr({ Authorization: "Bearer aaa.bbb.ccc" })), true);
+  assert.equal(asked.length, 1, "accepted key cached");
+  now += 11 * 60 * 1000;
+  accept = false;
+  assert.equal(await auth(hdr({ Authorization: "Bearer aaa.bbb.ccc" })), false, "cache expired, Supabase now refuses");
+
+  assert.equal(await auth(hdr({ apikey: "sb_secret_other" })), false);
+  assert.equal(asked.at(-1)?.headers.Authorization, undefined, "a non-JWT key goes only as apikey");
+  assert.equal(await auth(hdr({})), false);
 });
 
 test("webhook hands only new live customer messages to the bot", () => {

@@ -1,5 +1,7 @@
 /**
- * wa-bot's HTTP surface (service role only; the gateway verifies the JWT):
+ * wa-bot's HTTP surface, for our own backend only (`authorize`: the caller's
+ * key is this runtime's service key, or Supabase accepts it as a service-role
+ * credential — see _shared/service-auth.ts):
  *
  *   run       { conversation_id, message_id?, sent_at? }  → 202, runs in the background
  *             (called by ycloud-webhook for each new customer message)
@@ -7,10 +9,11 @@
  *             (the admin test chat; nothing is sent or created)
  *   ping_app  → checks that the Next.js internal endpoint accepts our calls
  */
-import { roleFromAuthorization } from "../wa-send-handler.ts";
 import { runBot, testBot, type BotDeps, type RunResult, type TestTurn } from "./engine.ts";
 
 export type BotHandlerDeps = {
+  /** True only for our own backend (webhook, Next.js server). */
+  authorize: (headers: Headers) => Promise<boolean>;
   /** null when a secret is missing (the names are in `missing`). */
   bot: BotDeps | null;
   missing: string[];
@@ -44,7 +47,7 @@ export function parseTurns(raw: unknown): TestTurn[] | string {
 
 export async function handleBotRequest(req: Request, deps: BotHandlerDeps): Promise<Response> {
   if (req.method !== "POST") return json(405, { error: "method not allowed" });
-  if (roleFromAuthorization(req.headers.get("Authorization")) !== "service_role") return json(403, { error: "forbidden" });
+  if (!(await deps.authorize(req.headers))) return json(403, { error: "forbidden" });
 
   let body: unknown;
   try {

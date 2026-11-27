@@ -1,8 +1,9 @@
 /**
  * wa-bot — the WhatsApp sales bot (Claude + tools). See _shared/bot/.
  *
- * Deploy WITH JWT verification: only the service role may call it
- * (ycloud-webhook for each new customer message, the Next.js admin test chat).
+ * Deploy with JWT verification OFF: the Edge runtime's service key may not be
+ * a JWT the gateway accepts. The handler admits only our own backend
+ * (ycloud-webhook, the Next.js admin test chat) — see _shared/service-auth.ts.
  *
  * Secrets: ANTHROPIC_API_KEY, YCLOUD_API_KEY, WA_BUSINESS_PHONE (shared),
  * ZEINZ_APP_URL (optional, default https://zeinee.com — the Next.js app that
@@ -16,11 +17,13 @@ import type { BotDeps } from "../_shared/bot/engine.ts";
 import { handleBotRequest } from "../_shared/bot/handler.ts";
 import { createBotStore, type BotDb } from "../_shared/bot/store.ts";
 import { createProviderFromEnv, ProviderConfigError } from "../_shared/provider/index.ts";
+import { createServiceAuth } from "../_shared/service-auth.ts";
 
 const env = (name: string) => (Deno.env.get(name) ?? "").trim();
 const REQUIRED = ["ANTHROPIC_API_KEY", "YCLOUD_API_KEY", "WA_BUSINESS_PHONE"];
 
 const serviceKey = env("SUPABASE_SERVICE_ROLE_KEY");
+const authorize = createServiceAuth({ ownKey: serviceKey, supabaseUrl: env("SUPABASE_URL") });
 const db = createClient(env("SUPABASE_URL"), serviceKey, {
   auth: { persistSession: false, autoRefreshToken: false },
 }) as unknown as BotDb;
@@ -60,6 +63,7 @@ function buildDeps(): { bot: BotDeps | null; missing: string[] } {
 Deno.serve((req) => {
   const { bot, missing } = buildDeps();
   return handleBotRequest(req, {
+    authorize,
     bot,
     missing,
     waitUntil: (p) => EdgeRuntime.waitUntil(p),

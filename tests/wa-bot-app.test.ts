@@ -13,7 +13,7 @@ import {
   sendLeadSubmittedForOrder,
 } from "../src/lib/meta/lead-submitted.ts";
 import { createBotOrder, parseBotOrderInput } from "../src/lib/whatsapp/bot-orders.ts";
-import { isServiceBearer } from "../src/lib/auth/service-bearer.ts";
+import { isServiceBearer, isServiceCaller } from "../src/lib/auth/service-bearer.ts";
 import { parseWhitelist, validateBotProduct, validateBotRule, validateBotSettings } from "../src/lib/whatsapp/bot-admin.ts";
 import { FakeDb } from "./support/fake-supabase.ts";
 
@@ -172,6 +172,20 @@ test("admin validation: whitelist parsing, settings ranges, rules, bot product f
   assert.equal(typeof validateBotRule({ title: "", content: "C", category: "", sortOrder: 0, isActive: true }), "string");
   assert.deepEqual(validateBotProduct({ botEnabled: true, botNotes: " n ", botImageUrl: "", botSortOrder: 2 }), { bot_enabled: true, bot_notes: "n", bot_image_url: null, bot_sort_order: 2 });
   assert.equal(validateBotProduct({ botEnabled: true, botNotes: "", botImageUrl: "http://x.com/a.jpg", botSortOrder: 0 }), "رابط الصورة يجب أن يبدأ بـ https://");
+});
+
+test("internal endpoint: our key, or a key Supabase accepts as service role (the Edge runtime's own)", async () => {
+  const calls: string[] = [];
+  const fakeFetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    calls.push(`${String(url)} ${(init?.headers as Record<string, string>).apikey}`);
+    return new Response("null", { status: (init?.headers as Record<string, string>).apikey === "edge-key" ? 200 : 403 });
+  }) as typeof fetch;
+  assert.equal(await isServiceCaller("Bearer our-key", "our-key", "https://p.supabase.co", fakeFetch), true);
+  assert.equal(calls.length, 0);
+  assert.equal(await isServiceCaller("Bearer edge-key", "our-key", "https://p.supabase.co", fakeFetch), true);
+  assert.deepEqual(calls, ["https://p.supabase.co/rest/v1/rpc/wa_bot_latest edge-key"]);
+  assert.equal(await isServiceCaller("Bearer anon-key", "our-key", "https://p.supabase.co", fakeFetch), false);
+  assert.equal(await isServiceCaller(null, "our-key", "https://p.supabase.co", fakeFetch), false);
 });
 
 test("internal endpoint key: exact Bearer match only", () => {

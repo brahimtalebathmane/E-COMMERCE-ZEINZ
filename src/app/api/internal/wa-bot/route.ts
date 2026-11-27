@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { isServiceBearer } from "@/lib/auth/service-bearer";
+import { isServiceCaller } from "@/lib/auth/service-bearer";
 import { sendLeadSubmittedForConversationSafely } from "@/lib/meta/lead-submitted";
 import { notifyAdminsPush } from "@/lib/onesignal/post-order-notify";
 import { createServiceClient, normalizeEnv } from "@/lib/supabase/service";
@@ -12,14 +12,20 @@ import { createBotOrder, parseBotOrderInput } from "@/lib/whatsapp/bot-orders";
  *   create_order { conversationId, productId, quantity, customerName, area, address, phone }
  *   lead_submitted { conversationId }      → Meta LeadSubmitted once per ad click
  *   notify_handoff { conversationId, customerName, reason } → push to admins
- * Auth: Bearer <SUPABASE_SERVICE_ROLE_KEY>, compared in constant time.
+ * Auth: Bearer <service key> — ours (constant-time compare) or one Supabase
+ * accepts as service role (the Edge runtime has its own key).
  */
 export const dynamic = "force-dynamic";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function POST(request: Request) {
-  if (!isServiceBearer(request.headers.get("authorization"), normalizeEnv(process.env.SUPABASE_SERVICE_ROLE_KEY))) {
+  const authorized = await isServiceCaller(
+    request.headers.get("authorization"),
+    normalizeEnv(process.env.SUPABASE_SERVICE_ROLE_KEY),
+    normalizeEnv(process.env.NEXT_PUBLIC_SUPABASE_URL),
+  );
+  if (!authorized) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   let body: Record<string, unknown>;
