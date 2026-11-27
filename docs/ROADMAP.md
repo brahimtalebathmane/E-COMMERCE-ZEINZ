@@ -49,7 +49,7 @@ after creating stand-ins: roles anon/authenticated/service_role, schema `auth`
 | Ad set linking (ad spend fix) | `adset-linking` → main | done | 078 (2026-11-10 21:50 UTC) | `010a9d7` (2026-11-10 21:55 UTC) |
 | Public views read-only (security) | `product-statuses` | done | 079 (2026-11-15 11:48 UTC) | — (no code change) |
 | Product statuses (3) + WhatsApp-only | `product-statuses` | change 1 done; change 2 not started | 080 pending (apply right before the push) | — |
-| WhatsApp sales bot — Phases 1–4 | `whatsapp-bot` (worktree `.claude/worktrees/whatsapp-bot`) | built and deployed; whitelist test pending (owner) | 085, 086, 087 (2026-11-27 11:10 UTC) | 2026-11-27 |
+| WhatsApp sales bot — Phases 1–5 | `whatsapp-bot` (worktree `.claude/worktrees/whatsapp-bot`) | live for all customers since 2026-11-27 12:25 UTC | 085, 086, 087 (2026-11-27 11:10 UTC) | 2026-11-27 |
 | 5. Admin redesign (mobile-first) | `stage-5-redesign` | direction approved; push 1 (tokens, system font, 16px/44pt, tab bar, More sheet) pushed; next: push 2 orders list | none planned | — |
 
 ## Stage 1 — follow-ups
@@ -176,8 +176,8 @@ touched and Baileys is never re-linked to the official number.
 - [x] 4 templates submitted through `wa-send` `template_create` (`scripts/submit-whatsapp-templates.mjs`): all PENDING review.
 - [ ] Owner: delete Netlify variables `WHATSAPP_SERVICE_URL`, `MARKETING_SENDER_URL`, `MARKETING_SENDER_API_KEY`.
 - [x] Phases 2–4 built 2026-11-27 (087): `wa-bot` Edge Function (Haiku 5.5, effort low, prompt caching, tools, debounce, lease lock, staff takeover, voice notes, fallback, cost ledger), webhook trigger, `/api/internal/wa-bot` (orders, LeadSubmitted at area, handoff push), admin pages (settings + cost, rules + history, bot products, test chat, orders awaiting the call). pg_dump → 087 applied 11:10 UTC and verified → `wa-bot` v1 (JWT on) and `ycloud-webhook` v5 deployed → pushed. Bot on, whitelist mode, empty whitelist.
-- [ ] Owner: add the test number to the whitelist, enable products for the bot, run the 10-minute test.
-- [ ] Phase 5 (owner says "go live"): whitelist mode off.
+- [x] Owner test 2026-11-27 (1 whitelisted number, 1 product enabled, 6 live replies, 1 bot order). Auth fix between the Edge runtime's key and Netlify's pushed as `cc0ed8f` (`wa-bot` v2, JWT off).
+- [x] Phase 5: owner said "go live" → `bot_settings.whitelist_mode = false` at 12:25 UTC 2026-11-27. The bot answers every customer.
 
 ## Stage 5 — Admin redesign: fast, smooth, mobile-first (Apple-level quality)
 

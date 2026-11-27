@@ -211,8 +211,9 @@ Supabase accepts for a service-role-only function (`_shared/service-auth.ts`,
 `src/lib/auth/service-bearer.ts`); anon keys and user sessions get 403/401.
 
 Go-live: whitelist mode first (only the listed numbers get answers), then
-untick "وضع التجربة" in `/admin/whatsapp/bot` for everyone. Emergency stop:
-"إيقاف البوت فوراً" on the same page.
+untick "وضع التجربة" in `/admin/whatsapp/bot` for everyone. Done 2026-11-27
+12:25 UTC (owner: "go live"). Emergency stop: "إيقاف البوت فوراً" on the same
+page; tick "وضع التجربة" again to go back to the whitelist only.
 
 ## Checks before each phase is done
 
