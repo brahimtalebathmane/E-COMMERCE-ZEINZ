@@ -156,6 +156,60 @@ What it does:
 Steps 2–7 do not need a git push: capture is restored as soon as the webhook
 is registered, independently of the admin page.
 
+## The bot (Phases 2–4, built 2026-11-27, migration 087)
+
+Flow per customer message: `ycloud-webhook` stores it and calls `wa-bot`
+(`action: run`, answered 202 at once). `wa-bot` (`_shared/bot/engine.ts`):
+
+1. Gate: `bot_settings.enabled` (kill switch), `whitelist_mode` +
+   `whitelist_numbers`, opt-out, human mode (`human_until` null = handed off
+   with no end; an expired staff takeover goes back to the bot). Messages older
+   than 30 min (late webhook retries) are left to the team.
+2. Debounce `debounce_seconds` (8): a newer customer message wins, its run
+   answers everything.
+3. Lease lock per conversation (`wa_bot_try_lock`, 150 s); a second run waits
+   up to 75 s, then exits if the first one already answered its message.
+4. Voice note → `voice_note_message_*` + `needs_attention`, no model call.
+5. Claude (`bot_settings.model`, Haiku 5.5 by default, `output_config.effort`
+   low, adaptive thinking): system = base instructions + active rules +
+   catalog (cache breakpoint), then the last `max_history_messages` messages
+   (staff `[موظف]`, automatic `[رسالة آلية]`, customer photos as images via
+   10-minute signed URLs), then a mid-conversation system message with the
+   facts (number, area, ad, time, language). Max 5 model calls; one retry on
+   an API error, then `fallback_message_*` + `needs_attention`.
+6. Tools (`_shared/bot/tools.ts`): `send_product_image`, `record_area`
+   (→ LeadSubmitted once per click via Next), `create_order` (only with
+   `summary_confirmed`; MR phone 8 digits 2/3/4; Next creates the order),
+   `handoff_to_human` (human mode, no end, `needs_attention`, standard text,
+   push), `opt_out`.
+7. Before sending: a staff reply since the run started, the chat switched to
+   human, or a newer customer message (when no order/handoff happened) →
+   reply discarded.
+8. Photos then text are sent and stored as `sender = 'bot'` with
+   `bot_run_id`; `bot_runs` gets tokens, cache, estimated cost, tool calls.
+
+Next.js side: `POST /api/internal/wa-bot` (Bearer = service-role key):
+`create_order` (`lib/whatsapp/bot-orders.ts`: pending, source manual, channel
+whatsapp, total = (discount ?? price) × qty, free delivery, conversation click
+id, LeadSubmitted, new-order push), `lead_submitted`
+(`sendLeadSubmittedForConversation`, event id `leadsubmitted_wa_<conv>`, same
+ledger as orders), `notify_handoff` (OneSignal), `ping`.
+
+Admin: `/admin/whatsapp/bot` (kill switch, whitelist, model, texts, health,
+cost per day, recent runs), `/bot/rules` (history, restore), `/bot/products`
+(bot fields only), `/bot/test` (dry run: nothing sent, no order, cost logged),
+`/admin/whatsapp/orders` (calls: tel link, مؤكد → Purchase, ملغى, لم يرد =
+marker + attempts + optional WhatsApp message: free text in the window,
+`zeinz_order_no_answer` outside it).
+
+Secrets: `ANTHROPIC_API_KEY`, `YCLOUD_API_KEY`, `WA_BUSINESS_PHONE`;
+optional `ZEINZ_APP_URL` (default `https://zeinee.com`). Deploy `wa-bot` WITH
+JWT verification; `ycloud-webhook` without.
+
+Go-live: whitelist mode first (only the listed numbers get answers), then
+untick "وضع التجربة" in `/admin/whatsapp/bot` for everyone. Emergency stop:
+"إيقاف البوت فوراً" on the same page.
+
 ## Checks before each phase is done
 
 - Unit: `npm test` (adapter `tests/wa-ycloud-adapter.test.ts`, webhook cycle on

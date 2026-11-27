@@ -3,7 +3,7 @@
  * delivery statuses. Provider-agnostic and storage-agnostic (the store is
  * injected), so the Node test runner covers it without Deno or a database.
  *
- * Phase 1 stores only: nothing here sends a message or starts the bot.
+ * Nothing here sends a message; the webhook starts the bot from the outcomes.
  */
 import type { NormalizedEvent, NormalizedMessage, NormalizedStatus, WhatsAppProvider } from "./provider/types.ts";
 
@@ -39,7 +39,15 @@ export type InboxDeps = {
 };
 
 export type EventOutcome =
-  | { kind: "message"; inserted: boolean; messageKind: NormalizedMessage["kind"]; conversationId: string; media?: MediaPatch["media_status"] }
+  | {
+      kind: "message";
+      inserted: boolean;
+      messageKind: NormalizedMessage["kind"];
+      conversationId: string;
+      messageId: string;
+      sentAt: string;
+      media?: MediaPatch["media_status"];
+    }
   | { kind: "status"; changed: number }
   | { kind: "ignored"; reason: string };
 
@@ -129,6 +137,8 @@ export async function processEvent(event: NormalizedEvent, deps: InboxDeps): Pro
     inserted: ids.inserted,
     messageKind: m.kind,
     conversationId: ids.conversationId,
+    messageId: ids.messageId,
+    sentAt: m.sentAt,
   };
   // History media is not copied (migration 085 marks it skipped); a
   // redelivered message already had its media handled the first time.

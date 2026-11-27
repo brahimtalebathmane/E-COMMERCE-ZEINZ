@@ -1,0 +1,189 @@
+import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { isCtwaClickAttributable } from "@/lib/meta/ctwa-window";
+import { sendLeadSubmittedSafely } from "@/lib/meta/lead-submitted";
+import { notifyAdminsOfNewOrder } from "@/lib/onesignal/post-order-notify";
+import { createOrderPhoneSchema } from "@/lib/validation/phone";
+import { resolveWhatsAppSaleMetaSignals } from "@/lib/whatsapp/sale-meta-signals";
+
+/**
+ * Orders created by the WhatsApp bot. They are WhatsApp sales like the ones
+ * staff record (source manual, channel whatsapp, status pending) plus the
+ * conversation, delivery area and address. Delivery is free: total = unit
+ * price × quantity. Purchase is sent later, when a person confirms the order
+ * by phone; LeadSubmitted (once per click) is sent here if the area step did
+ * not already send it.
+ */
+
+export const BOT_ORDER_MAX_QUANTITY = 20;
+/** A retried call for the same conversation and product returns the order already created. */
+export const BOT_ORDER_DEDUP_MS = 10 * 60 * 1000;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export type BotOrderInput = {
+  conversationId: string;
+  productId: string;
+  quantity: number;
+  customerName: string;
+  area: string;
+  address: string;
+  phone: string;
+};
+
+export type BotOrderResult =
+  | { ok: true; orderId: string; unitPrice: number; total: number; currency: string; duplicate?: boolean }
+  | { ok: false; error: string };
+
+function clean(v: unknown, max: number): string | null {
+  if (typeof v !== "string") return null;
+  const t = v.replace(/\s+/g, " ").trim();
+  return t ? t.slice(0, max) : null;
+}
+
+/** Validates the raw JSON the Edge Function sent. */
+export function parseBotOrderInput(raw: Record<string, unknown>): BotOrderInput | string {
+  const conversationId = typeof raw.conversationId === "string" ? raw.conversationId : "";
+  const productId = typeof raw.productId === "string" ? raw.productId : "";
+  if (!UUID.test(conversationId) || !UUID.test(productId)) return "conversationId and productId must be ids";
+  const quantity = Number(raw.quantity);
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > BOT_ORDER_MAX_QUANTITY) return "invalid quantity";
+  const customerName = clean(raw.customerName, 100);
+  const area = clean(raw.area, 200);
+  const address = clean(raw.address, 300);
+  if (!customerName || customerName.length < 2) return "customer name required";
+  if (!area) return "area required";
+  if (!address) return "address required";
+  const phone = createOrderPhoneSchema.safeParse(typeof raw.phone === "string" ? raw.phone : "");
+  if (!phone.success) return "invalid phone";
+  return { conversationId, productId, quantity, customerName, area, address, phone: phone.data };
+}
+
+type ProductRow = {
+  id: string;
+  name_ar: string;
+  price: number | string;
+  discount_price: number | string | null;
+  cost_price: number | string | null;
+  currency: string;
+  country_id: string;
+  fulfillment_type: string;
+  bot_enabled: boolean;
+  deleted_at: string | null;
+  affiliate_commission_type: string | null;
+  affiliate_fixed_commission: number | null;
+  affiliate_sell_price: number | null;
+  countries: { has_local_operations: boolean; name_ar: string | null } | null;
+};
+
+export async function createBotOrder(
+  supabase: SupabaseClient,
+  input: BotOrderInput,
+  now: Date = new Date(),
+): Promise<BotOrderResult> {
+  const { data: conv, error: convErr } = await supabase
+    .from("wa_conversations")
+    .select("id, wa_id, ctwa_clid, ad_referral_at, ad_source")
+    .eq("id", input.conversationId)
+    .maybeSingle();
+  if (convErr) return { ok: false, error: convErr.message };
+  if (!conv) return { ok: false, error: "conversation not found" };
+
+  const { data: productData, error: productErr } = await supabase
+    .from("products")
+    .select(
+      "id, name_ar, price, discount_price, cost_price, currency, country_id, fulfillment_type, bot_enabled, deleted_at, affiliate_commission_type, affiliate_fixed_commission, affiliate_sell_price, countries(has_local_operations, name_ar)",
+    )
+    .eq("id", input.productId)
+    .maybeSingle();
+  if (productErr) return { ok: false, error: productErr.message };
+  const product = productData as unknown as ProductRow | null;
+  if (
+    !product ||
+    product.deleted_at ||
+    !product.bot_enabled ||
+    product.fulfillment_type !== "owned" ||
+    !product.countries?.has_local_operations
+  ) {
+    return { ok: false, error: "product not available" };
+  }
+
+  const unitPrice = Number(product.discount_price ?? product.price);
+  if (!Number.isFinite(unitPrice) || unitPrice <= 0) return { ok: false, error: "product has no price" };
+  const total = Math.round(unitPrice * input.quantity * 100) / 100;
+
+  // The same tool call retried (timeout between the bot and us): no second order.
+  const { data: recent } = await supabase
+    .from("orders")
+    .select("id, unit_price, total_price, currency")
+    .eq("wa_conversation_id", input.conversationId)
+    .eq("product_id", input.productId)
+    .eq("quantity", input.quantity)
+    .gte("created_at", new Date(now.getTime() - BOT_ORDER_DEDUP_MS).toISOString())
+    .is("deleted_at", null)
+    .limit(1)
+    .maybeSingle();
+  if (recent) {
+    return {
+      ok: true,
+      orderId: String(recent.id),
+      unitPrice: Number(recent.unit_price ?? unitPrice),
+      total: Number(recent.total_price),
+      currency: String(recent.currency),
+      duplicate: true,
+    };
+  }
+
+  const waId = (conv.wa_id as string | null) ?? "";
+  const signals = waId
+    ? await resolveWhatsAppSaleMetaSignals(supabase, waId, input.phone)
+    : { meta_ctwa_clid: null, meta_ad_source_id: null, meta_fbp: null, meta_fbc: null };
+  // The conversation's own ad click is the most precise one (7-day window).
+  const convClid = (conv.ctwa_clid as string | null)?.trim() || null;
+  if (convClid && isCtwaClickAttributable(conv.ad_referral_at as string | null, now.getTime())) {
+    signals.meta_ctwa_clid = convClid;
+    const sourceId = (conv.ad_source as Record<string, unknown> | null)?.source_id;
+    if (typeof sourceId === "string" && sourceId.trim()) signals.meta_ad_source_id = sourceId.trim();
+  }
+
+  const { data: inserted, error: insertErr } = await supabase
+    .from("orders")
+    .insert({
+      product_id: product.id,
+      country_id: product.country_id,
+      currency: product.currency,
+      customer_name: input.customerName,
+      phone: input.phone,
+      total_price: total,
+      quantity: input.quantity,
+      status: "pending",
+      source: "manual",
+      manual_sale_channel: "whatsapp",
+      ordered_at: now.toISOString(),
+      unit_price: unitPrice,
+      unit_cost_price: product.cost_price,
+      affiliate_commission_type_at_order: product.affiliate_commission_type,
+      affiliate_fixed_commission_at_order: product.affiliate_fixed_commission,
+      affiliate_sell_price_at_order: product.affiliate_sell_price,
+      wa_conversation_id: input.conversationId,
+      delivery_area: input.area,
+      delivery_address: input.address,
+      ...signals,
+    })
+    .select("id")
+    .single();
+  if (insertErr || !inserted) return { ok: false, error: insertErr?.message ?? "insert failed" };
+  const orderId = String(inserted.id);
+
+  // Never throws: a Meta or push problem must not undo the order.
+  await sendLeadSubmittedSafely(supabase, orderId);
+  await notifyAdminsOfNewOrder({
+    orderId,
+    productName: `${product.name_ar} (بوت واتساب)`,
+    countryNameAr: product.countries?.name_ar ?? null,
+  }).catch((error) =>
+    console.warn("[wa-bot] new-order push failed", { orderId, error: error instanceof Error ? error.message : String(error) }),
+  );
+
+  return { ok: true, orderId, unitPrice, total, currency: product.currency };
+}

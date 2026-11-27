@@ -1,5 +1,8 @@
 import { createClient } from "@/lib/supabase/server";
+import { assertPermission } from "@/lib/auth/admin";
+import { PERMISSIONS } from "@/lib/auth/permissions";
 import { adminAr as a } from "@/locales/admin-ar";
+import { hiddenWhatsAppTabs, WhatsAppTabs } from "./WhatsAppTabs";
 import { AdminCard, AdminPageHeader } from "@/components/admin/ui";
 import { sortConversations, WA_CONVERSATION_SELECT, type WaConversationRow } from "@/lib/whatsapp-inbox/view";
 import { ConversationsView } from "./ConversationsView";
@@ -9,6 +12,8 @@ export const dynamic = "force-dynamic";
 const LATEST_LIMIT = 200;
 
 export default async function WhatsAppInboxPage() {
+  const session = await assertPermission(PERMISSIONS.view_whatsapp_conversations);
+  const tabs = <WhatsAppTabs active="inbox" hide={hiddenWhatsAppTabs(session.access)} />;
   // The user's own session: RLS (view_whatsapp_conversations) decides what is visible.
   const supabase = await createClient();
   const [latest, attention] = await Promise.all([
@@ -30,6 +35,7 @@ export default async function WhatsAppInboxPage() {
     return (
       <div className="space-y-6">
         <AdminPageHeader title={a.whatsappInbox.title} subtitle={a.whatsappInbox.subtitle} />
+        {tabs}
         <AdminCard>
           <p className="text-sm text-[var(--danger)]">{a.whatsappInbox.loadError}</p>
         </AdminCard>
@@ -43,6 +49,7 @@ export default async function WhatsAppInboxPage() {
   return (
     <div className="space-y-6">
       <AdminPageHeader title={a.whatsappInbox.title} subtitle={a.whatsappInbox.subtitle} />
+      {tabs}
       <ConversationsView initialRows={sortConversations([...byId.values()])} />
     </div>
   );

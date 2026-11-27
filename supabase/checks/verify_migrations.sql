@@ -473,7 +473,23 @@ with c(num, file, kind, obj, detail, extra) as (values
   ('086','086_wa_outbound_template_campaigns.sql','function','marketing_claim_recipients',null,null),
   ('086','086_wa_outbound_template_campaigns.sql','function','marketing_finish_recipient',null,null),
   ('086','086_wa_outbound_template_campaigns.sql','function','marketing_release_recipients',null,null),
-  ('086','086_wa_outbound_template_campaigns.sql','anon_no_exec','public.marketing_claim_recipients(integer,integer)',null,null)
+  ('086','086_wa_outbound_template_campaigns.sql','anon_no_exec','public.marketing_claim_recipients(integer,integer)',null,null),
+  -- 087
+  ('087','087_wa_bot.sql','table','bot_settings',null,null),
+  ('087','087_wa_bot.sql','table','bot_rules',null,null),
+  ('087','087_wa_bot.sql','table','bot_rules_history',null,null),
+  ('087','087_wa_bot.sql','table','bot_runs',null,null),
+  ('087','087_wa_bot.sql','trigger','trg_bot_rules_history',null,null),
+  ('087','087_wa_bot.sql','column','products','bot_enabled',null),
+  ('087','087_wa_bot.sql','column','orders','wa_conversation_id',null),
+  ('087','087_wa_bot.sql','column','orders','call_outcome',null),
+  ('087','087_wa_bot.sql','column','meta_lead_submitted','wa_conversation_id',null),
+  ('087','087_wa_bot.sql','column','wa_conversations','bot_last_input_at',null),
+  ('087','087_wa_bot.sql','function','wa_bot_try_lock',null,null),
+  ('087','087_wa_bot.sql','function','wa_bot_context',null,null),
+  ('087','087_wa_bot.sql','function','wa_bot_record_run',null,null),
+  ('087','087_wa_bot.sql','function','bot_cost_by_day',null,null),
+  ('087','087_wa_bot.sql','anon_no_exec','public.wa_bot_update_conversation(uuid,jsonb)',null,null)
 ),
 notes(file, note) as (values
   ('004_product_whatsapp_e164.sql', 'Was deleted from the repo; restored from git 2026-10-06.'),

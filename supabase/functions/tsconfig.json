@@ -1,5 +1,5 @@
 {
-  "//": "Type-check only: npx tsc -p supabase/functions/tsconfig.json. Supabase deploys these files with Deno; this config lets tsc check them without Deno installed. (Not an npm script on purpose: package.json is a Railway watch path, editing it restarts the WhatsApp worker.)",
+  "//": "Type-check only: npx tsc -p supabase/functions/tsconfig.json. Supabase deploys these files with Deno; this config lets tsc check them without Deno installed.",
   "compilerOptions": {
     "target": "ES2022",
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
@@ -13,7 +13,8 @@
     "types": [],
     "baseUrl": ".",
     "paths": {
-      "npm:@supabase/supabase-js@2": ["../../node_modules/@supabase/supabase-js"]
+      "npm:@supabase/supabase-js@2": ["../../node_modules/@supabase/supabase-js"],
+      "npm:@anthropic-ai/sdk@1.14.0": ["../../node_modules/@anthropic-ai/sdk"]
     }
   },
   "include": ["**/*.ts"]

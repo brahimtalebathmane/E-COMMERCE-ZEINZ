@@ -49,8 +49,10 @@ export const ROUTE_PERMISSIONS: Record<string, PermissionKey | PermissionKey[] |
   "/admin/marketing": PERMISSIONS.marketing_messages,
   "/admin/inventory": PERMISSIONS.manage_inventory,
   "/admin/treasury": [PERMISSIONS.view_treasury, PERMISSIONS.manage_treasury],
-  // First match wins: more specific /admin/whatsapp/* routes (bot settings,
-  // Phase 2) must be listed above this line.
+  // First match wins: more specific /admin/whatsapp/* routes must be listed
+  // above the general one.
+  "/admin/whatsapp/bot": PERMISSIONS.manage_whatsapp_bot,
+  "/admin/whatsapp/orders": [PERMISSIONS.confirm_orders, PERMISSIONS.cancel_orders],
   "/admin/whatsapp": PERMISSIONS.view_whatsapp_conversations,
 };
 

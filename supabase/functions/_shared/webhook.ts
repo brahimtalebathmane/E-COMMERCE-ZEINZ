@@ -3,6 +3,7 @@
  *
  *   verify signature → store the raw event (duplicate id → 200, stop)
  *   → 200 at once → process in the background → mark processed
+ *   → start the bot for new customer messages (wa-bot decides whether to answer)
  *   → take over a few stale events whose worker died.
  *
  * A storage failure before the 200 returns 500 so the provider retries; a
@@ -27,6 +28,18 @@ export interface EventStore {
 
 export type Logger = (message: string, fields?: Record<string, unknown>) => void;
 
+/** A live customer message stored for the first time: the bot may answer it. */
+export type NewCustomerMessage = { conversationId: string; messageId: string; sentAt: string };
+
+/** Live inbound messages inserted by these outcomes (not redeliveries, echoes or history). */
+export function newCustomerMessages(outcomes: EventOutcome[]): NewCustomerMessage[] {
+  return outcomes.flatMap((o) =>
+    o.kind === "message" && o.inserted && o.messageKind === "inbound"
+      ? [{ conversationId: o.conversationId, messageId: o.messageId, sentAt: o.sentAt }]
+      : [],
+  );
+}
+
 export type WebhookDeps = {
   /** null only for an unusable configuration (unknown provider): answer 503. Missing secrets give a provider whose signature check fails (401). */
   provider: WhatsAppProvider | null;
@@ -34,6 +47,8 @@ export type WebhookDeps = {
   inbox: Omit<InboxDeps, "provider">;
   waitUntil: (promise: Promise<unknown>) => void;
   log: Logger;
+  /** Starts the bot for new customer messages. Must not throw. */
+  onCustomerMessages?: (messages: NewCustomerMessage[]) => Promise<void>;
   now?: () => number;
 };
 
@@ -88,7 +103,8 @@ async function background(
   provider: WhatsAppProvider,
   deps: WebhookDeps,
 ): Promise<void> {
-  await processStoredEvent(envelope.eventId, rawBody, provider, deps);
+  const outcomes = await processStoredEvent(envelope.eventId, rawBody, provider, deps);
+  await startBot(newCustomerMessages(outcomes), deps);
   let stale: StoredEvent[] = [];
   try {
     stale = await deps.events.claimStale(STALE_EVENTS_PER_REQUEST);
@@ -96,7 +112,17 @@ async function background(
     deps.log("webhook: stale-event sweep failed", { error: errorText(error) });
   }
   for (const ev of stale) {
-    await processStoredEvent(ev.event_id, JSON.stringify(ev.payload), provider, deps);
+    const late = await processStoredEvent(ev.event_id, JSON.stringify(ev.payload), provider, deps);
+    await startBot(newCustomerMessages(late), deps);
+  }
+}
+
+async function startBot(messages: NewCustomerMessage[], deps: WebhookDeps): Promise<void> {
+  if (!messages.length || !deps.onCustomerMessages) return;
+  try {
+    await deps.onCustomerMessages(messages);
+  } catch (error) {
+    deps.log("webhook: could not start the bot", { error: errorText(error) });
   }
 }
 

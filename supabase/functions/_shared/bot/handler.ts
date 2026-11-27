@@ -1,0 +1,92 @@
+/**
+ * wa-bot's HTTP surface (service role only; the gateway verifies the JWT):
+ *
+ *   run       { conversation_id, message_id?, sent_at? }  → 202, runs in the background
+ *             (called by ycloud-webhook for each new customer message)
+ *   test      { turns: [{ role: "customer"|"bot", text }], customer_name?, area? } → the reply
+ *             (the admin test chat; nothing is sent or created)
+ *   ping_app  → checks that the Next.js internal endpoint accepts our calls
+ */
+import { roleFromAuthorization } from "../wa-send-handler.ts";
+import { runBot, testBot, type BotDeps, type RunResult, type TestTurn } from "./engine.ts";
+
+export type BotHandlerDeps = {
+  /** null when a secret is missing (the names are in `missing`). */
+  bot: BotDeps | null;
+  missing: string[];
+  waitUntil: (p: Promise<unknown>) => void;
+  pingApp: () => Promise<{ ok: boolean; status: number; detail?: string }>;
+  log: BotDeps["log"];
+};
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const MAX_TEST_TURNS = 40;
+const MAX_TEST_TEXT = 2000;
+
+function json(status: number, body: Record<string, unknown>): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+}
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+export function parseTurns(raw: unknown): TestTurn[] | string {
+  if (!Array.isArray(raw) || raw.length === 0) return "turns must be a non-empty array";
+  if (raw.length > MAX_TEST_TURNS) return `at most ${MAX_TEST_TURNS} turns`;
+  const turns: TestTurn[] = [];
+  for (const t of raw) {
+    if (!isRecord(t) || (t.role !== "customer" && t.role !== "bot") || typeof t.text !== "string") return "each turn needs role customer|bot and text";
+    turns.push({ role: t.role, text: t.text.slice(0, MAX_TEST_TEXT) });
+  }
+  return turns;
+}
+
+export async function handleBotRequest(req: Request, deps: BotHandlerDeps): Promise<Response> {
+  if (req.method !== "POST") return json(405, { error: "method not allowed" });
+  if (roleFromAuthorization(req.headers.get("Authorization")) !== "service_role") return json(403, { error: "forbidden" });
+
+  let body: unknown;
+  try {
+    body = await req.json();
+  } catch {
+    return json(400, { error: "invalid JSON" });
+  }
+  if (!isRecord(body)) return json(400, { error: "invalid body" });
+
+  if (body.action === "ping_app") {
+    const r = await deps.pingApp();
+    return json(200, { app: r, missingSecrets: deps.missing });
+  }
+  if (!deps.bot) return json(503, { error: "not configured", missingSecrets: deps.missing });
+  const bot = deps.bot;
+
+  if (body.action === "run") {
+    const conversationId = typeof body.conversation_id === "string" ? body.conversation_id : "";
+    if (!UUID.test(conversationId)) return json(400, { error: "conversation_id required" });
+    const messageId = typeof body.message_id === "string" && UUID.test(body.message_id) ? body.message_id : null;
+    const sentAt = typeof body.sent_at === "string" && Number.isFinite(Date.parse(body.sent_at)) ? body.sent_at : null;
+    deps.waitUntil(
+      runBot({ conversationId, messageId, sentAt }, bot)
+        .then((r: RunResult) => bot.log("bot: run finished", { conversationId, outcome: r.outcome, reason: r.reason ?? null, runId: r.runId ?? null }))
+        .catch((e) => bot.log("bot: run crashed", { conversationId, error: e instanceof Error ? e.message : String(e) })),
+    );
+    return json(202, { accepted: true });
+  }
+
+  if (body.action === "test") {
+    const turns = parseTurns(body.turns);
+    if (typeof turns === "string") return json(400, { error: turns });
+    const customerName = typeof body.customer_name === "string" ? body.customer_name.slice(0, 100) : null;
+    const area = typeof body.area === "string" ? body.area.slice(0, 200) : null;
+    try {
+      const r = await testBot({ turns, customerName, area }, bot);
+      return json(200, { ok: true, ...r });
+    } catch (e) {
+      bot.log("bot: test failed", { error: e instanceof Error ? e.message : String(e) });
+      return json(500, { error: "test failed" });
+    }
+  }
+
+  return json(400, { error: "unknown action" });
+}

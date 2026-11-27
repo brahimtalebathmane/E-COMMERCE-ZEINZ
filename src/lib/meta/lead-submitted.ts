@@ -67,7 +67,8 @@ export type LeadSubmittedSkipReason =
   | "event_too_old"
   | "dataset_not_configured"
   | "already_sent"
-  | "in_progress";
+  | "in_progress"
+  | "conversation_not_found";
 
 /**
  * `META_WHATSAPP_LEAD_SUBMITTED` — "on" (default) or "off". Only an explicit
@@ -96,6 +97,11 @@ function resolveDestination(): { datasetId: string; wabaId: string } | null {
 
 export function leadSubmittedEventId(orderId: string): string {
   return `leadsubmitted_${orderId}`;
+}
+
+/** The bot sends LeadSubmitted when the customer gives an area, before any order exists. */
+export function conversationLeadSubmittedEventId(conversationId: string): string {
+  return `leadsubmitted_wa_${conversationId}`;
 }
 
 const ORDER_SELECT =
@@ -233,7 +239,7 @@ function isClickAttributableToOrder(clickedAt: string | null, orderCreatedMs: nu
 }
 
 type Claim =
-  | { kind: "claimed"; token: string; eventId: string; orderId: string }
+  | { kind: "claimed"; token: string; eventId: string; orderId: string | null }
   | { kind: "skip"; reason: "already_sent" | "in_progress" };
 
 /**
@@ -242,25 +248,34 @@ type Claim =
  * abandoned, and only by compare-and-set on the token read — two retries racing
  * cannot both win.
  */
+type ClaimAnchor = {
+  eventId: string;
+  orderId: string | null;
+  manualSaleGroupId: string | null;
+  /** Set when the bot claims the click for a conversation (no order yet). */
+  waConversationId?: string | null;
+};
+
 async function claim(
   supabase: SupabaseClient,
   ctwaClid: string,
-  anchor: OrderRow,
+  anchor: ClaimAnchor,
   now: Date,
 ): Promise<Claim> {
   const token = crypto.randomUUID();
-  const eventId = leadSubmittedEventId(anchor.id);
+  const eventId = anchor.eventId;
   const { error } = await supabase.from("meta_lead_submitted").insert({
     ctwa_clid: ctwaClid,
-    order_id: anchor.id,
-    manual_sale_group_id: anchor.manual_sale_group_id,
+    order_id: anchor.orderId,
+    manual_sale_group_id: anchor.manualSaleGroupId,
+    ...(anchor.waConversationId ? { wa_conversation_id: anchor.waConversationId } : {}),
     event_id: eventId,
     state: "claimed",
     claim_token: token,
     claimed_at: now.toISOString(),
     attempt_count: 1,
   });
-  if (!error) return { kind: "claimed", token, eventId, orderId: anchor.id };
+  if (!error) return { kind: "claimed", token, eventId, orderId: anchor.orderId };
   if (error.code !== "23505") throw new Error(error.message);
 
   const { data: existing, error: readErr } = await supabase
@@ -295,7 +310,7 @@ async function claim(
     .maybeSingle();
   if (takeErr) throw new Error(takeErr.message);
   if (!taken) return { kind: "skip", reason: "in_progress" };
-  return { kind: "claimed", token, eventId: row.event_id, orderId: row.order_id ?? anchor.id };
+  return { kind: "claimed", token, eventId: row.event_id, orderId: row.order_id ?? anchor.orderId };
 }
 
 async function recordOutcome(
@@ -359,7 +374,7 @@ export function buildLeadSubmittedParams(input: {
 
 function log(
   supabase: SupabaseClient,
-  orderId: string,
+  orderId: string | null,
   eventId: string,
   result: LeadSubmittedResult,
   detail?: string | null,
@@ -445,12 +460,19 @@ export async function sendLeadSubmittedForOrder(
     return result;
   }
 
-  const claimed = await claim(supabase, click.ctwaClid, anchor, now);
+  const claimed = await claim(
+    supabase,
+    click.ctwaClid,
+    { eventId, orderId: anchor.id, manualSaleGroupId: anchor.manual_sale_group_id },
+    now,
+  );
   if (claimed.kind === "skip") return { state: "skipped", reason: claimed.reason };
 
   // A retry sends for the order the click was first claimed for.
   const target =
-    claimed.orderId === anchor.id ? anchor : ((await loadOrder(supabase, claimed.orderId)) ?? anchor);
+    !claimed.orderId || claimed.orderId === anchor.id
+      ? anchor
+      : ((await loadOrder(supabase, claimed.orderId)) ?? anchor);
   const targetCreatedMs = Date.parse(target.created_at);
   const eventTimeSec = Math.floor(
     (Number.isFinite(targetCreatedMs) ? Math.min(targetCreatedMs, now.getTime()) : now.getTime()) / 1000,
@@ -528,6 +550,8 @@ export async function sendLeadSubmittedSafely(
 export type LeadSubmittedBacklogRow = {
   ctwaClid: string;
   orderId: string | null;
+  /** Claimed by the WhatsApp bot for a conversation (no order yet). */
+  waConversationId: string | null;
   state: "claimed" | "failed";
   attemptCount: number;
   claimedAt: string;
@@ -540,7 +564,7 @@ export async function loadLeadSubmittedBacklog(
 ): Promise<LeadSubmittedBacklogRow[]> {
   const { data, error } = await supabase
     .from("meta_lead_submitted")
-    .select("ctwa_clid, order_id, state, attempt_count, claimed_at, last_error")
+    .select("ctwa_clid, order_id, wa_conversation_id, state, attempt_count, claimed_at, last_error")
     .neq("state", "sent")
     // Older than Meta's 7-day event_time limit: can no longer be sent at all.
     .gte("created_at", new Date(now.getTime() - LEAD_SUBMITTED_MAX_EVENT_AGE_MS).toISOString())
@@ -556,6 +580,7 @@ export async function loadLeadSubmittedBacklog(
     .map((r) => ({
       ctwaClid: String(r.ctwa_clid),
       orderId: (r.order_id as string | null) ?? null,
+      waConversationId: (r.wa_conversation_id as string | null) ?? null,
       state: r.state as "claimed" | "failed",
       attemptCount: Number(r.attempt_count ?? 1),
       claimedAt: String(r.claimed_at),
@@ -577,11 +602,11 @@ export async function retryLeadSubmittedBacklog(
   const backlog = await loadLeadSubmittedBacklog(supabase);
   const outcome: LeadSubmittedRetryOutcome = { attempted: 0, sent: 0, failed: 0, skipped: 0 };
   for (const row of backlog) {
-    if (!row.orderId) continue;
+    if (!row.orderId && !row.waConversationId) continue;
     outcome.attempted += 1;
-    const result = await sendLeadSubmittedSafely(supabase, row.orderId, {
-      ctwaClid: row.ctwaClid,
-    });
+    const result = row.orderId
+      ? await sendLeadSubmittedSafely(supabase, row.orderId, { ctwaClid: row.ctwaClid })
+      : await sendLeadSubmittedForConversationSafely(supabase, row.waConversationId as string);
     outcome[result.state === "sent" ? "sent" : result.state === "failed" ? "failed" : "skipped"] += 1;
   }
   return outcome;
@@ -615,4 +640,147 @@ export async function loadLeadSubmittedSummary(
     sent7d: count ?? 0,
     backlog,
   };
+}
+
+type ConversationRow = {
+  id: string;
+  wa_id: string | null;
+  customer_name: string | null;
+  ctwa_clid: string | null;
+  ad_referral_at: string | null;
+  lead_submitted_sent: boolean;
+};
+
+async function markConversationSent(supabase: SupabaseClient, conversationId: string): Promise<void> {
+  const { error } = await supabase
+    .from("wa_conversations")
+    .update({ lead_submitted_sent: true })
+    .eq("id", conversationId);
+  if (error) {
+    console.error("[meta] LeadSubmitted: could not mark the conversation", {
+      conversationId,
+      error: error.message,
+    });
+  }
+}
+
+/**
+ * LeadSubmitted for a bot conversation, sent when the customer gives a
+ * delivery area (before any order exists). Same ledger, so it stays once per
+ * click id: the order the bot creates later finds the click already sent.
+ */
+export async function sendLeadSubmittedForConversation(
+  supabase: SupabaseClient,
+  conversationId: string,
+  options: { now?: Date } = {},
+): Promise<LeadSubmittedResult> {
+  const now = options.now ?? new Date();
+  if (!isLeadSubmittedEnabled()) return { state: "skipped", reason: "disabled" };
+  const { data, error } = await supabase
+    .from("wa_conversations")
+    .select("id, wa_id, customer_name, ctwa_clid, ad_referral_at, lead_submitted_sent")
+    .eq("id", conversationId)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  const conv = data as ConversationRow | null;
+  if (!conv) return { state: "skipped", reason: "conversation_not_found" };
+  const ctwaClid = conv.ctwa_clid?.trim() || null;
+  if (!ctwaClid) return { state: "skipped", reason: "no_click_id" };
+  if (!isCtwaClickAttributable(conv.ad_referral_at, now.getTime())) {
+    return { state: "skipped", reason: "click_not_attributable" };
+  }
+
+  const { data: existing, error: existingErr } = await supabase
+    .from("meta_lead_submitted")
+    .select("state")
+    .eq("ctwa_clid", ctwaClid)
+    .maybeSingle();
+  if (existingErr) throw new Error(existingErr.message);
+  if (existing?.state === "sent") {
+    if (!conv.lead_submitted_sent) await markConversationSent(supabase, conv.id);
+    return { state: "skipped", reason: "already_sent" };
+  }
+
+  const eventId = conversationLeadSubmittedEventId(conv.id);
+  const destination = resolveDestination();
+  if (!destination) {
+    const result = { state: "skipped", reason: "dataset_not_configured" } as const;
+    log(supabase, null, eventId, result);
+    return result;
+  }
+
+  const claimed = await claim(
+    supabase,
+    ctwaClid,
+    { eventId, orderId: null, manualSaleGroupId: null, waConversationId: conv.id },
+    now,
+  );
+  if (claimed.kind === "skip") return { state: "skipped", reason: claimed.reason };
+
+  const { data: country } = await supabase
+    .from("countries")
+    .select("iso_code")
+    .eq("has_local_operations", true)
+    .limit(1)
+    .maybeSingle();
+
+  let send: SendMetaEventResult;
+  try {
+    send = await sendMetaEvent(
+      buildLeadSubmittedParams({
+        order: {
+          id: conv.id,
+          customer_name: conv.customer_name,
+          phone: conv.wa_id ? `+${conv.wa_id}` : null,
+          meta_fbp: null,
+          meta_fbc: null,
+        },
+        eventId: claimed.eventId,
+        eventTimeSec: Math.floor(now.getTime() / 1000),
+        ctwaClid,
+        destination,
+        countryIsoCode: (country?.iso_code as string | null) ?? null,
+      }),
+    );
+  } catch (error) {
+    send = {
+      ok: false,
+      reason: "network_error",
+      detail: error instanceof Error ? error.message : String(error),
+    };
+  }
+
+  await recordOutcome(supabase, ctwaClid, claimed.token, send);
+  if (send.ok) {
+    await markConversationSent(supabase, conv.id);
+    const result = { state: "sent", eventId: claimed.eventId, ctwaClid } as const;
+    log(supabase, claimed.orderId, claimed.eventId, result, send.detail);
+    return result;
+  }
+  const result = { state: "failed", reason: send.reason } as const;
+  log(supabase, claimed.orderId, claimed.eventId, result, formatError(send));
+  return result;
+}
+
+/** Never throws (the bot keeps talking whatever Meta answers). */
+export async function sendLeadSubmittedForConversationSafely(
+  supabase: SupabaseClient,
+  conversationId: string,
+): Promise<LeadSubmittedResult> {
+  try {
+    return await sendLeadSubmittedForConversation(supabase, conversationId);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error("[meta] LeadSubmitted (conversation) failed", { conversationId, error: message });
+    logMetaEventOutcomeFireAndForget({
+      supabase,
+      eventType: "lead_submitted",
+      eventId: conversationLeadSubmittedEventId(conversationId),
+      orderId: null,
+      state: "failed",
+      reason: "exception",
+      detail: message,
+    });
+    return { state: "failed", reason: "exception" };
+  }
 }
