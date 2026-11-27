@@ -8,6 +8,7 @@ import type { CampaignStore, ClaimedRecipient } from "./campaigns.ts";
 import type { ConversationState, OutboundStore } from "./outbound.ts";
 import type { NormalizedStatus, Recipient, WebhookEnvelope } from "./provider/types.ts";
 import type { EventStore, StoredEvent } from "./webhook.ts";
+import type { ClaimedHistoryEvent, HistoryStore } from "./history-drain.ts";
 
 type DbError = { message: string; code?: string } | null;
 type DbResult<T = unknown> = PromiseLike<{ data: T | null; error: DbError }>;
@@ -116,15 +117,31 @@ export function createCampaignStore(db: SupabaseLike): CampaignStore {
   };
 }
 
+export function createHistoryStore(db: SupabaseLike): HistoryStore {
+  return {
+    async claim(limit, minIntervalMs) {
+      const { data, error } = await db.rpc("wa_history_claim", { p_limit: limit, p_min_interval_ms: minIntervalMs });
+      if (error) fail("wa_history_claim", error);
+      return ((data ?? []) as ClaimedHistoryEvent[]).map((r) => ({ event_id: r.event_id, payload: r.payload }));
+    },
+    async ingestBatch(items) {
+      const { data, error } = await db.rpc("wa_ingest_history_batch", { p_items: items });
+      if (error) fail("wa_ingest_history_batch", error);
+      const r = (data ?? {}) as Record<string, unknown>;
+      return { ingested: Number(r.ingested ?? 0), failed: Number(r.failed ?? 0) };
+    },
+  };
+}
+
 export function createEventStore(db: SupabaseLike): EventStore {
   return {
     async insert(envelope: WebhookEnvelope, payload: unknown) {
+      // A live event is claimed by this worker; a bulk (history) event is queued unclaimed for the drainer.
       const { error } = await db.from("wa_webhook_events").insert({
         event_id: envelope.eventId,
         type: envelope.eventType,
         payload,
-        claimed_at: new Date().toISOString(),
-        attempts: 1,
+        ...(envelope.bulk ? { attempts: 0 } : { claimed_at: new Date().toISOString(), attempts: 1 }),
       });
       if (!error) return "inserted";
       if (error.code === "23505") return "duplicate";

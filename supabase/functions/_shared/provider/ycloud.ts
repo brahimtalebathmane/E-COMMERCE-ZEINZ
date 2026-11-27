@@ -41,6 +41,8 @@ import type {
 export const YCLOUD_SIGNATURE_HEADER = "YCloud-Signature";
 export const YCLOUD_SIGNATURE_TOLERANCE_SEC = 300;
 export const YCLOUD_API_BASE = "https://api.ycloud.com/v2";
+/** History sync events (coexistence): bulk, queued; migration 088 matches this type too. */
+export const YCLOUD_HISTORY_EVENT = "whatsapp.smb.history";
 const MEDIA_HOST = "api.ycloud.com";
 const WINDOW_CLOSED_CODE = "131047";
 
@@ -474,7 +476,12 @@ export function createYCloudProvider(config: YCloudConfig): WhatsAppProvider {
       const eventId = str(body.id);
       const eventType = str(body.type);
       if (!eventId || !eventType) return null;
-      return { eventId, eventType, occurredAt: isoTime(body.createTime) };
+      return {
+        eventId,
+        eventType,
+        occurredAt: isoTime(body.createTime),
+        ...(eventType === YCLOUD_HISTORY_EVENT ? { bulk: true } : {}),
+      };
     },
 
     parseWebhook(rawBody: string): NormalizedEvent[] {

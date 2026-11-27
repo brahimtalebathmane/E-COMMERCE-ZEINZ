@@ -215,6 +215,29 @@ untick "وضع التجربة" in `/admin/whatsapp/bot` for everyone. Done 2026-
 12:25 UTC (owner: "go live"). Emergency stop: "إيقاف البوت فوراً" on the same
 page; tick "وضع التجربة" again to go back to the whitelist only.
 
+## Incident 2026-11-27 12:35–13:06 UTC: history re-sync saturated the database
+
+Cause: a WhatsApp history re-sync (`whatsapp.smb.history`, 98% of events).
+The old webhook made ~5 REST calls per delivery (bot_settings read before the
+signature check, insert, ingest, finish, a stale sweep on every request):
+~24,000 REST calls in 20 minutes (9,133 settings reads, 8,510 event-table
+calls, 3,760 ingests, 2,771 sweeps; ~4,900 of them 5xx), the database stopped
+accepting connections, and the admin/storefront timed out. No loop: bot sends
+produce status events only and never trigger the bot.
+
+Fix (ycloud-webhook v6 13:10 UTC, migration 088 13:11 UTC):
+- the request does ONE database call (insert) after the signature check;
+- history is queued and ingested by a drainer: ≤ 100 events per 2 s for the
+  whole project, 2 calls per batch (`_shared/history-drain.ts`, 088);
+- live events: ≤ 4 processed at once per worker, overflow left to the stale
+  sweep (≤ 20 per minute per worker); settings cached 60 s; every database
+  call times out after 6 s; after 3 storage failures the webhook answers 503
+  for 20 s without touching the database (YCloud redelivers);
+- the Next middleware gives each Supabase call 3.5 s, then answers a fast 503.
+Burst test (`tests/wa-webhook-burst.test.mts`): 10,000 events → 10,000 inserts
+(1 per request), 9,700 history in ~42 batch calls, 1 settings read, ≤ 5
+background calls in flight.
+
 ## Checks before each phase is done
 
 - Unit: `npm test` (adapter `tests/wa-ycloud-adapter.test.ts`, webhook cycle on

@@ -489,7 +489,14 @@ with c(num, file, kind, obj, detail, extra) as (values
   ('087','087_wa_bot.sql','function','wa_bot_context',null,null),
   ('087','087_wa_bot.sql','function','wa_bot_record_run',null,null),
   ('087','087_wa_bot.sql','function','bot_cost_by_day',null,null),
-  ('087','087_wa_bot.sql','anon_no_exec','public.wa_bot_update_conversation(uuid,jsonb)',null,null)
+  ('087','087_wa_bot.sql','anon_no_exec','public.wa_bot_update_conversation(uuid,jsonb)',null,null),
+  -- 088
+  ('088','088_wa_history_queue.sql','table','wa_history_drain_state',null,null),
+  ('088','088_wa_history_queue.sql','index','wa_webhook_events_history_queue_idx',null,null),
+  ('088','088_wa_history_queue.sql','function','wa_history_claim',null,null),
+  ('088','088_wa_history_queue.sql','function','wa_ingest_history_batch',null,null),
+  ('088','088_wa_history_queue.sql','fn_body','wa_claim_stale_webhook_events',null,'%smb.history%'),
+  ('088','088_wa_history_queue.sql','anon_no_exec','public.wa_history_claim(integer,integer)',null,null)
 ),
 notes(file, note) as (values
   ('004_product_whatsapp_e164.sql', 'Was deleted from the repo; restored from git 2026-10-06.'),

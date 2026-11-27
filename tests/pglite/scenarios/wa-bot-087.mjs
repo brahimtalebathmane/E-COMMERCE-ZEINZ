@@ -45,7 +45,8 @@ export default async function run() {
     await db.query(`update public.bot_rules set deleted_at = now() where id = $1`, [id]);
     await db.query(`update public.bot_rules set deleted_at = null where id = $1`, [id]);
     const actions = (await db.query(`select action, content, changed_by = $2 as by_user from public.bot_rules_history where rule_id = $1 order by changed_at, action`, [id, user])).rows;
-    return r.equal(actions.map((a) => a.action), ["create", "update", "update", "delete", "restore"], "actions");
+    // Rows written within one clock tick share changed_at: compare as a multiset.
+    return r.equal(actions.map((a) => a.action).sort(), ["create", "delete", "restore", "update", "update"], "actions");
   });
 
   await r.ok("lock: one holder at a time, same token re-enters, expired lease is taken over", async () => {

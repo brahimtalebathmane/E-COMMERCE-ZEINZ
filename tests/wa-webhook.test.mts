@@ -9,8 +9,9 @@ import assert from "node:assert/strict";
 import { freshDb } from "./pglite/harness.mjs";
 import { createYCloudProvider, signYCloudPayload } from "../supabase/functions/_shared/provider/ycloud.ts";
 import { createProviderFromEnv, ProviderConfigError } from "../supabase/functions/_shared/provider/index.ts";
-import { createEventStore, createInboxStore } from "../supabase/functions/_shared/supabase-stores.ts";
-import { handleWebhookRequest, type WebhookDeps } from "../supabase/functions/_shared/webhook.ts";
+import { createEventStore, createHistoryStore, createInboxStore } from "../supabase/functions/_shared/supabase-stores.ts";
+import { createWebhookGuard, handleWebhookRequest, type WebhookDeps } from "../supabase/functions/_shared/webhook.ts";
+import { drainHistoryOnce } from "../supabase/functions/_shared/history-drain.ts";
 import { pgliteSupabase } from "./support/pglite-supabase.mts";
 
 type Db = Awaited<ReturnType<typeof freshDb>>;
@@ -196,11 +197,28 @@ test("an unusable configuration (unknown provider) answers 503; GET answers 405"
   assert.equal((await handleWebhookRequest(new Request("https://x/", { method: "GET" }), d2)).status, 405);
 });
 
-test("a storage outage before the 200 answers 500 so the event is redelivered", async () => {
+test("a storage outage before the 200 answers 503 so the event is redelivered", async () => {
   failNextEventInsert = true;
   const { d } = deps();
   const res = await post(inbound("evt_down", "wamid.down", { type: "text", text: { body: "x" } }), d);
-  assert.equal(res.status, 500);
+  assert.equal(res.status, 503);
+});
+
+test("after 3 storage failures the breaker answers 503 without touching the database, then closes", async () => {
+  let clock = 1_000_000;
+  const guard = createWebhookGuard();
+  let inserts = 0;
+  const events = createEventStore(supa.client);
+  const failing = { ...events, insert: async () => { inserts += 1; throw new Error("timeout"); } };
+  const { d } = deps({ guard, events: failing, now: () => clock });
+  for (let i = 0; i < 3; i += 1) {
+    assert.equal((await post(inbound(`evt_b${i}`, `wamid.b${i}`, { type: "text", text: { body: "x" } }), d, { t: Math.floor(clock / 1000) })).status, 503);
+  }
+  assert.equal((await post(inbound("evt_b3", "wamid.b3", { type: "text", text: { body: "x" } }), d, { t: Math.floor(clock / 1000) })).status, 503);
+  assert.equal(inserts, 3, "the 4th request never reached the database");
+  clock += 21_000;
+  const { d: d2 } = deps({ guard, now: () => clock });
+  assert.equal((await post(inbound("evt_b4", "wamid.b4", { type: "text", text: { body: "x" } }), d2, { t: Math.floor(clock / 1000) })).status, 200);
 });
 
 test("an image is copied to the private bucket", async () => {
@@ -258,9 +276,10 @@ test("a staff echo is stored as staff and stops the bot for 12 hours", async () 
   assert.deepEqual(m, { sender: "staff", direction: "out" });
 });
 
-test("history is imported without media download, window or takeover", async () => {
-  const { d, settle } = deps();
-  await post(JSON.stringify({
+test("history is queued by the request (one insert) and imported by the drainer, without media, window or takeover", async () => {
+  const drain = () => drainHistoryOnce({ store: createHistoryStore(supa.client), provider, log: () => {}, minIntervalMs: 0 });
+  const { d, settle } = deps({ drainBulk: drain });
+  const res = await post(JSON.stringify({
     id: "evt_hist", type: "whatsapp.smb.history", phase: 1, progress: 50,
     whatsappInboundMessage: {
       id: "h1", wamid: "wamid.hist", from: "22244000009", type: "image",
@@ -268,7 +287,10 @@ test("history is imported without media download, window or takeover", async () 
       sendTime: "2026-09-01T10:00:00.000Z",
     },
   }), d);
+  assert.deepEqual(await res.json(), { ok: true, queued: true });
   await settle();
+  const ev = await one<{ done: boolean }>(`select processed_at is not null as done from public.wa_webhook_events where event_id = 'evt_hist'`);
+  assert.equal(ev.done, true);
   const c = await one<{ mode: string; lcm: string | null }>(
     `select mode, last_customer_message_at as lcm from public.wa_conversations where wa_id = '22244000009'`,
   );

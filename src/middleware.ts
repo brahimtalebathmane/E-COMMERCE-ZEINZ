@@ -49,8 +49,38 @@ function hasSupabaseSessionCookie(request: NextRequest): boolean {
   });
 }
 
+/**
+ * Each Supabase call from the middleware gets at most this long. A slow or
+ * exhausted database must not hang the edge function (incident 2026-11-27:
+ * "edge function timed out" while the database was saturated); past the limit
+ * the request gets a fast 503 and the browser retries.
+ */
+const MIDDLEWARE_SUPABASE_TIMEOUT_MS = 3500;
+
+function withTimeout(signal: AbortSignal | null | undefined, ms: number): AbortSignal {
+  const timeout = AbortSignal.timeout(ms);
+  if (!signal) return timeout;
+  return typeof AbortSignal.any === "function" ? AbortSignal.any([signal, timeout]) : timeout;
+}
+
+function busyResponse(): NextResponse {
+  return new NextResponse(
+    '<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>زينة</title><body style="font-family:system-ui;padding:2rem;text-align:center"><p>الخدمة مشغولة الآن. أعد المحاولة بعد لحظات.</p></body></html>',
+    { status: 503, headers: { "Content-Type": "text/html; charset=utf-8", "Retry-After": "15", "Cache-Control": "no-store" } },
+  );
+}
+
 export async function middleware(request: NextRequest) {
   const path = request.nextUrl.pathname;
+  let timedOut = false;
+  const fastFetch: typeof fetch = async (input, init) => {
+    try {
+      return await fetch(input, { ...init, signal: withTimeout(init?.signal, MIDDLEWARE_SUPABASE_TIMEOUT_MS) });
+    } catch (error) {
+      timedOut = true;
+      throw error;
+    }
+  };
 
   // Prefetch requests fire in parallel for every sidebar <Link prefetch> while
   // the user is already on an authenticated admin page. Running two Supabase
@@ -83,6 +113,7 @@ export async function middleware(request: NextRequest) {
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
+      global: { fetch: fastFetch },
       cookies: {
         getAll() {
           return request.cookies.getAll();
@@ -108,9 +139,15 @@ export async function middleware(request: NextRequest) {
     },
   );
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  let user: { id: string } | null = null;
+  try {
+    const { data } = await supabase.auth.getUser();
+    user = data.user;
+  } catch {
+    user = null;
+  }
+  // Supabase too slow: do not guess (a timeout is not "logged out").
+  if (timedOut) return busyResponse();
 
   if (path.startsWith("/admin") && !path.startsWith("/admin/login")) {
     if (!user) {
@@ -128,6 +165,7 @@ export async function middleware(request: NextRequest) {
       .select("role, permissions, is_active")
       .eq("id", user.id)
       .maybeSingle();
+    if (timedOut) return busyResponse();
 
     if (!profile || !["owner", "staff"].includes(profile.role)) {
       return forbiddenRedirect(request, "forbidden");
@@ -152,6 +190,8 @@ export async function middleware(request: NextRequest) {
       .select("role, is_active")
       .eq("id", user.id)
       .maybeSingle();
+    // Slow database on the login page: just show the login page.
+    if (timedOut) return supabaseResponse;
     if (
       profile &&
       ["owner", "staff"].includes(profile.role) &&

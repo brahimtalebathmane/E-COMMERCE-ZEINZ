@@ -22,6 +22,8 @@ export type WebhookEnvelope = {
   /** Provider event type, kept verbatim for storage and diagnostics. */
   eventType: string;
   occurredAt: string | null;
+  /** History sync and other bulk imports: queued and ingested slowly, never in the request. */
+  bulk?: boolean;
 };
 
 /** Who the customer is. WhatsApp may omit the phone and send only a user id (usernames). */
