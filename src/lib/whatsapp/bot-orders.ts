@@ -16,8 +16,12 @@ import { resolveWhatsAppSaleMetaSignals } from "@/lib/whatsapp/sale-meta-signals
  */
 
 export const BOT_ORDER_MAX_QUANTITY = 20;
-/** A retried call for the same conversation and product returns the order already created. */
-export const BOT_ORDER_DEDUP_MS = 10 * 60 * 1000;
+/**
+ * One order per conversation and product within 48 h (v6 rules: a second area
+ * message after the confirmation is not a new order; a retried call is not
+ * either). The existing order is returned with duplicate: true.
+ */
+export const BOT_ORDER_DEDUP_MS = 48 * 60 * 60 * 1000;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -112,15 +116,16 @@ export async function createBotOrder(
   if (!Number.isFinite(unitPrice) || unitPrice <= 0) return { ok: false, error: "product has no price" };
   const total = Math.round(unitPrice * input.quantity * 100) / 100;
 
-  // The same tool call retried (timeout between the bot and us): no second order.
+  // Already ordered in this conversation (a retried call, or the customer sending their area again): no second order.
   const { data: recent } = await supabase
     .from("orders")
     .select("id, unit_price, total_price, currency")
     .eq("wa_conversation_id", input.conversationId)
     .eq("product_id", input.productId)
-    .eq("quantity", input.quantity)
+    .neq("status", "cancelled")
     .gte("created_at", new Date(now.getTime() - BOT_ORDER_DEDUP_MS).toISOString())
     .is("deleted_at", null)
+    .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();
   if (recent) {

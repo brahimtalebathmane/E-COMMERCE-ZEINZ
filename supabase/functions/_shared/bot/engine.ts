@@ -5,16 +5,23 @@
  *   gate (kill switch, whitelist, opt-out, human takeover)
  *   → debounce (a newer customer message hands the turn to its own run)
  *   → per-conversation lease lock (wait for a running reply, exit if it covered us)
- *   → voice note? standard text + needs_attention, no model call
+ *   → voice note after the chat started? standard text + needs_attention, no
+ *     model call (as the first message: the model answers, chat flagged)
  *   → model + tools (max MAX_MODEL_CALLS calls; one retry on an API error, then
  *     the fallback text + needs_attention)
+ *   → reply check (WhatsApp bold, no English / banned phrases; one more try)
+ *   → first reply without a photo? the product's photo is added
+ *   → no_reply? nothing sent
  *   → re-check before sending (a staff reply or a newer customer message wins)
- *   → send (photos, then text), record messages, run row, cost.
+ *   → send (one photo + short text as one captioned image, else photos then
+ *     text), record messages, run row, cost, team notices.
  */
 import type Anthropic from "npm:@anthropic-ai/sdk@1.14.0";
 import type { WhatsAppProvider } from "../provider/types.ts";
 import { addUsage, callCostUsd, emptyUsage, readUsage, type UsageCounts } from "./cost.ts";
-import { buildFacts, buildHistory, buildSystem, detectLanguage, imagesToShow } from "./prompt.ts";
+import { buildFacts, buildHistory, buildSystem, detectLanguage, imagesToShow, isNight, type FactsExtras } from "./prompt.ts";
+import { cleanReply, replyProblem } from "./reply-check.ts";
+import { productMentioned, productMessageNames } from "./rules-text.ts";
 import { TOOLS, ToolRunner, type ToolEffects } from "./tools.ts";
 import type {
   AppClient,
@@ -22,6 +29,8 @@ import type {
   BotConversation,
   BotLanguage,
   BotMessage,
+  BotProduct,
+  BotRule,
   BotRunRecord,
   BotSettings,
   BotStore,
@@ -36,6 +45,10 @@ export const LOCK_WAIT_MS = 75_000;
 export const LOCK_POLL_MS = 2_500;
 export const MODEL_RETRY_DELAY_MS = 1_500;
 export const MAX_REPLY_CHARS = 3_500;
+/** WhatsApp's limit for an image caption: one photo and a reply this short go as one message. */
+export const MAX_CAPTION_CHARS = 1_024;
+/** Words of the shop's first reply; with no photo sent yet, the engine adds the product photo itself. */
+export const FIRST_REPLY_MARKER = "متجر زينة";
 /** A message older than this (a webhook event retried late) is left to the team. */
 export const MAX_MESSAGE_AGE_MS = 30 * 60 * 1000;
 
@@ -109,7 +122,12 @@ function textOf(content: Anthropic.ContentBlock[]): string {
     .trim();
 }
 
-function settingText(settings: BotSettings, key: "handoff" | "fallback" | "voice_note", lang: BotLanguage): string {
+function settingText(settings: BotSettings, key: "handoff" | "fallback" | "voice_note", lang: BotLanguage, nowMs?: number): string {
+  // 22:00–07:59 in Nouakchott the handoff text says when the team answers.
+  if (key === "handoff" && nowMs !== undefined && isNight(nowMs)) {
+    const night = (lang === "fr" ? settings.handoff_message_night_fr : settings.handoff_message_night_ar) || settings.handoff_message_night_ar;
+    if (night) return night;
+  }
   return (settings[`${key}_message_${lang}` as keyof BotSettings] as string) || (settings[`${key}_message_ar` as keyof BotSettings] as string);
 }
 
@@ -122,7 +140,62 @@ export type Conversation = {
   error: string | null;
   /** The model could not be reached twice in a row, or stopped without a usable answer. */
   failed: boolean;
+  /** The messages sent plus the model's turns (to ask again after a rejected reply). */
+  transcript?: Anthropic.MessageParam[];
 };
+
+export type ReplyCheck = { language: BotLanguage; customerName?: string | null; products: BotProduct[] };
+
+function mergeRuns(a: Conversation, b: Conversation): Conversation {
+  return {
+    ...b,
+    modelCalls: a.modelCalls + b.modelCalls,
+    usage: addUsage(a.usage, b.usage),
+    costUsd: a.costUsd + b.costUsd,
+  };
+}
+
+/**
+ * converse() + the check before sending: the reply is cleaned (WhatsApp bold,
+ * blank lines); a reply that breaks a hard rule is sent back to the model once
+ * with the problem; a second bad reply fails (the caller sends the fallback).
+ */
+export async function converseChecked(
+  params: Parameters<typeof converse>[0],
+  tools: ToolRunner,
+  deps: Pick<BotDeps, "model" | "sleep" | "log">,
+  check: ReplyCheck,
+): Promise<Conversation> {
+  const first = await converse(params, tools, deps);
+  const done = () => tools.effects.handoffReason || tools.effects.noReplyReason;
+  if (first.failed || done() || !first.reply) return { ...first, reply: cleanReply(first.reply) };
+  const reply = cleanReply(first.reply);
+  const problem = replyProblem(reply, check);
+  if (!problem) return { ...first, reply };
+
+  deps.log("bot: reply rejected by the check, asking again", { problem });
+  tools.calls.push({ name: "reply_check", input: { problem }, ok: false, result: reply.slice(0, 500) });
+  const again = await converse(
+    {
+      ...params,
+      messages: [
+        ...(first.transcript ?? params.messages),
+        { role: "system", content: `Your last reply was NOT sent: ${problem}. Write the whole reply again, following the shop rules exactly.` },
+      ],
+    },
+    tools,
+    deps,
+  );
+  const merged = mergeRuns(first, again);
+  if (again.failed || done() || !again.reply) return { ...merged, reply: cleanReply(again.reply) };
+  const second = cleanReply(again.reply);
+  const problem2 = replyProblem(second, check);
+  if (problem2) {
+    tools.calls.push({ name: "reply_check", input: { problem: problem2 }, ok: false, result: second.slice(0, 500) });
+    return { ...merged, reply: "", failed: true, error: `reply check: ${problem2}` };
+  }
+  return { ...merged, reply: second };
+}
 
 /**
  * The model ↔ tools loop. Thinking and tool-use blocks go back unchanged; a
@@ -175,15 +248,15 @@ export async function converse(
       }
       // All results in one user turn.
       messages.push({ role: "user", content: results });
-      if (tools.effects.handoffReason) break;
+      if (tools.effects.handoffReason || tools.effects.noReplyReason) break;
       continue;
     }
     if (res.stop_reason === "refusal" || res.stop_reason === "max_tokens") {
       return { reply: textOf(res.content), stopReason, modelCalls: calls, usage, costUsd: cost, error: `stop: ${res.stop_reason}`, failed: true };
     }
-    return { reply: textOf(res.content), stopReason, modelCalls: calls, usage, costUsd: cost, error: null, failed: false };
+    return { reply: textOf(res.content), stopReason, modelCalls: calls, usage, costUsd: cost, error: null, failed: false, transcript: messages };
   }
-  if (tools.effects.handoffReason) {
+  if (tools.effects.handoffReason || tools.effects.noReplyReason) {
     return { reply: "", stopReason, modelCalls: calls, usage, costUsd: cost, error: null, failed: false };
   }
   return { reply: "", stopReason, modelCalls: calls, usage, costUsd: Math.round(cost * 1e6) / 1e6, error: "too many tool rounds", failed: true };
@@ -222,7 +295,12 @@ function usageFields(c: Conversation) {
   };
 }
 
-/** Sends photos then text; records every accepted message. Returns the stored message ids, or the first error. */
+/**
+ * Sends the reply; records every accepted message. One photo with a reply of at
+ * most MAX_CAPTION_CHARS goes as one image whose caption is the reply (as the
+ * team sends the first reply by hand); otherwise photos, then the text.
+ * Returns the stored message ids, or the first error.
+ */
 async function deliver(
   conv: BotConversation,
   parts: { images: ToolEffects["images"]; text: string },
@@ -231,7 +309,12 @@ async function deliver(
 ): Promise<{ messageIds: string[]; error: string | null }> {
   const to = { phone: conv.wa_id, userId: conv.wa_user_id };
   const messageIds: string[] = [];
-  const record = async (kind: "text" | "image", text: string, r: { providerMessageId: string; wamid: string | null; status: string }) => {
+  const record = async (
+    kind: "text" | "image",
+    text: string,
+    r: { providerMessageId: string; wamid: string | null; status: string },
+    productId?: string,
+  ) => {
     try {
       const id = await deps.store.recordOutbound({
         kind: "outbound",
@@ -244,19 +327,30 @@ async function deliver(
         text,
         status: r.status,
         sent_at: new Date(deps.now()).toISOString(),
-        raw: { purpose: "bot", run: runId },
+        raw: { purpose: "bot", run: runId, ...(productId ? { product_id: productId } : {}) },
       });
       if (id) messageIds.push(id);
     } catch (e) {
       deps.log("bot: sent but could not record the message", { conversationId: conv.id, error: errorText(e) });
     }
   };
-  for (const img of parts.images) {
-    const r = await deps.provider.sendImage(to, img.url, img.caption, { externalId: runId });
-    if (r.ok) await record("image", img.caption, r);
-    else deps.log("bot: photo not sent", { conversationId: conv.id, error: r.errorMessage });
-  }
   const text = parts.text.slice(0, MAX_REPLY_CHARS);
+  if (parts.images.length === 1 && text && text.length <= MAX_CAPTION_CHARS) {
+    const img = parts.images[0];
+    const r = await deps.provider.sendImage(to, img.url, text, { externalId: runId });
+    if (r.ok) {
+      await record("image", text, r, img.productId);
+      return { messageIds, error: null };
+    }
+    // The photo was refused: the text still goes, alone.
+    deps.log("bot: photo with caption not sent", { conversationId: conv.id, error: r.errorMessage });
+  } else {
+    for (const img of parts.images) {
+      const r = await deps.provider.sendImage(to, img.url, img.caption, { externalId: runId });
+      if (r.ok) await record("image", img.caption, r, img.productId);
+      else deps.log("bot: photo not sent", { conversationId: conv.id, error: r.errorMessage });
+    }
+  }
   if (text) {
     const r = await deps.provider.sendText(to, text, { externalId: runId });
     if (!r.ok) return { messageIds, error: `${r.errorCode ?? "send"}: ${r.errorMessage}` };
@@ -337,14 +431,22 @@ async function lockedRun(input: RunInput, started: number, deps: BotDeps): Promi
     );
   };
 
-  // Voice notes: the bot cannot listen. Ask for text and flag the chat.
-  if (newest.type === "audio") {
+  const sentCount = ctx.sent_count ?? ctx.messages.filter((m) => m.direction === "out").length;
+  const firstContact = sentCount === 0;
+  const voice = newest.type === "audio";
+  const voiceFlag = voice ? { needs_attention: true, attention_reason: "رسالة صوتية من العميل" } : {};
+
+  // Voice notes: the bot cannot listen. Once the chat has started, ask for text
+  // (fixed message, no model call). As the very first message, the model still
+  // answers so the customer gets the photo and the price (the rules add a line
+  // asking them to write). Flagged for the team either way.
+  if (voice && !firstContact) {
     const text = settingText(settings, "voice_note", language);
     const sent = await deliver(conv, { images: [], text }, runId, deps);
     await finish(
       runRecord({ ...base, outcome: sent.error ? "failed" : "voice_note", error: sent.error }),
       sent.messageIds,
-      { needs_attention: true, attention_reason: "رسالة صوتية من العميل" },
+      voiceFlag,
     );
     return { outcome: sent.error ? "failed" : "voice_note", runId, reply: text };
   }
@@ -357,22 +459,57 @@ async function lockedRun(input: RunInput, started: number, deps: BotDeps): Promi
     }
   }
   const history = buildHistory(ctx.messages, imageUrls);
-  const messages: Anthropic.MessageParam[] = [...history, { role: "system", content: buildFacts(conv, language, deps.now()) }];
-  const tools = new ToolRunner({ dryRun: false, conversation: conv, products: ctx.products, store: deps.store, app: deps.app, log: deps.log });
-  const result = await converse({ settings, system: buildSystem(ctx.rules, ctx.products), messages }, tools, deps);
+  const extras = factsExtras(ctx, sentCount);
+  const messages: Anthropic.MessageParam[] = [...history, { role: "system", content: buildFacts(conv, language, deps.now(), extras) }];
+  const tools = new ToolRunner({
+    dryRun: false,
+    conversation: conv,
+    products: ctx.products,
+    orders: ctx.orders ?? [],
+    now: deps.now,
+    store: deps.store,
+    app: deps.app,
+    log: deps.log,
+  });
+  const result = await converseChecked(
+    { settings, system: buildSystem(ctx.rules, ctx.products), messages },
+    tools,
+    deps,
+    { language, customerName: conv.customer_name, products: ctx.products },
+  );
   const fx = tools.effects;
   const toolCalls: ToolCallRecord[] = tools.calls;
+  if (firstContact) await addForgottenPhoto(tools, result.reply, ctx.rules, ctx.products);
+
+  const tellTeam = async () => {
+    for (const reason of fx.notices) {
+      await deps.app
+        .notifyHandoff({ conversationId: convId, customerName: conv.customer_name ?? null, reason, kind: "notice" })
+        .catch((e) => deps.log("bot: team notice push failed", { conversationId: convId, error: errorText(e) }));
+    }
+  };
 
   if (fx.handoffReason) {
-    const text = settingText(settings, "handoff", language);
+    const text = settingText(settings, "handoff", language, deps.now());
     const sent = await deliver(conv, { images: fx.images, text }, runId, deps);
-    await finish(runRecord({ ...base, ...usageFields(result), outcome: "handoff", tool_calls: toolCalls, error: sent.error }), sent.messageIds, {});
+    await finish(runRecord({ ...base, ...usageFields(result), outcome: "handoff", tool_calls: toolCalls, error: sent.error }), sent.messageIds, voiceFlag);
     try {
       await deps.app.notifyHandoff({ conversationId: convId, customerName: conv.customer_name ?? null, reason: fx.handoffReason });
     } catch (e) {
       deps.log("bot: handoff push failed", { conversationId: convId, error: errorText(e) });
     }
     return { outcome: "handoff", runId, reply: text };
+  }
+
+  // The model chose not to answer (a second thanks, an emoji after the order): nothing is sent.
+  if (fx.noReplyReason && !result.failed) {
+    await finish(
+      runRecord({ ...base, ...usageFields(result), outcome: "no_reply", skip_reason: fx.noReplyReason, tool_calls: toolCalls }),
+      [],
+      voiceFlag,
+    );
+    await tellTeam();
+    return { outcome: "no_reply", reason: fx.noReplyReason, runId };
   }
 
   if (result.failed || !result.reply) {
@@ -383,6 +520,7 @@ async function lockedRun(input: RunInput, started: number, deps: BotDeps): Promi
       sent.messageIds,
       { needs_attention: true, attention_reason: "تعذر على البوت الرد" },
     );
+    await tellTeam();
     return { outcome: "fallback", runId, reply: text };
   }
 
@@ -412,8 +550,32 @@ async function lockedRun(input: RunInput, started: number, deps: BotDeps): Promi
     );
     return { outcome: "failed", reason: sent.error, runId };
   }
-  await finish(runRecord({ ...base, ...usageFields(result), outcome: "replied", tool_calls: toolCalls }), sent.messageIds, {});
+  await finish(runRecord({ ...base, ...usageFields(result), outcome: "replied", tool_calls: toolCalls }), sent.messageIds, voiceFlag);
+  await tellTeam();
   return { outcome: "replied", runId, reply: result.reply };
+}
+
+/** Facts for the model: how many messages we sent, which photos, which orders. */
+function factsExtras(ctx: Pick<BotContext, "photos_sent" | "orders" | "products">, sentCount: number): FactsExtras {
+  const name = (id: string) => ctx.products.find((p) => p.id === id)?.name_ar ?? "منتج غير متاح الآن";
+  return {
+    sentCount,
+    photosSent: (ctx.photos_sent ?? []).map((t) => t.replace(/\s+/g, " ").trim().slice(0, 60)).filter(Boolean),
+    orders: (ctx.orders ?? []).map((o) => `${name(o.product_id)} × ${o.quantity}, ${o.created_at.slice(0, 16).replace("T", " ")}${o.status === "cancelled" ? " (cancelled)" : ""}`),
+  };
+}
+
+/**
+ * Safety net for the first reply: nothing sent before, no photo asked for, and
+ * the reply is the shop's first reply ("متجر زينة") naming a product → that
+ * product's photo is added (logged as auto_product_image).
+ */
+async function addForgottenPhoto(tools: ToolRunner, reply: string, rules: BotRule[], products: BotProduct[]): Promise<void> {
+  if (!reply || !reply.includes(FIRST_REPLY_MARKER)) return;
+  if (tools.effects.images.length || tools.effects.handoffReason || tools.effects.noReplyReason) return;
+  if (tools.calls.some((c) => c.name === "send_product_image")) return;
+  const id = productMentioned(reply, products, productMessageNames(rules, products));
+  if (id) await tools.autoImage(id);
 }
 
 export type TestTurn = { role: "customer" | "bot"; text: string };
@@ -422,6 +584,10 @@ export type TestResult = {
   reply: string;
   images: Array<{ url: string; caption: string }>;
   handoff: string | null;
+  /** no_reply: the bot chose to send nothing. */
+  noReply: string | null;
+  /** notify_team lines. */
+  notices: string[];
   order: { total: number | null } | null;
   toolCalls: ToolCallRecord[];
   modelCalls: number;
@@ -439,7 +605,7 @@ export async function testBot(
   const ctx = await deps.store.dryContext();
   const turns = input.turns.filter((t) => t.text.trim()).slice(-ctx.settings.max_history_messages);
   if (turns.length === 0 || turns[turns.length - 1].role !== "customer") {
-    return { reply: "", images: [], handoff: null, order: null, toolCalls: [], modelCalls: 0, usage: emptyUsage(), costUsd: 0, error: "the last message must be the customer's" };
+    return { reply: "", images: [], handoff: null, noReply: null, notices: [], order: null, toolCalls: [], modelCalls: 0, usage: emptyUsage(), costUsd: 0, error: "the last message must be the customer's" };
   }
   const messages: BotMessage[] = turns.map((t, i) => ({
     id: `t${i}`,
@@ -454,19 +620,32 @@ export async function testBot(
     is_history: false,
   }));
   const language = detectLanguage(unanswered(messages).map((m) => m.text), null);
-  const conv = { id: "test", wa_id: "22200000000", customer_name: input.customerName ?? null, area: input.area ?? null, ad_headline: null, ctwa_clid: null, lead_submitted_sent: false };
+  // A valid local number, so create_order works without asking for one.
+  const conv = { id: "test", wa_id: "22236000000", customer_name: input.customerName ?? null, area: input.area ?? null, ad_headline: null, ctwa_clid: null, lead_submitted_sent: false };
   const tools = new ToolRunner({ dryRun: true, conversation: conv, products: ctx.products, store: deps.store, app: deps.app, log: deps.log });
-  const result = await converse(
+  const sentCount = messages.filter((m) => m.direction === "out").length;
+  const result = await converseChecked(
     {
       settings: ctx.settings,
       system: buildSystem(ctx.rules, ctx.products),
-      messages: [...buildHistory(messages), { role: "system", content: buildFacts(conv, language, started, true) }],
+      messages: [
+        ...buildHistory(messages),
+        { role: "system", content: buildFacts(conv, language, started, { sentCount, photosSent: [], orders: [] }, true) },
+      ],
     },
     tools,
     deps,
+    { language, customerName: conv.customer_name, products: ctx.products },
   );
   const fx = tools.effects;
-  const reply = fx.handoffReason ? settingText(ctx.settings, "handoff", language) : result.failed || !result.reply ? settingText(ctx.settings, "fallback", language) : result.reply;
+  if (sentCount === 0) await addForgottenPhoto(tools, result.reply, ctx.rules, ctx.products);
+  const reply = fx.handoffReason
+    ? settingText(ctx.settings, "handoff", language, started)
+    : fx.noReplyReason && !result.failed
+      ? ""
+      : result.failed || !result.reply
+        ? settingText(ctx.settings, "fallback", language)
+        : result.reply;
   await deps.store
     .recordRun(
       runRecord({
@@ -487,6 +666,8 @@ export async function testBot(
     reply,
     images: fx.images.map((i) => ({ url: i.url, caption: i.caption })),
     handoff: fx.handoffReason,
+    noReply: fx.noReplyReason,
+    notices: fx.notices,
     order: fx.orderId ? { total: fx.orderTotal } : null,
     toolCalls: tools.calls,
     modelCalls: result.modelCalls,

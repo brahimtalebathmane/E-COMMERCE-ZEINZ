@@ -3,6 +3,7 @@
  * 087's wa_bot_* functions). Typed structurally so Node tests run it on PGlite.
  */
 import { MEDIA_BUCKET } from "../inbox.ts";
+import type { FollowupBatch, FollowupStore } from "./followups.ts";
 import type { BotContext, BotDryContext, BotLatest, BotRunRecord, BotStore, ConversationPatch } from "./types.ts";
 
 type DbError = { message: string; code?: string } | null;
@@ -26,8 +27,17 @@ async function call<T>(db: BotDb, fn: string, args: Record<string, unknown>): Pr
   return (data ?? null) as T | null;
 }
 
-export function createBotStore(db: BotDb): BotStore {
+export function createBotStore(db: BotDb): BotStore & FollowupStore {
   return {
+    async followupCandidates(limit) {
+      const r = await call<FollowupBatch>(db, "wa_followup_candidates", { p_limit: limit });
+      return { settings: r?.settings ?? null, rules: r?.rules ?? [], products: r?.products ?? [], candidates: r?.candidates ?? [] };
+    },
+    async followupMark(conversationId, stage, count, expectedLast, at) {
+      return (
+        (await call<boolean>(db, "wa_followup_mark", { p_conversation: conversationId, p_stage: stage, p_count: count, p_expected_last: expectedLast, p_at: at })) === true
+      );
+    },
     async latest(conversationId) {
       const r = await call<BotLatest>(db, "wa_bot_latest", { p_conversation: conversationId });
       return r?.conversation ? r : null;

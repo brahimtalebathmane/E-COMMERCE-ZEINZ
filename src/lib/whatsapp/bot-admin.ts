@@ -43,6 +43,10 @@ export type BotSettingsInput = {
   fallbackFr: string;
   voiceAr: string;
   voiceFr: string;
+  // 089: night handoff texts and the follow-up switch.
+  nightAr?: string;
+  nightFr?: string;
+  followupsEnabled?: boolean;
 };
 
 export type BotSettingsRow = {
@@ -60,6 +64,9 @@ export type BotSettingsRow = {
   fallback_message_fr: string;
   voice_note_message_ar: string;
   voice_note_message_fr: string;
+  handoff_message_night_ar?: string;
+  handoff_message_night_fr?: string;
+  followups_enabled?: boolean;
 };
 
 function intIn(v: unknown, min: number, max: number): number | null {
@@ -86,6 +93,14 @@ export function validateBotSettings(input: BotSettingsInput): BotSettingsRow | s
   const texts = [input.handoffAr, input.handoffFr, input.fallbackAr, input.fallbackFr, input.voiceAr, input.voiceFr].map(message);
   if (texts.some((t) => t == null)) return "كل الرسائل الثابتة مطلوبة (1000 حرف كحد أقصى).";
   const [handoffAr, handoffFr, fallbackAr, fallbackFr, voiceAr, voiceFr] = texts as string[];
+  // Night texts and the follow-up switch only when the form sends them (089 applied).
+  const night = [input.nightAr, input.nightFr].map((t) => (t === undefined ? undefined : message(t)));
+  if (night.some((t) => t === null)) return "رسائل التحويل الليلية مطلوبة (1000 حرف كحد أقصى).";
+  const extra = {
+    ...(night[0] ? { handoff_message_night_ar: night[0] } : {}),
+    ...(night[1] ? { handoff_message_night_fr: night[1] } : {}),
+    ...(input.followupsEnabled === undefined ? {} : { followups_enabled: input.followupsEnabled === true }),
+  };
   return {
     enabled: input.enabled === true,
     whitelist_mode: input.whitelistMode !== false,
@@ -101,6 +116,7 @@ export function validateBotSettings(input: BotSettingsInput): BotSettingsRow | s
     fallback_message_fr: fallbackFr,
     voice_note_message_ar: voiceAr,
     voice_note_message_fr: voiceFr,
+    ...extra,
   };
 }
 

@@ -19,6 +19,11 @@ export type BotSettings = {
   max_history_messages: number;
   handoff_message_ar: string;
   handoff_message_fr: string;
+  /** 22:00–07:59 Nouakchott (089). */
+  handoff_message_night_ar?: string;
+  handoff_message_night_fr?: string;
+  /** Automatic follow-ups on (089; default off). */
+  followups_enabled?: boolean;
   fallback_message_ar: string;
   fallback_message_fr: string;
   voice_note_message_ar: string;
@@ -40,7 +45,12 @@ export type BotConversation = {
   lead_submitted_sent?: boolean;
   bot_last_input_at: string | null;
   ad_headline?: string | null;
+  /** Product shown or ordered last in this chat (089). */
+  product_id?: string | null;
 };
+
+/** One of the conversation's recent orders (wa_bot_context, 089). */
+export type BotOrderRef = { id: string; product_id: string; quantity: number; status: string; created_at: string };
 
 export type BotRule = { id: string; title: string; content: string; category: string | null };
 
@@ -76,6 +86,12 @@ export type BotContext = {
   rules: BotRule[];
   products: BotProduct[];
   messages: BotMessage[];
+  /** Messages we sent in this chat (bot, team, automatic), all time (089). */
+  sent_count?: number;
+  /** Captions of the product photos we sent (089). */
+  photos_sent?: string[];
+  /** Last 5 orders of this chat (089). */
+  orders?: BotOrderRef[];
 };
 
 export type BotDryContext = { settings: BotSettings; rules: BotRule[]; products: BotProduct[] };
@@ -98,6 +114,7 @@ export type ConversationPatch = Partial<{
   language: BotLanguage;
   lead_submitted_sent: boolean;
   bot_last_input_at: string;
+  product_id: string;
 }>;
 
 export type ToolCallRecord = { name: string; input: unknown; ok: boolean; result: string };
@@ -109,7 +126,7 @@ export type BotRunRecord = {
   trigger_message_id: string | null;
   model: string;
   effort: string | null;
-  outcome: "replied" | "discarded" | "skipped" | "handoff" | "voice_note" | "fallback" | "failed" | "dry_run";
+  outcome: "replied" | "discarded" | "skipped" | "handoff" | "voice_note" | "fallback" | "failed" | "dry_run" | "no_reply";
   skip_reason: string | null;
   model_calls: number;
   input_tokens: number;
@@ -154,12 +171,13 @@ export type CreateOrderInput = {
 };
 
 export type CreateOrderResult =
-  | { ok: true; orderId: string; unitPrice: number; total: number; currency: string }
+  | { ok: true; orderId: string; unitPrice: number; total: number; currency: string; duplicate?: boolean }
   | { ok: false; error: string };
 
 /** The Next.js side (/api/internal/wa-bot): orders, Meta events, admin push. */
 export interface AppClient {
   createOrder(input: CreateOrderInput): Promise<CreateOrderResult>;
   leadSubmitted(conversationId: string): Promise<{ state: string; reason?: string }>;
-  notifyHandoff(input: { conversationId: string; customerName: string | null; reason: string }): Promise<void>;
+  /** kind "handoff": the chat went to a person; "notice": the team should know, the bot keeps going. */
+  notifyHandoff(input: { conversationId: string; customerName: string | null; reason: string; kind?: "handoff" | "notice" }): Promise<void>;
 }

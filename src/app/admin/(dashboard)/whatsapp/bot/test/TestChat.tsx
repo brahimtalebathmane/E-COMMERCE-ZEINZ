@@ -13,6 +13,10 @@ const TOOL_LABEL: Record<string, string> = {
   create_order: "إنشاء طلب",
   handoff_to_human: "تحويل لموظف",
   opt_out: "إيقاف الرسائل",
+  notify_team: "تنبيه الفريق",
+  no_reply: "دون رد",
+  auto_product_image: "صورة تلقائية",
+  reply_check: "رد مرفوض وأعيد",
 };
 
 export function TestChat() {
@@ -75,6 +79,12 @@ export function TestChat() {
                     </AdminBadge>
                   ))}
                   {b.meta.handoff ? <AdminBadge size="sm" hue="amber">حُوّل: {b.meta.handoff}</AdminBadge> : null}
+                  {b.meta.noReply ? <AdminBadge size="sm" hue="amber">لا يُرسل شيء: {b.meta.noReply}</AdminBadge> : null}
+                  {(b.meta.notices ?? []).map((n, j) => (
+                    <AdminBadge key={`n${j}`} size="sm" hue="amber">
+                      تنبيه: {n}
+                    </AdminBadge>
+                  ))}
                   {b.meta.order ? <AdminBadge size="sm" hue="emerald">طلب تجريبي: {b.meta.order.total}</AdminBadge> : null}
                   <span className="text-xs text-[var(--muted)]" dir="ltr">
                     ${b.meta.costUsd.toFixed(5)} · {b.meta.modelCalls} call(s) · cache {b.meta.usage.cache_read_input_tokens}

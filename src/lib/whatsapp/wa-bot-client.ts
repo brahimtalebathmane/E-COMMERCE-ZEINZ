@@ -10,6 +10,10 @@ export type WaBotTestResult = {
   reply: string;
   images: Array<{ url: string; caption: string }>;
   handoff: string | null;
+  /** no_reply: the bot chose to send nothing (089 engine). */
+  noReply?: string | null;
+  /** notify_team lines. */
+  notices?: string[];
   order: { total: number | null } | null;
   toolCalls: Array<{ name: string; input: unknown; ok: boolean; result: string }>;
   modelCalls: number;

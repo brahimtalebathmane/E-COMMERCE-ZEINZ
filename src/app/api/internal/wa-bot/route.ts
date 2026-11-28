@@ -11,7 +11,8 @@ import { createBotOrder, parseBotOrderInput } from "@/lib/whatsapp/bot-orders";
  *   ping                                   → { ok: true }
  *   create_order { conversationId, productId, quantity, customerName, area, address, phone }
  *   lead_submitted { conversationId }      → Meta LeadSubmitted once per ad click
- *   notify_handoff { conversationId, customerName, reason } → push to admins
+ *   notify_handoff { conversationId, customerName, reason, kind? } → push to admins
+ *                                          (kind "notice": the bot keeps the chat)
  * Auth: Bearer <service key> — ours (constant-time compare) or one Supabase
  * accepts as service role (the Edge runtime has its own key).
  */
@@ -61,10 +62,16 @@ export async function POST(request: Request) {
         if (!UUID.test(id)) return NextResponse.json({ error: "conversationId required" }, { status: 400 });
         const name = typeof body.customerName === "string" && body.customerName.trim() ? body.customerName.trim().slice(0, 60) : "عميل";
         const reason = typeof body.reason === "string" ? body.reason.trim().slice(0, 160) : "";
+        // "notice": the team should know (cancellation, other number…) while the bot keeps the chat.
+        const notice = body.kind === "notice";
         const siteUrl = getPublicSiteUrl();
         const result = await notifyAdminsPush({
-          headings: { en: "WhatsApp: a customer needs a person", ar: "واتساب: عميل يحتاج موظفاً" },
-          contents: { en: `${name}: ${reason || "handed off by the bot"}`, ar: `${name}: ${reason || "حوّله البوت إلى موظف"}` },
+          headings: notice
+            ? { en: "WhatsApp: a note from the bot", ar: "واتساب: تنبيه من البوت" }
+            : { en: "WhatsApp: a customer needs a person", ar: "واتساب: عميل يحتاج موظفاً" },
+          contents: notice
+            ? { en: `${name}: ${reason || "see the conversation"}`, ar: `${name}: ${reason || "راجع المحادثة"}` }
+            : { en: `${name}: ${reason || "handed off by the bot"}`, ar: `${name}: ${reason || "حوّله البوت إلى موظف"}` },
           data: { wa_conversation_id: id },
           url: siteUrl ? `${siteUrl}/admin/whatsapp/${id}` : undefined,
           logContext: `wa-handoff:${id}`,

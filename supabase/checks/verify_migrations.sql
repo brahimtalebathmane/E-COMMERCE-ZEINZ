@@ -496,7 +496,17 @@ with c(num, file, kind, obj, detail, extra) as (values
   ('088','088_wa_history_queue.sql','function','wa_history_claim',null,null),
   ('088','088_wa_history_queue.sql','function','wa_ingest_history_batch',null,null),
   ('088','088_wa_history_queue.sql','fn_body','wa_claim_stale_webhook_events',null,'%smb.history%'),
-  ('088','088_wa_history_queue.sql','anon_no_exec','public.wa_history_claim(integer,integer)',null,null)
+  ('088','088_wa_history_queue.sql','anon_no_exec','public.wa_history_claim(integer,integer)',null,null),
+  -- 089
+  ('089','089_wa_bot_v6.sql','column','bot_settings','handoff_message_night_ar',null),
+  ('089','089_wa_bot_v6.sql','column','bot_settings','followups_enabled',null),
+  ('089','089_wa_bot_v6.sql','column','wa_conversations','product_id',null),
+  ('089','089_wa_bot_v6.sql','column','wa_conversations','last_followup_at',null),
+  ('089','089_wa_bot_v6.sql','constraint','bot_runs','bot_runs_outcome_check','%no_reply%'),
+  ('089','089_wa_bot_v6.sql','fn_body','wa_bot_context',null,'%photos_sent%'),
+  ('089','089_wa_bot_v6.sql','function','wa_followup_candidates',null,null),
+  ('089','089_wa_bot_v6.sql','function','wa_followup_mark',null,null),
+  ('089','089_wa_bot_v6.sql','anon_no_exec','public.wa_followup_candidates(integer)',null,null)
 ),
 notes(file, note) as (values
   ('004_product_whatsapp_e164.sql', 'Was deleted from the repo; restored from git 2026-10-06.'),

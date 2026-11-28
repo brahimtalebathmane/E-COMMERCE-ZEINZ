@@ -15,7 +15,8 @@ import { createBotStore, type BotDb } from "../supabase/functions/_shared/bot/st
 import { gate, isWhitelisted, runBot, testBot, unanswered, type BotDeps } from "../supabase/functions/_shared/bot/engine.ts";
 import { callCostUsd } from "../supabase/functions/_shared/bot/cost.ts";
 import { normalizeMauritanianPhone } from "../supabase/functions/_shared/bot/tools.ts";
-import { buildHistory, detectLanguage } from "../supabase/functions/_shared/bot/prompt.ts";
+import { buildHistory, detectLanguage, isNight } from "../supabase/functions/_shared/bot/prompt.ts";
+import { cleanReply, replyProblem } from "../supabase/functions/_shared/bot/reply-check.ts";
 import { handleBotRequest, type BotHandlerDeps } from "../supabase/functions/_shared/bot/handler.ts";
 import { newCustomerMessages } from "../supabase/functions/_shared/webhook.ts";
 import { roleFromAuthorization } from "../supabase/functions/_shared/wa-send-handler.ts";
@@ -134,7 +135,9 @@ beforeEach(async () => {
   leads = [];
   pushes = [];
   onSleep = null;
-  clock = Date.now();
+  // Daytime in Nouakchott (UTC+0), so the handoff text is the day one; same day as the database clock.
+  const today = new Date();
+  clock = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate(), 12, 0);
   await db.query(`delete from public.wa_messages`);
   await db.query(`delete from public.bot_runs`);
   await db.query(`delete from public.wa_conversations`);
@@ -189,10 +192,51 @@ test("cost: Haiku with cache read, long prompts, Sonnet", () => {
   assert.equal(callCostUsd("claude-sonnet-5-5", u), 0.0032);
 });
 
-test("language: Arabic script wins, Latin means French, emojis keep the previous one", () => {
-  assert.equal(detectLanguage(["Bonjour, le prix ?"], null), "fr");
+test("language: Arabic script, Arabizi and English → ar; a French word → fr; emojis keep the previous one", () => {
+  // Arabic script wins.
   assert.equal(detectLanguage(["السلام عليكم prix"], "fr"), "ar");
+  // French: one clear word is enough.
+  assert.equal(detectLanguage(["Bonjour, le prix ?"], null), "fr");
+  assert.equal(detectLanguage(["Bonjour, c'est combien ?"], null), "fr");
+  assert.equal(detectLanguage(["merci"], "ar"), "fr");
+  assert.equal(detectLanguage(["Nouadhibou svp"], null), "fr");
+  // Arabizi: known words or a digit used as a letter.
+  assert.equal(detectLanguage(["slm bkm"], null), "ar");
+  assert.equal(detectLanguage(["salam"], "fr"), "ar");
+  assert.equal(detectLanguage(["3andkom"], null), "ar");
+  assert.equal(detectLanguage(["wa9t"], null), "ar");
+  assert.equal(detectLanguage(["chhal"], null), "ar");
+  // English alone → Arabic.
+  assert.equal(detectLanguage(["I'm interested"], null), "ar");
+  assert.equal(detectLanguage(["ok"], null), "ar");
+  assert.equal(detectLanguage(["hello, price?"], null), "ar");
+  assert.equal(detectLanguage(["thanks"], "ar"), "ar");
+  // Nothing readable: the previous language, else Arabic.
   assert.equal(detectLanguage(["👍"], "fr"), "fr");
+  assert.equal(detectLanguage(["👍"], null), "ar");
+  assert.equal(detectLanguage(["36123456"], null), "ar");
+  // Unknown Latin words: previous language, else Arabic.
+  assert.equal(detectLanguage(["Nouadhibou"], null), "ar");
+  assert.equal(detectLanguage(["Nouadhibou"], "fr"), "fr");
+});
+
+test("reply check: WhatsApp bold, blank lines; English runs, banned phrases and the profile name are caught", () => {
+  assert.equal(cleanReply("**متجر زينة**\n\n\n\nالسعر  \n*1200*"), "*متجر زينة*\n\nالسعر\n*1200*");
+  const products = [{ name_ar: "ساعة X8 Pro", name_fr: "Montre X8 Pro" }];
+  const opts = { language: "ar" as const, customerName: "Aicha Star", products };
+  assert.equal(replyProblem("سعر *ساعة X8 Pro* هو 1200", opts), null);
+  assert.match(String(replyProblem("Thank you so much for your order", opts)), /English/);
+  assert.match(String(replyProblem("Thanks for reaching out!", { ...opts, language: "fr" })), /Thanks for reaching out/);
+  assert.match(String(replyProblem("يصلك خلال 24 ساعة", opts)), /24 ساعة/);
+  assert.match(String(replyProblem("يمكنك المعاينة… لا: معاينة المنتج", opts)), /معاينة/);
+  assert.match(String(replyProblem("أهلاً Aicha Star", opts)), /profile name/);
+  // French chats may use Latin words, of course.
+  assert.equal(replyProblem("Merci pour votre commande", { ...opts, language: "fr" }), null);
+});
+
+test("night: 22:00–07:59 in Nouakchott (UTC+0)", () => {
+  const at = (h: number, m = 0) => Date.UTC(2026, 10, 28, h, m);
+  assert.deepEqual([at(21, 59), at(22), at(3), at(7, 59), at(8)].map(isNight), [false, true, true, true, false]);
 });
 
 test("history: staff and automatic messages labelled, sides merged, starts with the customer", () => {
@@ -298,7 +342,24 @@ test("lock: a run waits for the running one, then exits when its message was alr
   assert.equal(modelRequests.length, 0);
 });
 
-test("voice note: standard text, flagged for the team, no model call", async () => {
+test("voice note as the first message: the model answers (photo + first reply), chat flagged", async () => {
+  const m = await inbound("", { type: "audio" });
+  modelSteps = [[tool("send_product_image", { product_id: productId })], [text("مرحباً بك في متجر زينة\nلا يمكننا سماع الرسائل الصوتية، اكتب لنا من فضلك")]];
+  const r = await runBot(m, deps);
+  assert.equal(r.outcome, "replied");
+  assert.equal(modelRequests.length, 2);
+  assert.deepEqual(sent.map((s) => s.kind), ["image"]);
+  const c = await conv(m.conversationId);
+  assert.deepEqual([c.needs_attention, c.attention_reason, c.mode], [true, "رسالة صوتية من العميل", "bot"]);
+});
+
+test("voice note after we already answered: standard text, flagged for the team, no model call", async () => {
+  const first = await inbound("سلام", { at: clock - 5000 });
+  modelSteps = [[text("أهلاً")]];
+  await runBot(first, deps);
+  sent = [];
+  modelRequests = [];
+  clock += 5000;
   const m = await inbound("", { type: "audio" });
   const r = await runBot(m, deps);
   assert.equal(r.outcome, "voice_note");
@@ -306,7 +367,7 @@ test("voice note: standard text, flagged for the team, no model call", async () 
   const c = await conv(m.conversationId);
   assert.deepEqual([c.needs_attention, c.attention_reason, c.mode], [true, "رسالة صوتية من العميل", "bot"]);
   assert.equal(modelRequests.length, 0);
-  assert.equal((await runs())[0].outcome, "voice_note");
+  assert.equal((await runs()).at(-1)?.outcome, "voice_note");
 });
 
 test("tools: area → LeadSubmitted once; order refused before the yes, then created with the normalized phone", async () => {
@@ -333,14 +394,213 @@ test("tools: area → LeadSubmitted once; order refused before the yes, then cre
   assert.equal(modelRequests[1].messages.at(-2)?.role, "assistant");
 });
 
-test("photo: sent before the text, with the product name as caption", async () => {
+test("photo + short reply: one image whose caption is the reply; the chat remembers the product", async () => {
   const m = await inbound("أرني صورة الساعة");
-  modelSteps = [[tool("send_product_image", { product_id: productId })], [text("هذه هي الساعة 👆")]];
+  modelSteps = [[tool("send_product_image", { product_id: productId })], [text("هذه هي **الساعة** 👆")]];
+  await runBot(m, deps);
+  assert.deepEqual(sent.map((s) => s.kind), ["image"]);
+  assert.equal(sent[0].body, "https://cdn.example/watch.jpg|هذه هي *الساعة* 👆");
+  const out = (await db.query<Record<string, unknown>>(`select type, text, raw from public.wa_messages where sender = 'bot' and bot_run_id is not null`)).rows;
+  assert.deepEqual(out.map((o) => [o.type, o.text, (o.raw as Record<string, unknown>).product_id]), [["image", "هذه هي *الساعة* 👆", productId]]);
+  assert.equal((await conv(m.conversationId)).product_id, productId);
+  // The next run sees the photo in its facts by product name.
+  clock += 5000;
+  const next = await inbound("بكم؟");
+  modelSteps = [[text("1200")]];
+  await runBot(next, deps);
+  const facts = String(modelRequests.at(-1)?.messages.at(-1)?.content);
+  assert.match(facts, /Messages we already sent in this conversation \(bot or team\): 1/);
+  assert.match(facts, /Product photos already sent: watch/);
+  assert.match(facts, /Orders already created in this conversation: none/);
+  assert.doesNotMatch(facts, /عائشة/);
+});
+
+test("photo + long reply: the photo with the product name, then the text", async () => {
+  const m = await inbound("أرني صورة الساعة");
+  const long = "تفاصيل ".repeat(200).trim();
+  modelSteps = [[tool("send_product_image", { product_id: productId })], [text(long)]];
   await runBot(m, deps);
   assert.deepEqual(sent.map((s) => s.kind), ["image", "text"]);
   assert.equal(sent[0].body, "https://cdn.example/watch.jpg|watch");
-  const out = (await db.query<{ n: number }>(`select count(*)::int as n from public.wa_messages where sender = 'bot' and bot_run_id is not null`)).rows[0];
-  assert.equal(out.n, 2);
+});
+
+test("first reply without a photo: the engine adds the product's photo (auto_product_image)", async () => {
+  const m = await inbound("مرحبا");
+  modelSteps = [[text("مرحباً بك في متجر زينة 🌸\n*watch* بسعر 1200\n*لتأكيد طلبك، أرسل اسم مقاطعتك*")]];
+  await runBot(m, deps);
+  assert.deepEqual(sent.map((s) => s.kind), ["image"]);
+  const [run] = await runs();
+  assert.deepEqual((run.tool_calls as Array<{ name: string }>).map((t) => t.name), ["auto_product_image"]);
+  // Not on later replies.
+  sent = [];
+  clock += 5000;
+  const next = await inbound("مرحبا مرة أخرى");
+  modelSteps = [[text("متجر زينة في خدمتك، watch بسعر 1200")]];
+  await runBot(next, deps);
+  assert.deepEqual(sent.map((s) => s.kind), ["text"]);
+});
+
+test("v6 order: the area is the confirmation; name from the profile, address = area + note, phone from WhatsApp", async () => {
+  const m = await inbound("دار النعيم");
+  modelSteps = [
+    [tool("record_area", { area: "دار النعيم" }), tool("create_order", { product_id: productId, quantity: 1, area: "دار النعيم", note: "بعد العصر", summary_confirmed: true })],
+    [text("تم تأكيد طلبك ✅")],
+  ];
+  assert.equal((await runBot(m, deps)).outcome, "replied");
+  assert.deepEqual(orders, [{ conversationId: m.conversationId, productId, quantity: 1, customerName: "عائشة", area: "دار النعيم", address: "دار النعيم — بعد العصر", phone: "+22236000001" }]);
+  assert.equal((await conv(m.conversationId)).product_id, productId);
+});
+
+test("v6 order: not confirmed yet → refused with the rules hint", async () => {
+  const m = await inbound("بكم؟");
+  modelSteps = [
+    [tool("create_order", { product_id: productId, quantity: 1, area: "عرفات", summary_confirmed: false })],
+    (params) => {
+      const results = params.messages.at(-1)?.content as Anthropic.ToolResultBlockParam[];
+      assert.equal(results[0].content, "Not created: the customer has not confirmed yet. Follow the shop rules.");
+      return [text("1200")];
+    },
+  ];
+  await runBot(m, deps);
+  assert.deepEqual(orders, []);
+});
+
+test("v6 order: a foreign WhatsApp number and no phone given → ask for a Mauritanian number", async () => {
+  await db.query(`update public.bot_settings set whitelist_mode = false`);
+  const m = await inbound("تفرغ زينة", { wa: "966501234567" });
+  modelSteps = [
+    [tool("create_order", { product_id: productId, quantity: 1, area: "تفرغ زينة", summary_confirmed: true })],
+    (params) => {
+      const results = params.messages.at(-1)?.content as Anthropic.ToolResultBlockParam[];
+      assert.equal(results[0].content, "No valid Mauritanian phone: ask the customer for their phone number (8 digits).");
+      return [text("أرسل لنا رقم هاتفك من فضلك")];
+    },
+  ];
+  await runBot(m, deps);
+  assert.deepEqual(orders, []);
+  clock += 5000;
+  const next = await inbound("36 11 22 33", { wa: "966501234567" });
+  modelSteps = [[tool("create_order", { product_id: productId, quantity: 1, area: "تفرغ زينة", phone: "36 11 22 33", summary_confirmed: true })], [text("تم ✅")]];
+  await runBot(next, deps);
+  assert.equal(orders[0]?.phone, "+22236112233");
+});
+
+test("v6 order: a second area message after the order creates nothing (48 h, same product)", async () => {
+  const m = await inbound("تفرغ زينة");
+  const country = (await db.query<{ country_id: string }>(`select country_id from public.products where id = $1`, [productId])).rows[0].country_id;
+  await db.query(
+    `insert into public.orders (product_id, country_id, currency, customer_name, phone, total_price, quantity, status, source, manual_sale_channel, wa_conversation_id, delivery_area, delivery_address, created_at)
+     values ($1, $2, 'MRU', 'عميل واتساب', '+22236000001', 1200, 1, 'pending', 'manual', 'whatsapp', $3, 'عرفات', 'عرفات', $4)`,
+    [productId, country, m.conversationId, new Date(clock - 3 * 60 * 60 * 1000).toISOString()],
+  );
+  modelSteps = [
+    [tool("create_order", { product_id: productId, quantity: 1, area: "تفرغ زينة", summary_confirmed: true })],
+    (params) => {
+      const results = params.messages.at(-1)?.content as Anthropic.ToolResultBlockParam[];
+      assert.match(String(results[0].content), /^Already ordered in this conversation/);
+      const facts = String(params.messages.find((x, i) => x.role === "system" && i > 0)?.content);
+      assert.match(facts, /Orders already created in this conversation: watch × 1/);
+      return [text("طلبك مسجل ✅")];
+    },
+  ];
+  await runBot(m, deps);
+  assert.deepEqual(orders, []);
+});
+
+test("v6 order: the app answers duplicate → treated as already ordered", async () => {
+  const m = await inbound("تفرغ زينة");
+  const real = app.createOrder;
+  app.createOrder = async (input) => {
+    orders.push(input);
+    return { ok: true, orderId: "aaaaaaaa-0000-0000-0000-000000000009", unitPrice: 1200, total: 1200, currency: "MRU", duplicate: true };
+  };
+  try {
+    modelSteps = [
+      [tool("create_order", { product_id: productId, quantity: 1, area: "تفرغ زينة", summary_confirmed: true })],
+      (params) => {
+        const results = params.messages.at(-1)?.content as Anthropic.ToolResultBlockParam[];
+        assert.match(String(results[0].content), /^Already ordered/);
+        return [text("طلبك مسجل ✅")];
+      },
+    ];
+    await runBot(m, deps);
+  } finally {
+    app.createOrder = real;
+  }
+});
+
+test("no_reply: nothing sent, no fallback, run recorded as no_reply", async () => {
+  const m = await inbound("شكرا");
+  modelSteps = [[tool("no_reply", { reason: "شكر ثانٍ بعد التأكيد" })]];
+  const r = await runBot(m, deps);
+  assert.deepEqual([r.outcome, r.reason], ["no_reply", "شكر ثانٍ بعد التأكيد"]);
+  assert.equal(sent.length, 0);
+  assert.equal(modelRequests.length, 1);
+  const c = await conv(m.conversationId);
+  assert.equal(c.needs_attention, false);
+  assert.equal(new Date(c.bot_last_input_at as string).toISOString(), m.sentAt);
+  const [run] = await runs();
+  assert.deepEqual([run.outcome, run.skip_reason], ["no_reply", "شكر ثانٍ بعد التأكيد"]);
+  // An empty reply without the tool is still a failure.
+  clock += 5000;
+  const next = await inbound("؟");
+  modelSteps = [[text("")]];
+  assert.equal((await runBot(next, deps)).outcome, "fallback");
+});
+
+test("notify_team: flagged and pushed as a notice; the bot keeps the chat and replies", async () => {
+  const m = await inbound("ألغيت الطلب، كنت أسأل فقط");
+  const notices: unknown[] = [];
+  const real = app.notifyHandoff;
+  app.notifyHandoff = async (input) => {
+    notices.push(input);
+  };
+  try {
+    modelSteps = [[tool("notify_team", { reason: "العميل ألغى الطلب" })], [text("لا مشكلة، أبلغنا فريقنا")]];
+    assert.equal((await runBot(m, deps)).outcome, "replied");
+  } finally {
+    app.notifyHandoff = real;
+  }
+  assert.deepEqual(sent.map((s) => s.body), ["لا مشكلة، أبلغنا فريقنا"]);
+  const c = await conv(m.conversationId);
+  assert.deepEqual([c.mode, c.needs_attention, c.attention_reason], ["bot", true, "البوت: العميل ألغى الطلب"]);
+  assert.deepEqual(notices, [{ conversationId: m.conversationId, customerName: "عائشة", reason: "العميل ألغى الطلب", kind: "notice" }]);
+});
+
+test("reply check: English in an Arabic chat → asked again once; twice → fallback, flagged", async () => {
+  const m = await inbound("بكم الساعة؟");
+  modelSteps = [
+    [text("**Thank you very much** السعر 1200")],
+    (params) => {
+      const last = params.messages.at(-1);
+      assert.equal(last?.role, "system");
+      assert.match(String(last?.content), /NOT sent: it contains English/);
+      return [text("السعر *1200* أوقية")];
+    },
+  ];
+  assert.equal((await runBot(m, deps)).outcome, "replied");
+  assert.deepEqual(sent.map((s) => s.body), ["السعر *1200* أوقية"]);
+  const [run] = await runs();
+  assert.equal(run.model_calls, 2);
+  assert.deepEqual((run.tool_calls as Array<{ name: string }>).map((t) => t.name), ["reply_check"]);
+
+  sent = [];
+  clock += 5000;
+  const next = await inbound("والتوصيل؟");
+  modelSteps = [[text("يصلك خلال 24 ساعة")], [text("يصلك خلال 24 ساعة إن شاء الله")]];
+  assert.equal((await runBot(next, deps)).outcome, "fallback");
+  assert.equal(sent.length, 1);
+  assert.doesNotMatch(sent[0].body, /24 ساعة/);
+  assert.equal((await conv(next.conversationId)).needs_attention, true);
+});
+
+test("handoff at night: the night text says when the team answers", async () => {
+  const day = new Date(clock);
+  clock = Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate(), 23, 0);
+  const m = await inbound("أريد التحدث مع شخص");
+  modelSteps = [[tool("handoff_to_human", { reason: "طلب موظف" })]];
+  assert.equal((await runBot(m, deps)).outcome, "handoff");
+  assert.deepEqual(sent.map((s) => s.body), ["سيرد عليك فريقنا هنا من الساعة 08:00"]);
 });
 
 test("handoff: standard message, human mode with no end, flagged, push; no further model call", async () => {
@@ -354,6 +614,7 @@ test("handoff: standard message, human mode with no end, flagged, push; no furth
   assert.deepEqual([c.mode, c.human_until, c.needs_attention, c.attention_reason], ["human", null, true, "البوت: شكوى: منتج مكسور"]);
   assert.deepEqual(pushes, [{ conversationId: m.conversationId, reason: "شكوى: منتج مكسور" }]);
   // The next customer message is left to the team.
+  clock += 5000;
   const next = await inbound("متى؟");
   assert.deepEqual(await runBot(next, deps), { outcome: "skipped", reason: "human_mode" });
 });

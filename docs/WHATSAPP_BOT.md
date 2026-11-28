@@ -238,6 +238,45 @@ Burst test (`tests/wa-webhook-burst.test.mts`): 10,000 events → 10,000 inserts
 (1 per request), 9,700 history in ~42 batch calls, 1 settings read, ≤ 5
 background calls in flight.
 
+## v6 selling rules (2026-11-28, migration 089 — pending)
+
+The shop's rules (`bot_rules`, edited by the team) decide the selling flow;
+the code no longer imposes its own: first reply = photo + fixed text ending in
+"لتأكيد طلبك، أرسل اسم مقاطعتك"; the customer's area **is** the confirmation.
+
+- **Prompt**: short base instructions ("the shop rules win"); the facts no
+  longer show the WhatsApp profile name; they show how many messages we sent,
+  which product photos went out, and the chat's orders.
+- **create_order**: needs only product, quantity, area, `summary_confirmed`.
+  Name = the one the customer gave, else the WhatsApp profile name (team
+  only), else "عميل واتساب"; address = area (+ `note`); phone = given, else the
+  WhatsApp number; neither Mauritanian → the tool asks for one. One order per
+  chat and product in 48 h (tool check on the context + the app's dedup).
+- **Voice note** as the very first message: the model answers (photo + first
+  reply); later voice notes keep the fixed text. Flagged either way.
+- **Language**: Arabic script / Arabizi (slm, bkm, 3and, a digit inside a word)
+  / English alone → Arabic; one clear French word → French.
+- **Delivery**: one photo + a reply ≤ 1,024 chars go as one captioned image.
+- **Safety net**: first reply containing "متجر زينة" without a photo → the
+  named product's photo is added (`tool_calls`: `auto_product_image`).
+- **New tools**: `notify_team{reason}` (flag + push "تنبيه من البوت", the bot
+  keeps the chat), `no_reply{reason}` (nothing sent, run `no_reply`).
+- **Night handoff** (22:00–07:59): `handoff_message_night_ar/_fr`.
+- **Reply check**: `**x**` → `*x*`, blank lines squeezed; English run (3+
+  words, model names excepted) in an Arabic chat, "24 ساعة", "24h",
+  "معاينة", "تجربته قبل", "Thanks for reaching out" or the profile name →
+  asked again once (`reply_check` in `tool_calls`), then the fallback.
+- **Follow-ups** (phase 3): no pg_cron on the database, so the Netlify
+  scheduled function `wa-bot-followups-scheduled` (every 10 min) calls
+  `wa-bot` `{ action: "followups_tick" }`. Stages A / B / C and texts as in the
+  owner's brief (`_shared/bot/followups.ts`); a `[label]` in the rules
+  overrides a text. Off until **"المتابعة التلقائية"** is ticked in the bot
+  settings (`followups_enabled`).
+
+Team edit after deploy (rule "الأسئلة والاعتراضات وما بعد التأكيد"): replace
+the "any change after confirmation → handoff_to_human" line with the
+`notify_team` lines from the brief, and add the `[إلغاء]` / `[رقم آخر]` texts.
+
 ## Checks before each phase is done
 
 - Unit: `npm test` (adapter `tests/wa-ycloud-adapter.test.ts`, webhook cycle on

@@ -4,10 +4,14 @@
  * (dryRun) nothing leaves the function: no order, no Meta event, no push.
  */
 import type Anthropic from "npm:@anthropic-ai/sdk@1.14.0";
-import type { AppClient, BotConversation, BotProduct, BotStore, ToolCallRecord } from "./types.ts";
+import type { AppClient, BotConversation, BotOrderRef, BotProduct, BotStore, ToolCallRecord } from "./types.ts";
 
 export const MAX_IMAGES_PER_RUN = 3;
 export const MAX_ORDER_QUANTITY = 20;
+/** One order per product and conversation within this window (v6: a second area message is not a second order). */
+export const ORDER_DEDUP_MS = 48 * 60 * 60 * 1000;
+/** customer_name when the customer did not give one (the shop rules use it as a placeholder too). */
+export const DEFAULT_CUSTOMER_NAME = "عميل واتساب";
 
 export const TOOLS: Anthropic.Tool[] = [
   {
@@ -33,19 +37,20 @@ export const TOOLS: Anthropic.Tool[] = [
   {
     name: "create_order",
     description:
-      "Create the order once the customer has explicitly said yes to your full summary. Creates one order line (one product). The team then calls the customer to confirm it.",
+      'Create the order as soon as the customer confirms it: they sent their area (district, city or wilaya) after seeing the price, or said yes to "هل نؤكد طلبك؟". Do not ask for a name, an address or a summary first.',
     input_schema: {
       type: "object",
       properties: {
         product_id: { type: "string", description: "The product id from the catalog." },
         quantity: { type: "integer", minimum: 1, maximum: MAX_ORDER_QUANTITY },
-        customer_name: { type: "string" },
-        area: { type: "string", description: "Delivery area (city or neighbourhood)." },
-        address: { type: "string", description: "Short address description (landmark, street)." },
-        phone: { type: "string", description: "Mauritanian phone number for the confirmation call (8 digits)." },
-        summary_confirmed: { type: "boolean", description: "true only if the customer explicitly approved your summary." },
+        area: { type: "string", description: "Delivery area as the customer wrote it (district, city or wilaya)." },
+        summary_confirmed: { type: "boolean", description: "true when the customer confirmed as described above." },
+        customer_name: { type: "string", description: "Only if the customer gave their name themselves." },
+        address: { type: "string", description: "Only if the customer described more than the area." },
+        note: { type: "string", description: "Anything the delivery person should know: a delivery time the customer asked for, a landmark." },
+        phone: { type: "string", description: "Only if the customer gave a number for the call (8 digits)." },
       },
-      required: ["product_id", "quantity", "customer_name", "area", "address", "phone", "summary_confirmed"],
+      required: ["product_id", "quantity", "area", "summary_confirmed"],
       additionalProperties: false,
     },
   },
@@ -56,6 +61,28 @@ export const TOOLS: Anthropic.Tool[] = [
     input_schema: {
       type: "object",
       properties: { reason: { type: "string", description: "One short line for the team, in Arabic." } },
+      required: ["reason"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "notify_team",
+    description:
+      "Tell the team something they must know (a cancellation, another phone number, another area, quantity or time after the order) while you keep the conversation: write your reply as usual.",
+    input_schema: {
+      type: "object",
+      properties: { reason: { type: "string", description: "One short line for the team, in Arabic." } },
+      required: ["reason"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "no_reply",
+    description:
+      'Send nothing this time, because the message needs no answer (a second thanks, an emoji or "ok" after the order was confirmed). Write no text with it.',
+    input_schema: {
+      type: "object",
+      properties: { reason: { type: "string", description: "Why no answer is needed, one short line." } },
       required: ["reason"],
       additionalProperties: false,
     },
@@ -87,6 +114,10 @@ export type QueuedImage = { url: string; caption: string; productId: string };
 export type ToolEffects = {
   images: QueuedImage[];
   handoffReason: string | null;
+  /** notify_team: lines for the team; the bot keeps the chat. */
+  notices: string[];
+  /** no_reply: the bot chose to send nothing. */
+  noReplyReason: string | null;
   orderId: string | null;
   orderTotal: number | null;
   optedOut: boolean;
@@ -97,8 +128,12 @@ export type ToolEffects = {
 
 export type ToolContext = {
   dryRun: boolean;
-  conversation: Pick<BotConversation, "id" | "ctwa_clid" | "lead_submitted_sent" | "area">;
+  conversation: Pick<BotConversation, "id" | "ctwa_clid" | "lead_submitted_sent" | "area"> &
+    Partial<Pick<BotConversation, "wa_id" | "customer_name">>;
   products: BotProduct[];
+  /** The conversation's recent orders (wa_bot_context), for the duplicate check. */
+  orders?: BotOrderRef[];
+  now?: () => number;
   store: Pick<BotStore, "updateConversation">;
   app: AppClient;
   log: (message: string, fields?: Record<string, unknown>) => void;
@@ -106,10 +141,14 @@ export type ToolContext = {
 
 type Outcome = { ok: boolean; result: string };
 
+const ALREADY_ORDERED = "Already ordered in this conversation. Do not create it again. If the customer wants a change, call handoff_to_human.";
+
 export class ToolRunner {
   readonly effects: ToolEffects = {
     images: [],
     handoffReason: null,
+    notices: [],
+    noReplyReason: null,
     orderId: null,
     orderTotal: null,
     optedOut: false,
@@ -137,6 +176,16 @@ export class ToolRunner {
     return { type: "tool_result", tool_use_id: block.id, content: out.result, ...(out.ok ? {} : { is_error: true }) };
   }
 
+  /** A photo the engine added itself (the model forgot it): queued and logged like a tool call. */
+  async autoImage(productId: string): Promise<boolean> {
+    const p = this.product(productId);
+    if (!p?.image_url || this.effects.images.length) return false;
+    this.effects.images.push({ url: p.image_url, caption: p.name_ar, productId: p.id });
+    this.calls.push({ name: "auto_product_image", input: { product_id: p.id }, ok: true, result: "added by the engine" });
+    if (!this.ctx.dryRun) await this.ctx.store.updateConversation(this.ctx.conversation.id, { product_id: p.id });
+    return true;
+  }
+
   private async dispatch(name: string, input: Record<string, unknown>): Promise<Outcome> {
     switch (name) {
       case "send_product_image":
@@ -147,6 +196,10 @@ export class ToolRunner {
         return this.createOrder(input);
       case "handoff_to_human":
         return this.handoff(input);
+      case "notify_team":
+        return this.notifyTeam(input);
+      case "no_reply":
+        return this.noReply(input);
       case "opt_out":
         return this.optOut();
       default:
@@ -154,13 +207,14 @@ export class ToolRunner {
     }
   }
 
-  private sendImage(input: Record<string, unknown>): Outcome {
+  private async sendImage(input: Record<string, unknown>): Promise<Outcome> {
     const p = this.product(input.product_id);
     if (!p) return { ok: false, result: "No product with this id in the catalog." };
     if (!p.image_url) return { ok: false, result: "This product has no photo. Describe it instead." };
     if (this.effects.images.some((i) => i.productId === p.id)) return { ok: true, result: "Already queued." };
     if (this.effects.images.length >= MAX_IMAGES_PER_RUN) return { ok: false, result: "Enough photos for this reply." };
     this.effects.images.push({ url: p.image_url, caption: p.name_ar, productId: p.id });
+    if (!this.ctx.dryRun) await this.ctx.store.updateConversation(this.ctx.conversation.id, { product_id: p.id });
     return { ok: true, result: "The photo will be sent just before your reply." };
   }
 
@@ -187,9 +241,16 @@ export class ToolRunner {
     }
   }
 
+  private recentlyOrdered(productId: string): boolean {
+    const now = this.ctx.now?.() ?? Date.now();
+    return (this.ctx.orders ?? []).some(
+      (o) => o.product_id === productId && o.status !== "cancelled" && now - Date.parse(o.created_at) < ORDER_DEDUP_MS,
+    );
+  }
+
   private async createOrder(input: Record<string, unknown>): Promise<Outcome> {
     if (input.summary_confirmed !== true) {
-      return { ok: false, result: "Not created: first send the full summary and wait for the customer's explicit yes." };
+      return { ok: false, result: "Not created: the customer has not confirmed yet. Follow the shop rules." };
     }
     if (this.effects.orderId) return { ok: false, result: "An order was already created in this reply." };
     const p = this.product(input.product_id);
@@ -198,16 +259,20 @@ export class ToolRunner {
     if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_ORDER_QUANTITY) {
       return { ok: false, result: `Quantity must be a whole number from 1 to ${MAX_ORDER_QUANTITY}; more is a wholesale request (hand off).` };
     }
-    const customerName = cleanText(input.customer_name, 100);
     const area = cleanText(input.area, 200);
-    const address = cleanText(input.address, 300);
-    if (!customerName || customerName.length < 2) return { ok: false, result: "Ask the customer for their name." };
-    if (!area) return { ok: false, result: "Ask the customer for their delivery area." };
-    if (!address) return { ok: false, result: "Ask the customer for a short address description." };
-    const phone = normalizeMauritanianPhone(input.phone);
-    if (!phone) {
-      return { ok: false, result: "The phone number is not valid: it must be a Mauritanian number of 8 digits starting with 2, 3 or 4. Ask the customer again." };
-    }
+    if (!area || area.length < 2) return { ok: false, result: "Give the area as the customer wrote it." };
+    if (this.recentlyOrdered(p.id)) return { ok: false, result: ALREADY_ORDERED };
+
+    // The name the customer gave, else the WhatsApp profile name (for the team only), else the placeholder.
+    const given = cleanText(input.customer_name, 100);
+    const profile = cleanText(this.ctx.conversation.customer_name, 100);
+    const customerName =
+      given && given.length >= 2 && given !== DEFAULT_CUSTOMER_NAME ? given : profile && profile.length >= 2 ? profile : DEFAULT_CUSTOMER_NAME;
+    const note = cleanText(input.note, 200);
+    const address = [cleanText(input.address, 300) ?? area, note].filter(Boolean).join(" — ").slice(0, 300);
+    const phone =
+      normalizeMauritanianPhone(input.phone) ?? normalizeMauritanianPhone(this.ctx.conversation.wa_id ?? null);
+    if (!phone) return { ok: false, result: "No valid Mauritanian phone: ask the customer for their phone number (8 digits)." };
 
     if (this.ctx.dryRun) {
       const total = Math.round(p.price * quantity * 100) / 100;
@@ -222,10 +287,14 @@ export class ToolRunner {
       this.ctx.log("bot: create_order refused", { conversationId: this.ctx.conversation.id, error: r.error });
       return { ok: false, result: `The order could not be created (${r.error}). Tell the customer a team member will follow up, and call handoff_to_human.` };
     }
+    if (r.duplicate) return { ok: false, result: ALREADY_ORDERED };
     this.effects.orderId = r.orderId;
     this.effects.orderTotal = r.total;
     this.effects.sideEffects = true;
-    if (!this.ctx.conversation.area) await this.ctx.store.updateConversation(this.ctx.conversation.id, { area });
+    await this.ctx.store.updateConversation(this.ctx.conversation.id, {
+      product_id: p.id,
+      ...(this.ctx.conversation.area ? {} : { area }),
+    });
     return {
       ok: true,
       result: JSON.stringify({ created: true, order_ref: r.orderId.slice(0, 8).toUpperCase(), unit_price: r.unitPrice, total: r.total, currency: r.currency, delivery: "free" }),
@@ -244,6 +313,21 @@ export class ToolRunner {
       attention_reason: `البوت: ${reason}`,
     });
     return { ok: true, result: "Handed off. The customer gets the standard message; write nothing else." };
+  }
+
+  private async notifyTeam(input: Record<string, unknown>): Promise<Outcome> {
+    const reason = cleanText(input.reason, 300);
+    if (!reason) return { ok: false, result: "Give the reason in one short line." };
+    this.effects.notices.push(reason);
+    this.effects.sideEffects = true;
+    if (this.ctx.dryRun) return { ok: true, result: "The team was told (test). Now write your reply." };
+    await this.ctx.store.updateConversation(this.ctx.conversation.id, { needs_attention: true, attention_reason: `البوت: ${reason}` });
+    return { ok: true, result: "The team was told. Now write your reply to the customer." };
+  }
+
+  private noReply(input: Record<string, unknown>): Outcome {
+    this.effects.noReplyReason = cleanText(input.reason, 200) ?? "no answer needed";
+    return { ok: true, result: "Nothing will be sent. Write nothing." };
   }
 
   private async optOut(): Promise<Outcome> {

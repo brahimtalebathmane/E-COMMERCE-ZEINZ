@@ -65,6 +65,7 @@ Deno.serve((req) => {
   return handleBotRequest(req, {
     authorize,
     bot,
+    followups: bot ? { store, provider: bot.provider, now: bot.now, newId: bot.newId, log } : null,
     missing,
     waitUntil: (p) => EdgeRuntime.waitUntil(p),
     pingApp: () => app.ping(),

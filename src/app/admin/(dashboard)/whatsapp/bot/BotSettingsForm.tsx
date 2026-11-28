@@ -29,12 +29,18 @@ export function BotSettingsForm({ settings }: { settings: BotSettingsRow }) {
     fallbackFr: settings.fallback_message_fr,
     voiceAr: settings.voice_note_message_ar,
     voiceFr: settings.voice_note_message_fr,
+    nightAr: settings.handoff_message_night_ar ?? "",
+    nightFr: settings.handoff_message_night_fr ?? "",
+    followupsEnabled: settings.followups_enabled === true,
   });
+  // Migration 089 adds the night texts and the follow-up switch; before it, the form leaves them out.
+  const has089 = settings.handoff_message_night_ar !== undefined;
   const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => setForm((f) => ({ ...f, [key]: value }));
 
   const save = () =>
     start(async () => {
-      const r = await saveBotSettingsAction(form);
+      const { nightAr, nightFr, followupsEnabled, ...rest } = form;
+      const r = await saveBotSettingsAction(has089 ? { ...rest, nightAr, nightFr, followupsEnabled } : rest);
       setMessage(r.ok ? { ok: true, text: "تم الحفظ." } : { ok: false, text: r.error });
       if (r.ok) router.refresh();
     });
@@ -119,7 +125,22 @@ export function BotSettingsForm({ settings }: { settings: BotSettingsRow }) {
           <AdminTextarea label="Message d'erreur (français)" dir="ltr" value={form.fallbackFr} onChange={(e) => set("fallbackFr", e.target.value)} />
           <AdminTextarea label="رد الرسالة الصوتية (عربي)" value={form.voiceAr} onChange={(e) => set("voiceAr", e.target.value)} />
           <AdminTextarea label="Réponse au message vocal (français)" dir="ltr" value={form.voiceFr} onChange={(e) => set("voiceFr", e.target.value)} />
+          {has089 ? (
+            <>
+              <AdminTextarea label="رسالة التحويل ليلاً، 22:00–08:00 (عربي)" value={form.nightAr} onChange={(e) => set("nightAr", e.target.value)} />
+              <AdminTextarea label="Message de transfert la nuit, 22:00–08:00 (français)" dir="ltr" value={form.nightFr} onChange={(e) => set("nightFr", e.target.value)} />
+            </>
+          ) : null}
         </div>
+
+        {has089 ? (
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-1" checked={form.followupsEnabled} onChange={(e) => set("followupsEnabled", e.target.checked)} />
+            <span>
+              المتابعة التلقائية: تذكير من سكت بعد ردنا (حتى تذكيرين في كل مرحلة، من 08:00 إلى 22:00، داخل نافذة واتساب 24 ساعة)
+            </span>
+          </label>
+        ) : null}
 
         <div className="flex flex-wrap items-center gap-3">
           <AdminButton onClick={save} disabled={pending}>

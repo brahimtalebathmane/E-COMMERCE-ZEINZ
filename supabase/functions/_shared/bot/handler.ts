@@ -8,14 +8,18 @@
  *   test      { turns: [{ role: "customer"|"bot", text }], customer_name?, area? } → the reply
  *             (the admin test chat; nothing is sent or created)
  *   ping_app  → checks that the Next.js internal endpoint accepts our calls
+ *   followups_tick → sends the due automatic follow-ups (Netlify, every 10 min); a summary
  */
 import { runBot, testBot, type BotDeps, type RunResult, type TestTurn } from "./engine.ts";
+import { runFollowups, type FollowupDeps } from "./followups.ts";
 
 export type BotHandlerDeps = {
   /** True only for our own backend (webhook, Next.js server). */
   authorize: (headers: Headers) => Promise<boolean>;
   /** null when a secret is missing (the names are in `missing`). */
   bot: BotDeps | null;
+  /** The follow-up sender (same store and provider as the bot). */
+  followups?: FollowupDeps | null;
   missing: string[];
   waitUntil: (p: Promise<unknown>) => void;
   pingApp: () => Promise<{ ok: boolean; status: number; detail?: string }>;
@@ -75,6 +79,17 @@ export async function handleBotRequest(req: Request, deps: BotHandlerDeps): Prom
         .catch((e) => bot.log("bot: run crashed", { conversationId, error: e instanceof Error ? e.message : String(e) })),
     );
     return json(202, { accepted: true });
+  }
+
+  if (body.action === "followups_tick") {
+    if (!deps.followups) return json(503, { error: "not configured" });
+    try {
+      const r = await runFollowups(deps.followups);
+      return json(200, { ok: true, ...r });
+    } catch (e) {
+      bot.log("followup: tick failed", { error: e instanceof Error ? e.message : String(e) });
+      return json(500, { error: "followups failed" });
+    }
   }
 
   if (body.action === "test") {
