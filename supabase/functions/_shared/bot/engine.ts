@@ -469,7 +469,7 @@ export async function runBot(input: RunInput, deps: BotDeps, prefetched?: BotLat
     if (!locked) return skip("lock_timeout");
 
     try {
-      return await lockedRun(input, started, deps, first.settings.max_history_messages, timings, stopTyping);
+      return await lockedRun(input, started, deps, first.settings.max_history_messages, timings, stopTyping, first.last_customer_wamid ?? null);
     } finally {
       await deps.store.unlock(convId, token).catch((e) => deps.log("bot: unlock failed", { conversationId: convId, error: errorText(e) }));
     }
@@ -485,6 +485,7 @@ async function lockedRun(
   historySize: number,
   timings: Timings,
   stopTyping: () => void,
+  customerWamid: string | null = null,
 ): Promise<RunResult> {
   const convId = input.conversationId;
   const runId = deps.newId();
@@ -614,6 +615,11 @@ async function lockedRun(
     const text = settingText(settings, "handoff", language, deps.now());
     const sent = await send({ images: fx.images, text });
     await finish(runRecord({ ...base, ...usageFields(result), outcome: "handoff", tool_calls: toolCalls, error: sent.error }), sent.messageIds, voiceFlag);
+    // Daytime (08:00–21:59 Nouakchott): "typing…" after the handoff text, so the customer sees the team is coming.
+    // Best effort: a provider without it or a failed call changes nothing.
+    if (!isNight(deps.now()) && customerWamid && deps.provider.typing) {
+      await deps.provider.typing(customerWamid).catch(() => false);
+    }
     try {
       await deps.app.notifyHandoff({ conversationId: convId, customerName: conv.customer_name ?? null, reason: fx.handoffReason });
     } catch (e) {
