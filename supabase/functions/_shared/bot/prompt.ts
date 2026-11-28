@@ -172,7 +172,7 @@ export function buildHistory(messages: BotMessage[], imageUrls: Map<string, stri
   });
 }
 
-const ARABIC = /[؀-ۿ]/;
+const ARABIC = /[\u0600-\u06FF]/;
 /** Clearly French words; one is enough. */
 const FRENCH_WORDS = new Set([
   "bonjour", "bonsoir", "salut", "je", "vous", "est", "c'est", "combien", "prix", "merci", "commande", "livraison",

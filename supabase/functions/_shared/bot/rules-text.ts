@@ -13,8 +13,8 @@ export const MESSAGE_NAME_MARKER = "الاسم في الرسائل:";
 export function normalizeForMatch(text: string | null | undefined): string {
   return (text ?? "")
     .replace(/[*_~]/g, "")
-    .replace(/[\p{Extended_Pictographic}️‍]/gu, "")
-    .replace(/[ً-ْ]/g, "") // harakat
+    .replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, "")
+    .replace(/[\u064B-\u0652]/g, "") // harakat
     .replace(/\s+/g, " ")
     .trim();
 }
