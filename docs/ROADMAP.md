@@ -49,7 +49,7 @@ after creating stand-ins: roles anon/authenticated/service_role, schema `auth`
 | Ad set linking (ad spend fix) | `adset-linking` → main | done | 078 (2026-11-10 21:50 UTC) | `010a9d7` (2026-11-10 21:55 UTC) |
 | Public views read-only (security) | `product-statuses` | done | 079 (2026-11-15 11:48 UTC) | — (no code change) |
 | Product statuses (3) + WhatsApp-only | `product-statuses` | change 1 done; change 2 not started | 080 pending (apply right before the push) | — |
-| WhatsApp sales bot — Phases 1–5 | `whatsapp-bot` (worktree `.claude/worktrees/whatsapp-bot`) | live for all customers since 2026-11-27 12:25 UTC | 085, 086, 087 (2026-11-27 11:10 UTC) | 2026-11-27 |
+| WhatsApp sales bot — Phases 1–5 | `whatsapp-bot` (worktree `.claude/worktrees/whatsapp-bot`) | live for all customers since 2026-11-27 12:25 UTC; v6 selling rules live 2026-11-28 (wa-bot v3); automatic follow-ups built, off until the owner ticks them | 085, 086, 087, 088, 089 (2026-11-28 09:40 UTC) | 2026-11-28 |
 | 5. Admin redesign (mobile-first) | `stage-5-redesign` | direction approved; push 1 (tokens, system font, 16px/44pt, tab bar, More sheet) pushed; next: push 2 orders list | none planned | — |
 
 ## Stage 1 — follow-ups
