@@ -71,7 +71,7 @@ export type FactsExtras = {
  * nickname; the shop rules forbid using it); it stays in the database for the team.
  */
 export function buildFacts(
-  conv: Pick<BotConversation, "wa_id" | "area" | "ad_headline">,
+  conv: Pick<BotConversation, "wa_id" | "area" | "ad_headline"> & Partial<Pick<BotConversation, "ad_welcome">>,
   language: BotLanguage,
   nowMs: number,
   extras: FactsExtras = { sentCount: 0, photosSent: [], orders: [] },
@@ -84,6 +84,9 @@ export function buildFacts(
     `- Delivery area already recorded: ${conv.area?.trim() || "not yet"}`,
   ];
   if (conv.ad_headline) lines.push(`- The customer came from the ad: "${conv.ad_headline}"`);
+  // Cut by code point (never half an emoji: the API rejects lone surrogates).
+  const welcome = Array.from(conv.ad_welcome?.replace(/\s+/g, " ").trim() ?? "").slice(0, 600).join("");
+  if (welcome) lines.push(`- Our automatic ad welcome message, shown to the customer before their first message: "${welcome}"`);
   lines.push(`- Messages we already sent in this conversation (bot or team): ${extras.sentCount}`);
   lines.push(`- Product photos already sent: ${extras.photosSent.length ? extras.photosSent.join("، ") : "none"}`);
   lines.push(`- Orders already created in this conversation: ${extras.orders.length ? extras.orders.join("; ") : "none"}`);

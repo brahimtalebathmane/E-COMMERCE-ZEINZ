@@ -45,6 +45,8 @@ export type BotConversation = {
   lead_submitted_sent?: boolean;
   bot_last_input_at: string | null;
   ad_headline?: string | null;
+  /** The ad's automatic welcome message, shown before the customer's first message (092). */
+  ad_welcome?: string | null;
   /** Product shown or ordered last in this chat (089). */
   product_id?: string | null;
   /** The customer stopped promotions (086): no upsell offer (091). */
