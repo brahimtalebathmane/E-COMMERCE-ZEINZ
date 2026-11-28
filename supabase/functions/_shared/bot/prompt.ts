@@ -61,6 +61,8 @@ export type FactsExtras = {
   photosSent: string[];
   /** Orders already created in this chat: "<product> × <qty>, <time>". */
   orders: string[];
+  /** The add-on offer waiting for an answer (091). */
+  upsell?: string | null;
 };
 
 /**
@@ -85,6 +87,11 @@ export function buildFacts(
   lines.push(`- Messages we already sent in this conversation (bot or team): ${extras.sentCount}`);
   lines.push(`- Product photos already sent: ${extras.photosSent.length ? extras.photosSent.join("، ") : "none"}`);
   lines.push(`- Orders already created in this conversation: ${extras.orders.length ? extras.orders.join("; ") : "none"}`);
+  if (extras.upsell) {
+    lines.push(
+      `- Add-on offer sent after the order, waiting for the answer: ${extras.upsell}. If the customer accepts it, call accept_upsell, then confirm the new total. If they refuse it, call decline_upsell. If they write about something else, ignore the offer.`,
+    );
+  }
   lines.push(`- Reply in: ${language === "fr" ? "French" : "Arabic"}`);
   lines.push(`- Time in Nouakchott: ${nouakchottTime(nowMs)}`);
   if (test) lines.push("- This is a test conversation in the admin panel: nothing is sent and no order is really created.");
@@ -130,6 +137,25 @@ function messageText(m: BotMessage): string {
   if (m.direction === "out" && m.sender === "staff") return `[موظف] ${body}`;
   if (m.direction === "out" && m.sender === "system") return `[رسالة آلية] ${body}`;
   return body;
+}
+
+/**
+ * A second cache breakpoint at the end of the stored conversation: the next
+ * model call of this run (after a tool) and the next run of this chat read the
+ * conversation from the cache instead of paying for it again.
+ */
+export function withHistoryBreakpoint(history: Anthropic.MessageParam[]): Anthropic.MessageParam[] {
+  if (!history.length) return history;
+  const out = history.slice();
+  const last = out[out.length - 1];
+  const blocks: Array<Anthropic.TextBlockParam | Anthropic.ImageBlockParam> =
+    typeof last.content === "string"
+      ? [{ type: "text", text: last.content }]
+      : (last.content as Array<Anthropic.TextBlockParam | Anthropic.ImageBlockParam>).slice();
+  const end = blocks.length - 1;
+  blocks[end] = { ...blocks[end], cache_control: { type: "ephemeral" } };
+  out[out.length - 1] = { ...last, content: blocks } as Anthropic.MessageParam;
+  return out;
 }
 
 /** The customer images worth showing the model: stored, image MIME, newest first, at most `limit`. */

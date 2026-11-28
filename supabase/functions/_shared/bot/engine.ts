@@ -19,7 +19,7 @@
 import type Anthropic from "npm:@anthropic-ai/sdk@1.14.0";
 import type { WhatsAppProvider } from "../provider/types.ts";
 import { addUsage, callCostUsd, emptyUsage, readUsage, type UsageCounts } from "./cost.ts";
-import { buildFacts, buildHistory, buildSystem, detectLanguage, imagesToShow, isNight, type FactsExtras } from "./prompt.ts";
+import { buildFacts, buildHistory, buildSystem, detectLanguage, imagesToShow, isNight, withHistoryBreakpoint, type FactsExtras } from "./prompt.ts";
 import { cleanReply, replyProblem } from "./reply-check.ts";
 import { productMentioned, productMessageNames } from "./rules-text.ts";
 import { TOOLS, ToolRunner, type ToolEffects } from "./tools.ts";
@@ -34,15 +34,19 @@ import type {
   BotRunRecord,
   BotSettings,
   BotStore,
+  BotUpsellOffer,
   ModelClient,
   ToolCallRecord,
 } from "./types.ts";
 
 export const MAX_MODEL_CALLS = 5;
-export const MAX_TOKENS = 4000;
+/** Replies are short (p95 ~720 output tokens with thinking on 2026-11-27/28): a tight cap. */
+export const MAX_TOKENS = 1600;
 export const LOCK_LEASE_SECONDS = 150;
 export const LOCK_WAIT_MS = 75_000;
-export const LOCK_POLL_MS = 2_500;
+export const LOCK_POLL_MS = 500;
+/** The typing indicator lasts 25 s: refreshed a little before. */
+export const TYPING_REFRESH_MS = 20_000;
 export const MODEL_RETRY_DELAY_MS = 1_500;
 export const MAX_REPLY_CHARS = 3_500;
 /** WhatsApp's limit for an image caption: one photo and a reply this short go as one message. */
@@ -57,7 +61,7 @@ export type Log = (message: string, fields?: Record<string, unknown>) => void;
 export type BotDeps = {
   store: BotStore;
   model: ModelClient;
-  provider: Pick<WhatsAppProvider, "sendText" | "sendImage">;
+  provider: Pick<WhatsAppProvider, "sendText" | "sendImage"> & Partial<Pick<WhatsAppProvider, "typing">>;
   app: AppClient;
   sleep: (ms: number) => Promise<void>;
   now: () => number;
@@ -109,6 +113,27 @@ export function unanswered(messages: BotMessage[]): BotMessage[] {
 
 const later = (a: string | null | undefined, b: string | null | undefined) =>
   !!a && (!b || Date.parse(a) > Date.parse(b));
+
+/** Lone UTF-16 surrogates (an emoji cut in half) make the API reject the whole request body. */
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+
+/** Every string in a request made well-formed (lone surrogates → U+FFFD). */
+export function wellFormed<T>(value: T): T {
+  if (typeof value === "string") return value.replace(LONE_SURROGATE, "�") as T;
+  if (Array.isArray(value)) return value.map((v) => wellFormed(v)) as T;
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) out[k] = wellFormed(v);
+    return out as T;
+  }
+  return value;
+}
+
+/** At most `max` characters, never cutting an emoji in half. */
+export function clip(text: string, max: number): string {
+  const chars = Array.from(text);
+  return chars.length <= max ? text : chars.slice(0, max).join("");
+}
 
 function errorText(e: unknown): string {
   return (e instanceof Error ? e.message : String(e)).slice(0, 1000);
@@ -225,7 +250,7 @@ export async function converse(
     let res: Anthropic.Message | null = null;
     for (let attempt = 1; attempt <= 2 && !res; attempt += 1) {
       try {
-        res = await deps.model.create(request);
+        res = await deps.model.create(wellFormed(request));
       } catch (e) {
         error = errorText(e);
         deps.log("bot: model call failed", { attempt, error });
@@ -303,13 +328,22 @@ function usageFields(c: Conversation) {
  */
 async function deliver(
   conv: BotConversation,
-  parts: { images: ToolEffects["images"]; text: string },
+  parts: { images: ToolEffects["images"]; text: string; separate?: boolean },
   runId: string,
   deps: BotDeps,
+  onFirstSend?: () => void,
+  purpose: "bot" | "upsell" = "bot",
 ): Promise<{ messageIds: string[]; error: string | null }> {
   const to = { phone: conv.wa_id, userId: conv.wa_user_id };
   const messageIds: string[] = [];
-  const record = async (
+  // Recording a sent message does not hold up the next send.
+  const records: Promise<void>[] = [];
+  const sent = () => onFirstSend?.();
+  const record = (kind: "text" | "image", text: string, r: { providerMessageId: string; wamid: string | null; status: string }, productId?: string) => {
+    sent();
+    records.push(recordOne(kind, text, r, productId));
+  };
+  const recordOne = async (
     kind: "text" | "image",
     text: string,
     r: { providerMessageId: string; wamid: string | null; status: string },
@@ -327,48 +361,79 @@ async function deliver(
         text,
         status: r.status,
         sent_at: new Date(deps.now()).toISOString(),
-        raw: { purpose: "bot", run: runId, ...(productId ? { product_id: productId } : {}) },
+        raw: { purpose, run: runId, ...(productId ? { product_id: productId } : {}) },
       });
       if (id) messageIds.push(id);
     } catch (e) {
       deps.log("bot: sent but could not record the message", { conversationId: conv.id, error: errorText(e) });
     }
   };
-  const text = parts.text.slice(0, MAX_REPLY_CHARS);
-  if (parts.images.length === 1 && text && text.length <= MAX_CAPTION_CHARS) {
+  const text = clip(parts.text, MAX_REPLY_CHARS);
+  const done = async (error: string | null) => {
+    await Promise.all(records);
+    return { messageIds, error };
+  };
+  if (!parts.separate && parts.images.length === 1 && text && text.length <= MAX_CAPTION_CHARS) {
     const img = parts.images[0];
     const r = await deps.provider.sendImage(to, img.url, text, { externalId: runId });
     if (r.ok) {
-      await record("image", text, r, img.productId);
-      return { messageIds, error: null };
+      record("image", text, r, img.productId);
+      return done(null);
     }
     // The photo was refused: the text still goes, alone.
     deps.log("bot: photo with caption not sent", { conversationId: conv.id, error: r.errorMessage });
   } else {
     for (const img of parts.images) {
-      const r = await deps.provider.sendImage(to, img.url, img.caption, { externalId: runId });
-      if (r.ok) await record("image", img.caption, r, img.productId);
+      const r = await deps.provider.sendImage(to, img.url, img.caption || undefined, { externalId: runId });
+      if (r.ok) record("image", img.caption, r, img.productId);
       else deps.log("bot: photo not sent", { conversationId: conv.id, error: r.errorMessage });
     }
   }
   if (text) {
     const r = await deps.provider.sendText(to, text, { externalId: runId });
-    if (!r.ok) return { messageIds, error: `${r.errorCode ?? "send"}: ${r.errorMessage}` };
-    await record("text", text, r);
+    if (!r.ok) return done(`${r.errorCode ?? "send"}: ${r.errorMessage}`);
+    record("text", text, r);
   }
-  return { messageIds, error: null };
+  return done(null);
 }
+
+/** "typing…" right away, refreshed until stop() (WhatsApp drops it after 25 s or on our reply). */
+function startTyping(deps: BotDeps, wamid: string | null | undefined, conversationId: string): () => void {
+  const typing = deps.provider.typing;
+  if (!wamid || !typing) return () => {};
+  let stopped = false;
+  const fire = () =>
+    typing(wamid).then((ok) => {
+      if (!ok) deps.log("bot: typing indicator refused", { conversationId });
+    });
+  void fire();
+  const timer = setInterval(() => {
+    if (!stopped) void fire();
+  }, TYPING_REFRESH_MS);
+  return () => {
+    stopped = true;
+    clearInterval(timer);
+  };
+}
+
+/** Milliseconds since the run started, per stage (stored in bot_runs.timings and logged). */
+export type Timings = Record<string, number>;
 
 /** A live run for one inbound customer message (called by the webhook through wa-bot). */
 export async function runBot(input: RunInput, deps: BotDeps): Promise<RunResult> {
   const started = deps.now();
   const convId = input.conversationId;
+  const timings: Timings = {};
+  const mark = (stage: string) => {
+    timings[stage] = deps.now() - started;
+  };
   const skip = (reason: string): RunResult => {
-    deps.log("bot: skipped", { conversationId: convId, reason });
+    deps.log("bot: skipped", { conversationId: convId, reason, timings });
     return { outcome: "skipped", reason };
   };
 
   const first = await deps.store.latest(convId);
+  mark("gate_ms");
   if (!first?.settings) return skip("no_conversation");
   const g1 = gate(first.settings, first.conversation, started);
   if (!g1.ok) return skip(g1.reason);
@@ -377,40 +442,54 @@ export async function runBot(input: RunInput, deps: BotDeps): Promise<RunResult>
     return skip("already_handled");
   }
 
-  // Debounce: customers often send several short messages in a row.
-  const debounceMs = Math.max(0, first.settings.debounce_seconds) * 1000;
-  if (debounceMs) await deps.sleep(debounceMs);
-  const afterWait = await deps.store.latest(convId);
-  if (!afterWait?.settings) return skip("no_conversation");
-  if (input.sentAt && later(afterWait.last_customer_at, input.sentAt)) return skip("superseded");
-
-  const token = deps.newId();
-  let locked = await deps.store.tryLock(convId, token, LOCK_LEASE_SECONDS);
-  const lockDeadline = deps.now() + LOCK_WAIT_MS;
-  while (!locked && deps.now() < lockDeadline) {
-    await deps.sleep(LOCK_POLL_MS);
-    locked = await deps.store.tryLock(convId, token, LOCK_LEASE_SECONDS);
-  }
-  if (!locked) return skip("lock_timeout");
-
+  // The bot will answer: "typing…" now, before the debounce, until the reply is sent.
+  const stopTyping = startTyping(deps, first.last_customer_wamid, convId);
   try {
-    return await lockedRun(input, started, deps);
+    // Debounce: customers often send several short messages in a row (a newer one takes the turn).
+    const debounceMs = Math.max(0, first.settings.debounce_seconds) * 1000;
+    if (debounceMs) await deps.sleep(debounceMs);
+    mark("debounce_ms");
+
+    const token = deps.newId();
+    let locked = await deps.store.tryLock(convId, token, LOCK_LEASE_SECONDS);
+    const lockDeadline = deps.now() + LOCK_WAIT_MS;
+    while (!locked && deps.now() < lockDeadline) {
+      await deps.sleep(LOCK_POLL_MS);
+      locked = await deps.store.tryLock(convId, token, LOCK_LEASE_SECONDS);
+    }
+    mark("lock_ms");
+    if (!locked) return skip("lock_timeout");
+
+    try {
+      return await lockedRun(input, started, deps, first.settings.max_history_messages, timings, stopTyping);
+    } finally {
+      await deps.store.unlock(convId, token).catch((e) => deps.log("bot: unlock failed", { conversationId: convId, error: errorText(e) }));
+    }
   } finally {
-    await deps.store.unlock(convId, token).catch((e) => deps.log("bot: unlock failed", { conversationId: convId, error: errorText(e) }));
+    stopTyping();
   }
 }
 
-async function lockedRun(input: RunInput, started: number, deps: BotDeps): Promise<RunResult> {
+async function lockedRun(
+  input: RunInput,
+  started: number,
+  deps: BotDeps,
+  historySize: number,
+  timings: Timings,
+  stopTyping: () => void,
+): Promise<RunResult> {
   const convId = input.conversationId;
   const runId = deps.newId();
+  const mark = (stage: string) => {
+    timings[stage] = deps.now() - started;
+  };
   const skip = (reason: string): RunResult => {
-    deps.log("bot: skipped", { conversationId: convId, reason });
+    deps.log("bot: skipped", { conversationId: convId, reason, timings });
     return { outcome: "skipped", reason };
   };
 
-  const pre = await deps.store.latest(convId);
-  if (!pre?.settings) return skip("no_conversation");
-  const ctx: BotContext | null = await deps.store.context(convId, pre.settings.max_history_messages);
+  const ctx: BotContext | null = await deps.store.context(convId, historySize);
+  mark("context_ms");
   if (!ctx) return skip("no_conversation");
   const { settings, conversation: conv } = ctx;
   const g = gate(settings, conv, deps.now());
@@ -419,16 +498,32 @@ async function lockedRun(input: RunInput, started: number, deps: BotDeps): Promi
   const pending = unanswered(ctx.messages);
   if (pending.length === 0) return skip("nothing_to_answer");
   const newest = pending[pending.length - 1];
+  // A newer customer message arrived during the debounce: its own run answers everything.
+  if (input.sentAt && later(newest.sent_at, input.sentAt)) return skip("superseded");
   if (conv.bot_last_input_at && !later(newest.sent_at, conv.bot_last_input_at)) return skip("already_handled");
 
-  if (g.reactivate) await deps.store.updateConversation(convId, { mode: "bot", human_until: null });
+  const background: Promise<unknown>[] = [];
+  if (g.reactivate) background.push(deps.store.updateConversation(convId, { mode: "bot", human_until: null }));
   const language = detectLanguage(pending.map((m) => m.text), conv.language);
   const base = { id: runId, conversation_id: convId, trigger_message_id: input.messageId, model: settings.model, effort: settings.effort };
   const finish = async (record: BotRunRecord, messageIds: string[], patch: Parameters<BotStore["updateConversation"]>[1]) => {
-    await deps.store.updateConversation(convId, { ...patch, bot_last_input_at: newest.sent_at, language });
-    await deps.store.recordRun({ ...record, latency_ms: deps.now() - started }, messageIds).catch((e) =>
-      deps.log("bot: could not record the run", { conversationId: convId, error: errorText(e) }),
-    );
+    mark("total_ms");
+    deps.log("bot: run timings", { conversationId: convId, runId, outcome: record.outcome, timings });
+    await Promise.all([
+      deps.store.updateConversation(convId, { ...patch, bot_last_input_at: newest.sent_at, language }),
+      deps.store
+        .recordRun({ ...record, latency_ms: deps.now() - started, timings }, messageIds)
+        .catch((e) => deps.log("bot: could not record the run", { conversationId: convId, error: errorText(e) })),
+      ...background.map((p) => p.catch((e) => deps.log("bot: background step failed", { conversationId: convId, error: errorText(e) }))),
+    ]);
+  };
+  const send = async (parts: { images: ToolEffects["images"]; text: string }) => {
+    const r = await deliver(conv, parts, runId, deps, () => {
+      if (timings.first_send_ms === undefined) mark("first_send_ms");
+    });
+    mark("sent_ms");
+    stopTyping();
+    return r;
   };
 
   const sentCount = ctx.sent_count ?? ctx.messages.filter((m) => m.direction === "out").length;
@@ -442,7 +537,7 @@ async function lockedRun(input: RunInput, started: number, deps: BotDeps): Promi
   // asking them to write). Flagged for the team either way.
   if (voice && !firstContact) {
     const text = settingText(settings, "voice_note", language);
-    const sent = await deliver(conv, { images: [], text }, runId, deps);
+    const sent = await send({ images: [], text });
     await finish(
       runRecord({ ...base, outcome: sent.error ? "failed" : "voice_note", error: sent.error }),
       sent.messageIds,
@@ -453,12 +548,15 @@ async function lockedRun(input: RunInput, started: number, deps: BotDeps): Promi
 
   const imageUrls = new Map<string, string>();
   if (deps.store.mediaUrl) {
-    for (const m of imagesToShow(ctx.messages)) {
-      const url = await deps.store.mediaUrl(m.media_path as string).catch(() => null);
-      if (url) imageUrls.set(m.id, url);
-    }
+    const mediaUrl = deps.store.mediaUrl.bind(deps.store);
+    await Promise.all(
+      imagesToShow(ctx.messages).map(async (m) => {
+        const url = await mediaUrl(m.media_path as string).catch(() => null);
+        if (url) imageUrls.set(m.id, url);
+      }),
+    );
   }
-  const history = buildHistory(ctx.messages, imageUrls);
+  const history = withHistoryBreakpoint(buildHistory(ctx.messages, imageUrls));
   const extras = factsExtras(ctx, sentCount);
   const messages: Anthropic.MessageParam[] = [...history, { role: "system", content: buildFacts(conv, language, deps.now(), extras) }];
   const tools = new ToolRunner({
@@ -466,17 +564,32 @@ async function lockedRun(input: RunInput, started: number, deps: BotDeps): Promi
     conversation: conv,
     products: ctx.products,
     orders: ctx.orders ?? [],
+    upsell: ctx.upsell ?? null,
     now: deps.now,
     store: deps.store,
     app: deps.app,
     log: deps.log,
   });
+  let modelMs = 0;
+  const model: ModelClient = {
+    create: async (params) => {
+      const t0 = deps.now();
+      try {
+        return await deps.model.create(params);
+      } finally {
+        modelMs += deps.now() - t0;
+      }
+    },
+  };
   const result = await converseChecked(
     { settings, system: buildSystem(ctx.rules, ctx.products), messages },
     tools,
-    deps,
+    { ...deps, model },
     { language, customerName: conv.customer_name, products: ctx.products },
   );
+  mark("reply_ready_ms");
+  timings.model_ms = modelMs;
+  background.push(...tools.background);
   const fx = tools.effects;
   const toolCalls: ToolCallRecord[] = tools.calls;
   if (firstContact) await addForgottenPhoto(tools, result.reply, ctx.rules, ctx.products);
@@ -491,7 +604,7 @@ async function lockedRun(input: RunInput, started: number, deps: BotDeps): Promi
 
   if (fx.handoffReason) {
     const text = settingText(settings, "handoff", language, deps.now());
-    const sent = await deliver(conv, { images: fx.images, text }, runId, deps);
+    const sent = await send({ images: fx.images, text });
     await finish(runRecord({ ...base, ...usageFields(result), outcome: "handoff", tool_calls: toolCalls, error: sent.error }), sent.messageIds, voiceFlag);
     try {
       await deps.app.notifyHandoff({ conversationId: convId, customerName: conv.customer_name ?? null, reason: fx.handoffReason });
@@ -503,6 +616,7 @@ async function lockedRun(input: RunInput, started: number, deps: BotDeps): Promi
 
   // The model chose not to answer (a second thanks, an emoji after the order): nothing is sent.
   if (fx.noReplyReason && !result.failed) {
+    stopTyping();
     await finish(
       runRecord({ ...base, ...usageFields(result), outcome: "no_reply", skip_reason: fx.noReplyReason, tool_calls: toolCalls }),
       [],
@@ -514,7 +628,7 @@ async function lockedRun(input: RunInput, started: number, deps: BotDeps): Promi
 
   if (result.failed || !result.reply) {
     const text = settingText(settings, "fallback", language);
-    const sent = await deliver(conv, { images: fx.images, text }, runId, deps);
+    const sent = await send({ images: fx.images, text });
     await finish(
       runRecord({ ...base, ...usageFields(result), outcome: "fallback", tool_calls: toolCalls, error: result.error ?? "empty reply" }),
       sent.messageIds,
@@ -526,22 +640,30 @@ async function lockedRun(input: RunInput, started: number, deps: BotDeps): Promi
 
   // Last look before sending: a person or a newer message may have taken over.
   const now = await deps.store.latest(convId);
+  mark("recheck_ms");
   const staffReplied = later(now?.last_staff_at, new Date(started).toISOString());
   const newerMessage = later(now?.last_customer_at, newest.sent_at);
   const humanNow = now?.conversation.mode === "human";
   if (staffReplied || humanNow || (newerMessage && !fx.sideEffects)) {
     const reason = staffReplied ? "staff_replied" : humanNow ? "human_mode" : "newer_message";
-    await deps.store.recordRun(
-      runRecord({ ...base, ...usageFields(result), outcome: "discarded", skip_reason: reason, tool_calls: toolCalls, latency_ms: deps.now() - started }),
-      [],
-    ).catch((e) => deps.log("bot: could not record the run", { conversationId: convId, error: errorText(e) }));
-    // A newer customer message: its own run answers everything, so the input is not marked handled.
-    if (!newerMessage) await deps.store.updateConversation(convId, { bot_last_input_at: newest.sent_at });
-    deps.log("bot: reply discarded", { conversationId: convId, reason });
+    stopTyping();
+    mark("total_ms");
+    await Promise.all([
+      deps.store
+        .recordRun(
+          runRecord({ ...base, ...usageFields(result), outcome: "discarded", skip_reason: reason, tool_calls: toolCalls, latency_ms: deps.now() - started, timings }),
+          [],
+        )
+        .catch((e) => deps.log("bot: could not record the run", { conversationId: convId, error: errorText(e) })),
+      // A newer customer message: its own run answers everything, so the input is not marked handled.
+      newerMessage ? Promise.resolve() : deps.store.updateConversation(convId, { bot_last_input_at: newest.sent_at }),
+      ...background.map((p) => p.catch(() => undefined)),
+    ]);
+    deps.log("bot: reply discarded", { conversationId: convId, reason, timings });
     return { outcome: "discarded", reason, runId };
   }
 
-  const sent = await deliver(conv, { images: fx.images, text: result.reply }, runId, deps);
+  const sent = await send({ images: fx.images, text: result.reply });
   if (sent.error) {
     await finish(
       runRecord({ ...base, ...usageFields(result), outcome: "failed", tool_calls: toolCalls, error: sent.error }),
@@ -550,18 +672,103 @@ async function lockedRun(input: RunInput, started: number, deps: BotDeps): Promi
     );
     return { outcome: "failed", reason: sent.error, runId };
   }
-  await finish(runRecord({ ...base, ...usageFields(result), outcome: "replied", tool_calls: toolCalls }), sent.messageIds, voiceFlag);
+
+  // Right after the confirmed order: at most one add-on offer (never to a staff
+  // chat, a promotions opt-out, or for a product already in the order).
+  const upsellIds: string[] = [];
+  if (fx.orderId && fx.orderProductId && !conv.marketing_opt_out && !now?.conversation.marketing_opt_out) {
+    const offered = await sendUpsell(conv, ctx, fx.orderId, fx.orderProductId, language, runId, deps).catch((e) => {
+      deps.log("bot: upsell failed", { conversationId: convId, error: errorText(e) });
+      return null;
+    });
+    if (offered) {
+      upsellIds.push(...offered.messageIds);
+      toolCalls.push({ name: "upsell_offer", input: { offer_id: offered.offerId, order_id: fx.orderId }, ok: true, result: `sent at ${offered.price}` });
+      mark("upsell_ms");
+    }
+  }
+  await finish(runRecord({ ...base, ...usageFields(result), outcome: "replied", tool_calls: toolCalls }), [...sent.messageIds, ...upsellIds], voiceFlag);
   await tellTeam();
   return { outcome: "replied", runId, reply: result.reply };
 }
 
+/**
+ * The offer for an ordered product: the most specific (fewest trigger
+ * products), then the latest edited. Never the ordered product itself, never a
+ * product the bot cannot sell now.
+ */
+export function pickUpsell(offers: BotUpsellOffer[], orderedProductId: string, products: BotProduct[]): BotUpsellOffer | null {
+  const sellable = new Set(products.map((p) => p.id));
+  const matches = offers.filter(
+    (o) => o.trigger_product_ids.includes(orderedProductId) && o.offer_product_id !== orderedProductId && sellable.has(o.offer_product_id),
+  );
+  matches.sort(
+    (a, b) => a.trigger_product_ids.length - b.trigger_product_ids.length || Date.parse(b.updated_at) - Date.parse(a.updated_at),
+  );
+  return matches[0] ?? null;
+}
+
+/** The offer's text: the team's message, the price (and the usual one when lower), free delivery, the question. */
+export function upsellText(message: string, price: number, usualPrice: number, language: BotLanguage): string {
+  const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2));
+  const lines = [message.trim(), ""];
+  if (language === "fr") {
+    lines.push(`💰 *${fmt(price)} MRU*${usualPrice > price ? ` au lieu de ${fmt(usualPrice)} MRU` : ""}`);
+    lines.push("🚚 Livraison gratuite, avec votre commande");
+    lines.push("*On l'ajoute à votre commande ?* Répondez \"oui\"");
+  } else {
+    lines.push(`💰 *${fmt(price)} أوقية*${usualPrice > price ? ` بدل ${fmt(usualPrice)} أوقية` : ""}`);
+    lines.push("🚚 التوصيل مجاني مع طلبك");
+    lines.push("*هل نضيفه إلى طلبك؟* اكتب \"نعم\"");
+  }
+  return lines.join("\n");
+}
+
+/** Records the offer for this order (at most once), then sends the photo, then the text. */
+async function sendUpsell(
+  conv: BotConversation,
+  ctx: BotContext,
+  orderId: string,
+  orderedProductId: string,
+  language: BotLanguage,
+  runId: string,
+  deps: BotDeps,
+): Promise<{ offerId: string; price: number; messageIds: string[] } | null> {
+  if (!deps.store.upsellRecordSent) return null;
+  const offer = pickUpsell(ctx.offers ?? [], orderedProductId, ctx.products);
+  if (!offer) return null;
+  const product = ctx.products.find((p) => p.id === offer.offer_product_id);
+  if (!product) return null;
+  const recorded = await deps.store.upsellRecordSent(offer.id, orderId, conv.id);
+  if (!recorded) return null;
+  const imageUrl = offer.image_url || product.image_url;
+  const text = upsellText(offer.message, recorded.unit_price, product.price, language);
+  const sent = await deliver(
+    conv,
+    { images: imageUrl ? [{ url: imageUrl, caption: "", productId: product.id }] : [], text, separate: true },
+    runId,
+    deps,
+    undefined,
+    "upsell",
+  );
+  if (sent.error) deps.log("bot: upsell not sent", { conversationId: conv.id, error: sent.error });
+  return { offerId: offer.id, price: recorded.unit_price, messageIds: sent.messageIds };
+}
+
 /** Facts for the model: how many messages we sent, which photos, which orders. */
-function factsExtras(ctx: Pick<BotContext, "photos_sent" | "orders" | "products">, sentCount: number): FactsExtras {
+function factsExtras(ctx: Pick<BotContext, "photos_sent" | "orders" | "products" | "upsell">, sentCount: number): FactsExtras {
   const name = (id: string) => ctx.products.find((p) => p.id === id)?.name_ar ?? "منتج غير متاح الآن";
   return {
     sentCount,
-    photosSent: (ctx.photos_sent ?? []).map((t) => t.replace(/\s+/g, " ").trim().slice(0, 60)).filter(Boolean),
-    orders: (ctx.orders ?? []).map((o) => `${name(o.product_id)} × ${o.quantity}, ${o.created_at.slice(0, 16).replace("T", " ")}${o.status === "cancelled" ? " (cancelled)" : ""}`),
+    photosSent: (ctx.photos_sent ?? []).map((t) => clip(t.replace(/\s+/g, " ").trim(), 60)).filter(Boolean),
+    orders: (ctx.orders ?? []).map((o) => {
+      const extra = (o.upsell_items ?? []).map((i) => ` + ${i.name_ar ?? name(i.product_id)} × ${i.quantity}`).join("");
+      const total = o.total_price !== undefined && o.total_price !== null ? `, total ${o.total_price}` : "";
+      return `${name(o.product_id)} × ${o.quantity}${extra}${total}, ${o.created_at.slice(0, 16).replace("T", " ")}${o.status === "cancelled" ? " (cancelled)" : ""}`;
+    }),
+    upsell: ctx.upsell
+      ? `${ctx.upsell.product_name} for ${ctx.upsell.unit_price} ${ctx.upsell.currency}, free delivery, to add to the order ${ctx.upsell.order_id.slice(0, 8).toUpperCase()} (total now ${ctx.upsell.order_total} ${ctx.upsell.currency})`
+      : null,
   };
 }
 

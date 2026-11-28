@@ -20,6 +20,8 @@ export type BotDb = {
 
 /** Long enough for the Messages API to fetch the image, short enough not to linger. */
 export const MEDIA_URL_SECONDS = 600;
+/** Rules, catalog and offers are read at most once per this many ms per isolate (the kill switch is read fresh). */
+export const STATIC_CACHE_MS = 60_000;
 
 async function call<T>(db: BotDb, fn: string, args: Record<string, unknown>): Promise<T | null> {
   const { data, error } = await db.rpc(fn, args);
@@ -27,7 +29,8 @@ async function call<T>(db: BotDb, fn: string, args: Record<string, unknown>): Pr
   return (data ?? null) as T | null;
 }
 
-export function createBotStore(db: BotDb): BotStore & FollowupStore {
+export function createBotStore(db: BotDb, now: () => number = Date.now): BotStore & FollowupStore {
+  let statics: { at: number; rules: BotContext["rules"]; products: BotContext["products"]; offers: NonNullable<BotContext["offers"]> } | null = null;
   return {
     async followupCandidates(limit) {
       const r = await call<FollowupBatch>(db, "wa_followup_candidates", { p_limit: limit });
@@ -43,8 +46,32 @@ export function createBotStore(db: BotDb): BotStore & FollowupStore {
       return r?.conversation ? r : null;
     },
     async context(conversationId, history) {
-      const r = await call<BotContext>(db, "wa_bot_context", { p_conversation: conversationId, p_history: history });
-      return r?.conversation && r.settings ? r : null;
+      const fresh = !statics || now() - statics.at > STATIC_CACHE_MS;
+      const r = await call<BotContext>(db, "wa_bot_run_context", { p_conversation: conversationId, p_history: history, p_static: fresh });
+      if (!r?.conversation || !r.settings) return null;
+      if (fresh) statics = { at: now(), rules: r.rules ?? [], products: r.products ?? [], offers: r.offers ?? [] };
+      const s = statics as NonNullable<typeof statics>;
+      return { ...r, rules: s.rules, products: s.products, offers: s.offers };
+    },
+    async upsellRecordSent(offerId, orderId, conversationId) {
+      const r = await call<{ id: string; unit_price: number | string; currency: string }>(db, "wa_upsell_record_sent", {
+        p_offer: offerId,
+        p_order: orderId,
+        p_conversation: conversationId,
+      });
+      return r?.id ? { id: r.id, unit_price: Number(r.unit_price), currency: r.currency } : null;
+    },
+    async upsellRespond(eventId, accept) {
+      const r = await call<Record<string, unknown>>(db, "wa_upsell_respond", { p_event: eventId, p_accept: accept });
+      if (!r || r.ok !== true) return { ok: false, error: typeof r?.error === "string" ? r.error : "no answer" };
+      return {
+        ok: true,
+        accepted: r.accepted === true,
+        total: r.total === undefined ? undefined : Number(r.total),
+        currency: typeof r.currency === "string" ? r.currency : undefined,
+        product_name: typeof r.product_name === "string" ? r.product_name : undefined,
+        unit_price: r.unit_price === undefined ? undefined : Number(r.unit_price),
+      };
     },
     async dryContext() {
       const r = await call<BotDryContext>(db, "wa_bot_dry_context", {});

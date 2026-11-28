@@ -21,8 +21,15 @@ export type BotOrderRow = {
   call_attempts: number;
   last_call_attempt_at: string | null;
   wa_conversation_id: string;
+  /** Items an accepted WhatsApp upsell added to this order (091). */
+  upsell_items?: Array<{ name_ar?: string | null; quantity: number; unit_price: number }> | null;
   products: { name_ar: string | null } | null;
 };
+
+/** "+ حزام × 1" for each item an upsell added. */
+function upsellLabel(row: { upsell_items?: BotOrderRow["upsell_items"] }): string {
+  return (row.upsell_items ?? []).map((i) => ` + ${i.name_ar ?? "منتج"} × ${i.quantity}`).join("");
+}
 
 const STATUS_LABEL: Record<string, string> = {
   confirmed: "مؤكد",
@@ -54,7 +61,7 @@ function OrderCard({ row, canConfirm, canCancel }: { row: BotOrderRow; canConfir
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="font-semibold">{row.customer_name || "عميل"}</h3>
           <span className="text-sm">
-            {row.products?.name_ar ?? "منتج"} × {row.quantity} — {Number(row.total_price)} {row.currency}
+            {row.products?.name_ar ?? "منتج"} × {row.quantity}{upsellLabel(row)} — {Number(row.total_price)} {row.currency}
           </span>
           <AdminBadge size="sm" hue="sky">التوصيل مجاني</AdminBadge>
           {row.call_outcome === "no_answer" ? (
@@ -134,7 +141,7 @@ export function BotOrdersView({
                 </AdminBadge>
                 <span>{row.customer_name || "عميل"}</span>
                 <span className="text-[var(--muted)]">
-                  {row.products?.name_ar ?? "منتج"} × {row.quantity} — {Number(row.total_price)} {row.currency}
+                  {row.products?.name_ar ?? "منتج"} × {row.quantity}{upsellLabel(row)} — {Number(row.total_price)} {row.currency}
                 </span>
                 <span className="text-[var(--muted)]" dir="ltr">{when(row.created_at)}</span>
               </li>

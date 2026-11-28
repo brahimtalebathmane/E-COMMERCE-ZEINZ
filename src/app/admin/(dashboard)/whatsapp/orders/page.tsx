@@ -8,7 +8,7 @@ import { BotOrdersView, type BotOrderRow } from "./BotOrdersView";
 export const dynamic = "force-dynamic";
 
 const SELECT =
-  "id, created_at, status, customer_name, phone, quantity, total_price, currency, delivery_area, delivery_address, call_outcome, call_attempts, last_call_attempt_at, wa_conversation_id, products(name_ar)";
+  "id, created_at, status, customer_name, phone, quantity, total_price, currency, delivery_area, delivery_address, call_outcome, call_attempts, last_call_attempt_at, wa_conversation_id, upsell_items, products(name_ar)";
 
 export default async function BotOrdersPage() {
   const session = await assertAnyPermission([PERMISSIONS.confirm_orders, PERMISSIONS.cancel_orders]);

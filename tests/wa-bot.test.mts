@@ -12,7 +12,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { freshDb, insertProduct } from "./pglite/harness.mjs";
 import { pgliteSupabase } from "./support/pglite-supabase.mts";
 import { createBotStore, type BotDb } from "../supabase/functions/_shared/bot/store.ts";
-import { gate, isWhitelisted, runBot, testBot, unanswered, type BotDeps } from "../supabase/functions/_shared/bot/engine.ts";
+import { clip, gate, isWhitelisted, pickUpsell, runBot, testBot, unanswered, upsellText, wellFormed, type BotDeps } from "../supabase/functions/_shared/bot/engine.ts";
 import { callCostUsd } from "../supabase/functions/_shared/bot/cost.ts";
 import { normalizeMauritanianPhone } from "../supabase/functions/_shared/bot/tools.ts";
 import { buildHistory, detectLanguage, isNight } from "../supabase/functions/_shared/bot/prompt.ts";
@@ -318,7 +318,8 @@ test("debounce: a newer customer message takes over; its run answers both", asyn
   modelSteps = [[text("1200 أوقية")]];
   assert.equal((await runBot(second!, deps)).outcome, "replied");
   const userTurn = modelRequests[0].messages[0];
-  assert.equal(userTurn.content, "سلام\nبكم الساعة؟");
+  // The last stored turn carries the history cache breakpoint (091).
+  assert.deepEqual(userTurn.content, [{ type: "text", text: "سلام\nبكم الساعة؟", cache_control: { type: "ephemeral" } }]);
 });
 
 test("lock: a run waits for the running one, then exits when its message was already answered", async () => {
@@ -769,4 +770,122 @@ test("webhook hands only new live customer messages to the bot", () => {
     ]),
     [{ conversationId: "c", messageId: "m", sentAt: "2026-11-27T10:00:00Z" }],
   );
+});
+
+// ---------- 091: typing, upsell, request hygiene ----------
+
+test("request hygiene: lone surrogates are replaced, emojis are never cut in half", () => {
+  const cut = "💰".slice(0, 1);
+  assert.equal(wellFormed({ a: [`x${cut}`], b: "ok 💰" }).a[0], "x\uFFFD");
+  assert.equal(wellFormed("ok 💰"), "ok 💰");
+  assert.equal(clip("ab💰cd", 3), "ab💰");
+  assert.doesNotThrow(() => JSON.parse(JSON.stringify(wellFormed(cut))));
+});
+
+test("typing: shown before the debounce when the bot will answer; never for a gated chat", async () => {
+  const typed: Array<{ wamid: string; at: number }> = [];
+  const local: BotDeps = { ...deps, provider: { ...deps.provider, typing: async (wamid) => (typed.push({ wamid, at: clock }), true) } };
+  const m = await inbound("بكم الساعة؟");
+  const startedAt = clock;
+  assert.equal((await runBot(m, local)).outcome, "replied");
+  assert.equal(typed.length >= 1, true);
+  assert.equal(typed[0].at, startedAt, "before the 8 s debounce");
+  assert.match(typed[0].wamid, /^wamid\.in-/);
+
+  typed.length = 0;
+  await db.query(`update public.bot_settings set enabled = false`);
+  const g = await inbound("مرحبا", { wa: "22236000999" });
+  assert.equal((await runBot(g, local)).outcome, "skipped");
+  assert.deepEqual(typed, []);
+});
+
+test("upsell choice: most specific, then latest; never the ordered product or one the bot cannot sell", () => {
+  const p = (id: string) => ({ id, name_ar: id, name_fr: null, price: 100, old_price: null, currency: "MRU", description: null, bot_notes: null, image_url: null, sort: 0 });
+  const o = (id: string, offer: string, triggers: string[], at: string) => ({ id, image_url: null, message: "m", offer_product_id: offer, special_price: null, trigger_product_ids: triggers, updated_at: at });
+  const products = [p("A"), p("B"), p("C")];
+  const offers = [o("wide", "B", ["A", "C"], "2026-11-28T10:00:00Z"), o("narrow", "C", ["A"], "2026-11-01T10:00:00Z"), o("self", "A", ["A"], "2026-11-28T11:00:00Z"), o("gone", "Z", ["A"], "2026-11-28T12:00:00Z")];
+  assert.equal(pickUpsell(offers, "A", products)?.id, "narrow");
+  assert.equal(pickUpsell([offers[0], o("wide2", "C", ["A", "B"], "2026-11-28T11:00:00Z")], "A", products)?.id, "wide2");
+  assert.equal(pickUpsell(offers, "B", products), null);
+  assert.match(upsellText("أضف حزاماً", 400, 500, "ar"), /أضف حزاماً\n\n💰 \*400 أوقية\* بدل 500 أوقية\n🚚 التوصيل مجاني مع طلبك/);
+});
+
+async function upsellSetup() {
+  const extra = await insertProduct(db, { slug: `strap-${++seq}`, iso: "MR", price: 500 });
+  await db.query(`update public.products set bot_enabled = true, media_url = 'https://cdn.example/strap.jpg' where id = $1`, [extra]);
+  const offer = (await db.query<{ id: string }>(
+    `insert into public.wa_upsell_offers (name, message, offer_product_id, special_price, trigger_product_ids) values ('حزام', 'أضف حزاماً للساعة', $1, 400, array[$2]::uuid[]) returning id`,
+    [extra, productId],
+  )).rows[0].id;
+  const { client } = pgliteSupabase(db);
+  const country = (await db.query<{ c: string }>(`select country_id as c from public.products where id = $1`, [productId])).rows[0].c;
+  const local: BotDeps = {
+    ...deps,
+    store: createBotStore(client as unknown as BotDb, () => clock),
+    app: {
+      ...app,
+      async createOrder(input) {
+        orders.push(input);
+        const id = (await db.query<{ id: string }>(
+          `insert into public.orders (product_id, country_id, currency, customer_name, phone, total_price, unit_price, quantity, status, source, manual_sale_channel, wa_conversation_id)
+           values ($1, $2, 'MRU', $3, $4, 1200, 1200, 1, 'pending', 'manual', 'whatsapp', $5) returning id`,
+          [input.productId, country, input.customerName, input.phone, input.conversationId],
+        )).rows[0].id;
+        return { ok: true, orderId: id, unitPrice: 1200, total: 1200, currency: "MRU" };
+      },
+    },
+  };
+  const cleanup = async () => {
+    await db.query(`delete from public.wa_upsell_offers`);
+    await db.query(`delete from public.orders where wa_conversation_id is not null`);
+  };
+  return { extra, offer, local, cleanup };
+}
+
+test("upsell: after the confirmed order one offer (photo, then text with price and free delivery); yes adds it to the same order", async () => {
+  const { extra, offer, local, cleanup } = await upsellSetup();
+  try {
+    const m = await inbound("تفرغ زينة");
+    modelSteps = [[tool("create_order", { product_id: productId, quantity: 1, area: "تفرغ زينة", summary_confirmed: true })], [text("تم تأكيد طلبك ✅")]];
+    assert.equal((await runBot(m, local)).outcome, "replied");
+    assert.deepEqual(sent.map((s) => s.kind), ["text", "image", "text"]);
+    assert.equal(sent[1].body, "https://cdn.example/strap.jpg|undefined");
+    assert.match(sent[2].body, /أضف حزاماً للساعة[\s\S]*400 أوقية[\s\S]*التوصيل مجاني/);
+    const ev = (await db.query<{ id: string; status: string; offer_id: string }>(`select id, status, offer_id from public.wa_upsell_events`)).rows;
+    assert.deepEqual(ev.map((e) => [e.status, e.offer_id]), [["sent", offer]]);
+
+    sent = [];
+    clock += 60_000;
+    const yes = await inbound("نعم");
+    let facts = "";
+    modelSteps = [
+      (params) => {
+        facts = JSON.stringify(params.messages[params.messages.length - 1]);
+        return [tool("accept_upsell", {})];
+      },
+      [text("تمت إضافته إلى طلبك، المجموع 1600 أوقية")],
+    ];
+    assert.equal((await runBot(yes, local)).outcome, "replied");
+    assert.match(facts, /Add-on offer sent after the order/);
+    const order = (await db.query<{ total_price: string; upsell_items: Array<{ product_id: string }> }>(`select total_price, upsell_items from public.orders where wa_conversation_id = $1`, [m.conversationId])).rows;
+    assert.deepEqual(order.map((o) => [Number(o.total_price), o.upsell_items.map((i) => i.product_id)]), [[1600, [extra]]]);
+    assert.equal((await db.query<{ s: string }>(`select status as s from public.wa_upsell_events`)).rows[0].s, "accepted");
+    assert.deepEqual(sent.map((s) => s.kind), ["text"], "no second offer");
+  } finally {
+    await cleanup();
+  }
+});
+
+test("upsell: never to a customer who stopped promotions", async () => {
+  const { local, cleanup } = await upsellSetup();
+  try {
+    const m = await inbound("عرفات");
+    await db.query(`update public.wa_conversations set marketing_opt_out = true where id = $1`, [m.conversationId]);
+    modelSteps = [[tool("create_order", { product_id: productId, quantity: 1, area: "عرفات", summary_confirmed: true })], [text("تم تأكيد طلبك ✅")]];
+    assert.equal((await runBot(m, local)).outcome, "replied");
+    assert.deepEqual(sent.map((s) => s.kind), ["text"]);
+    assert.equal((await db.query(`select 1 from public.wa_upsell_events`)).rows.length, 0);
+  } finally {
+    await cleanup();
+  }
 });

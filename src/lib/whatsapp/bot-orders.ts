@@ -85,21 +85,33 @@ export async function createBotOrder(
   input: BotOrderInput,
   now: Date = new Date(),
 ): Promise<BotOrderResult> {
-  const { data: conv, error: convErr } = await supabase
-    .from("wa_conversations")
-    .select("id, wa_id, ctwa_clid, ad_referral_at, ad_source")
-    .eq("id", input.conversationId)
-    .maybeSingle();
+  // The three reads are independent: one round trip of latency instead of three (the customer is waiting).
+  const [convRes, productRes, recentRes] = await Promise.all([
+    supabase.from("wa_conversations").select("id, wa_id, ctwa_clid, ad_referral_at, ad_source").eq("id", input.conversationId).maybeSingle(),
+    supabase
+      .from("products")
+      .select(
+        "id, name_ar, price, discount_price, cost_price, currency, country_id, fulfillment_type, bot_enabled, deleted_at, affiliate_commission_type, affiliate_fixed_commission, affiliate_sell_price, countries(has_local_operations, name_ar)",
+      )
+      .eq("id", input.productId)
+      .maybeSingle(),
+    // Already ordered in this conversation (a retried call, or the customer sending their area again): no second order.
+    supabase
+      .from("orders")
+      .select("id, unit_price, total_price, currency")
+      .eq("wa_conversation_id", input.conversationId)
+      .eq("product_id", input.productId)
+      .neq("status", "cancelled")
+      .gte("created_at", new Date(now.getTime() - BOT_ORDER_DEDUP_MS).toISOString())
+      .is("deleted_at", null)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+  ]);
+  const { data: conv, error: convErr } = convRes;
   if (convErr) return { ok: false, error: convErr.message };
   if (!conv) return { ok: false, error: "conversation not found" };
-
-  const { data: productData, error: productErr } = await supabase
-    .from("products")
-    .select(
-      "id, name_ar, price, discount_price, cost_price, currency, country_id, fulfillment_type, bot_enabled, deleted_at, affiliate_commission_type, affiliate_fixed_commission, affiliate_sell_price, countries(has_local_operations, name_ar)",
-    )
-    .eq("id", input.productId)
-    .maybeSingle();
+  const { data: productData, error: productErr } = productRes;
   if (productErr) return { ok: false, error: productErr.message };
   const product = productData as unknown as ProductRow | null;
   if (
@@ -116,18 +128,7 @@ export async function createBotOrder(
   if (!Number.isFinite(unitPrice) || unitPrice <= 0) return { ok: false, error: "product has no price" };
   const total = Math.round(unitPrice * input.quantity * 100) / 100;
 
-  // Already ordered in this conversation (a retried call, or the customer sending their area again): no second order.
-  const { data: recent } = await supabase
-    .from("orders")
-    .select("id, unit_price, total_price, currency")
-    .eq("wa_conversation_id", input.conversationId)
-    .eq("product_id", input.productId)
-    .neq("status", "cancelled")
-    .gte("created_at", new Date(now.getTime() - BOT_ORDER_DEDUP_MS).toISOString())
-    .is("deleted_at", null)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
+  const recent = recentRes.data;
   if (recent) {
     return {
       ok: true,
@@ -180,15 +181,17 @@ export async function createBotOrder(
   if (insertErr || !inserted) return { ok: false, error: insertErr?.message ?? "insert failed" };
   const orderId = String(inserted.id);
 
-  // Never throws: a Meta or push problem must not undo the order.
-  await sendLeadSubmittedSafely(supabase, orderId);
-  await notifyAdminsOfNewOrder({
-    orderId,
-    productName: `${product.name_ar} (بوت واتساب)`,
-    countryNameAr: product.countries?.name_ar ?? null,
-  }).catch((error) =>
-    console.warn("[wa-bot] new-order push failed", { orderId, error: error instanceof Error ? error.message : String(error) }),
-  );
+  // Never throws: a Meta or push problem must not undo the order. Both at once (the customer is waiting).
+  await Promise.all([
+    sendLeadSubmittedSafely(supabase, orderId),
+    notifyAdminsOfNewOrder({
+      orderId,
+      productName: `${product.name_ar} (بوت واتساب)`,
+      countryNameAr: product.countries?.name_ar ?? null,
+    }).catch((error) =>
+      console.warn("[wa-bot] new-order push failed", { orderId, error: error instanceof Error ? error.message : String(error) }),
+    ),
+  ]);
 
   return { ok: true, orderId, unitPrice, total, currency: product.currency };
 }

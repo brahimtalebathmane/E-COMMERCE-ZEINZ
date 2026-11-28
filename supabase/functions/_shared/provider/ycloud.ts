@@ -585,6 +585,21 @@ export function createYCloudProvider(config: YCloudConfig): WhatsAppProvider {
       return { ok: true, status: str(t.status) ?? "UNKNOWN", reason: str(t.reason) };
     },
 
+    async typing(inboundWamid: string): Promise<boolean> {
+      if (!config.apiKey || !inboundWamid) return false;
+      try {
+        const res = await doFetch(`${apiBase}/whatsapp/inboundMessages/${encodeURIComponent(inboundWamid)}/typing`, {
+          method: "POST",
+          headers: { "X-API-Key": config.apiKey, Accept: "application/json" },
+          signal: AbortSignal.timeout(5_000),
+        });
+        await res.body?.cancel();
+        return res.ok;
+      } catch {
+        return false;
+      }
+    },
+
     async downloadMedia(mediaRef: string): Promise<DownloadedMedia> {
       if (!config.apiKey) throw new Error("YCLOUD_API_KEY is not set");
       let url: URL;

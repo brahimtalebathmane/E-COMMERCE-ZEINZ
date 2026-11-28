@@ -202,6 +202,8 @@ export interface WhatsAppProvider {
   sendText(to: Recipient, text: string, opts?: SendOptions): Promise<SendResult>;
   sendImage(to: Recipient, imageUrl: string, caption?: string, opts?: SendOptions): Promise<SendResult>;
   sendTemplate(to: Recipient, template: TemplateMessage, opts?: SendOptions): Promise<SendResult>;
+  /** Marks the inbound message read and shows "typing…" (dismissed on our reply or after 25 s). Never throws. */
+  typing?(inboundWamid: string): Promise<boolean>;
   /** Downloads inbound media by the reference `parseWebhook` returned. */
   downloadMedia(mediaRef: string): Promise<DownloadedMedia>;
   /** Templates of the business account, optionally only those with one of these statuses. */

@@ -4,7 +4,7 @@
  * (dryRun) nothing leaves the function: no order, no Meta event, no push.
  */
 import type Anthropic from "npm:@anthropic-ai/sdk@1.14.0";
-import type { AppClient, BotConversation, BotOrderRef, BotProduct, BotStore, ToolCallRecord } from "./types.ts";
+import type { AppClient, BotConversation, BotOrderRef, BotPendingUpsell, BotProduct, BotStore, ToolCallRecord } from "./types.ts";
 
 export const MAX_IMAGES_PER_RUN = 3;
 export const MAX_ORDER_QUANTITY = 20;
@@ -88,6 +88,17 @@ export const TOOLS: Anthropic.Tool[] = [
     },
   },
   {
+    name: "accept_upsell",
+    description:
+      "The customer accepted the add-on offer sent after their order (the facts say which one). Adds it to the SAME order; then confirm the new total.",
+    input_schema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "decline_upsell",
+    description: "The customer refused the add-on offer sent after their order. Reply briefly and do not offer it again.",
+    input_schema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
     name: "opt_out",
     description: "The customer asked to stop receiving messages from the shop.",
     input_schema: { type: "object", properties: {}, additionalProperties: false },
@@ -120,6 +131,10 @@ export type ToolEffects = {
   noReplyReason: string | null;
   orderId: string | null;
   orderTotal: number | null;
+  /** The product of the order created in this run (upsell trigger, 091). */
+  orderProductId: string | null;
+  /** accept_upsell / decline_upsell answered the pending offer (091). */
+  upsellAnswer: "accepted" | "declined" | null;
   optedOut: boolean;
   area: string | null;
   /** A tool changed something outside the conversation text (order, handoff). */
@@ -133,8 +148,10 @@ export type ToolContext = {
   products: BotProduct[];
   /** The conversation's recent orders (wa_bot_context), for the duplicate check. */
   orders?: BotOrderRef[];
+  /** The offer waiting for the customer's answer (091). */
+  upsell?: BotPendingUpsell | null;
   now?: () => number;
-  store: Pick<BotStore, "updateConversation">;
+  store: Pick<BotStore, "updateConversation" | "upsellRespond">;
   app: AppClient;
   log: (message: string, fields?: Record<string, unknown>) => void;
 };
@@ -151,11 +168,15 @@ export class ToolRunner {
     noReplyReason: null,
     orderId: null,
     orderTotal: null,
+    orderProductId: null,
+    upsellAnswer: null,
     optedOut: false,
     area: null,
     sideEffects: false,
   };
   readonly calls: ToolCallRecord[] = [];
+  /** Work that must finish before the run ends but not before the reply (Meta LeadSubmitted). */
+  readonly background: Promise<unknown>[] = [];
   private leadTried = false;
 
   constructor(private readonly ctx: ToolContext) {}
@@ -200,6 +221,10 @@ export class ToolRunner {
         return this.notifyTeam(input);
       case "no_reply":
         return this.noReply(input);
+      case "accept_upsell":
+        return this.answerUpsell(true);
+      case "decline_upsell":
+        return this.answerUpsell(false);
       case "opt_out":
         return this.optOut();
       default:
@@ -224,7 +249,8 @@ export class ToolRunner {
     this.effects.area = area;
     if (this.ctx.dryRun) return { ok: true, result: "Area recorded (test)." };
     await this.ctx.store.updateConversation(this.ctx.conversation.id, { area });
-    await this.maybeLeadSubmitted();
+    // Meta's answer does not change the reply: it finishes after the reply is sent.
+    this.background.push(this.maybeLeadSubmitted());
     return { ok: true, result: "Area recorded." };
   }
 
@@ -278,6 +304,7 @@ export class ToolRunner {
       const total = Math.round(p.price * quantity * 100) / 100;
       this.effects.orderId = "TEST";
       this.effects.orderTotal = total;
+      this.effects.orderProductId = p.id;
       this.effects.sideEffects = true;
       return { ok: true, result: JSON.stringify({ created: true, test: true, total, currency: p.currency, delivery: "free" }) };
     }
@@ -290,6 +317,7 @@ export class ToolRunner {
     if (r.duplicate) return { ok: false, result: ALREADY_ORDERED };
     this.effects.orderId = r.orderId;
     this.effects.orderTotal = r.total;
+    this.effects.orderProductId = p.id;
     this.effects.sideEffects = true;
     await this.ctx.store.updateConversation(this.ctx.conversation.id, {
       product_id: p.id,
@@ -328,6 +356,43 @@ export class ToolRunner {
   private noReply(input: Record<string, unknown>): Outcome {
     this.effects.noReplyReason = cleanText(input.reason, 200) ?? "no answer needed";
     return { ok: true, result: "Nothing will be sent. Write nothing." };
+  }
+
+  private async answerUpsell(accept: boolean): Promise<Outcome> {
+    const u = this.ctx.upsell;
+    if (!u) return { ok: false, result: "No add-on offer is waiting for an answer. Answer the customer normally." };
+    if (this.effects.upsellAnswer) return { ok: false, result: "Already answered in this reply." };
+    if (this.ctx.dryRun) {
+      this.effects.upsellAnswer = accept ? "accepted" : "declined";
+      return { ok: true, result: accept ? JSON.stringify({ added: true, test: true }) : "Declined (test)." };
+    }
+    if (!this.ctx.store.upsellRespond) return { ok: false, result: "Not available. Tell the customer a team member will confirm." };
+    const r = await this.ctx.store.upsellRespond(u.id, accept);
+    if (!r.ok) {
+      this.ctx.log("bot: upsell answer refused", { conversationId: this.ctx.conversation.id, error: r.error });
+      return {
+        ok: false,
+        result: accept
+          ? `It could not be added (${r.error}). Tell the customer a team member will confirm by phone, and call notify_team.`
+          : "Nothing to decline. Answer the customer normally.",
+      };
+    }
+    this.effects.upsellAnswer = accept ? "accepted" : "declined";
+    this.effects.sideEffects = true;
+    if (!accept) return { ok: true, result: "Recorded. Reply briefly and politely; do not offer it again." };
+    this.effects.orderTotal = r.total ?? null;
+    return {
+      ok: true,
+      result: JSON.stringify({
+        added: true,
+        product: r.product_name ?? u.product_name,
+        unit_price: r.unit_price ?? u.unit_price,
+        new_order_total: r.total,
+        currency: r.currency ?? u.currency,
+        delivery: "free",
+        instruction: "Confirm in one short message that it was added to the same order, with the new total and free delivery. The team will call to confirm.",
+      }),
+    };
   }
 
   private async optOut(): Promise<Outcome> {

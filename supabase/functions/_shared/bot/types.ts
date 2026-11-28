@@ -47,10 +47,46 @@ export type BotConversation = {
   ad_headline?: string | null;
   /** Product shown or ordered last in this chat (089). */
   product_id?: string | null;
+  /** The customer stopped promotions (086): no upsell offer (091). */
+  marketing_opt_out?: boolean;
 };
 
 /** One of the conversation's recent orders (wa_bot_context, 089). */
-export type BotOrderRef = { id: string; product_id: string; quantity: number; status: string; created_at: string };
+export type BotOrderRef = {
+  id: string;
+  product_id: string;
+  quantity: number;
+  status: string;
+  created_at: string;
+  total_price?: number;
+  upsell_items?: Array<{ product_id: string; name_ar?: string; quantity: number; unit_price: number }>;
+};
+
+/** An active "العروض التكميلية" offer (wa_upsell_offers_active, 091). */
+export type BotUpsellOffer = {
+  id: string;
+  image_url: string | null;
+  message: string;
+  offer_product_id: string;
+  special_price: number | null;
+  trigger_product_ids: string[];
+  updated_at: string;
+};
+
+/** The offer sent after this chat's order, still waiting for an answer (091). */
+export type BotPendingUpsell = {
+  id: string;
+  product_id: string;
+  product_name: string;
+  unit_price: number;
+  currency: string;
+  order_id: string;
+  order_total: number;
+};
+
+export type UpsellAnswer =
+  | { ok: true; accepted: boolean; total?: number; currency?: string; product_name?: string; unit_price?: number }
+  | { ok: false; error: string };
 
 export type BotRule = { id: string; title: string; content: string; category: string | null };
 
@@ -92,6 +128,10 @@ export type BotContext = {
   photos_sent?: string[];
   /** Last 5 orders of this chat (089). */
   orders?: BotOrderRef[];
+  /** Active upsell offers (091). */
+  offers?: BotUpsellOffer[];
+  /** The offer waiting for the customer's answer (091). */
+  upsell?: BotPendingUpsell | null;
 };
 
 export type BotDryContext = { settings: BotSettings; rules: BotRule[]; products: BotProduct[] };
@@ -100,6 +140,8 @@ export type BotLatest = {
   settings: BotSettings | null;
   conversation: BotConversation;
   last_customer_at: string | null;
+  /** wamid of the newest customer message (typing indicator, 091). */
+  last_customer_wamid?: string | null;
   last_staff_at: string | null;
 };
 
@@ -138,6 +180,8 @@ export type BotRunRecord = {
   tool_calls: ToolCallRecord[];
   stop_reason: string | null;
   error: string | null;
+  /** Milliseconds per stage (091). */
+  timings?: Record<string, number>;
 };
 
 export interface BotStore {
@@ -153,6 +197,10 @@ export interface BotStore {
   recordRun(run: BotRunRecord, messageIds: string[]): Promise<void>;
   /** A short-lived URL the model can fetch for a stored customer image. */
   mediaUrl?(path: string): Promise<string | null>;
+  /** Records the upsell as sent for this order (at most once); null = do not send (091). */
+  upsellRecordSent?(offerId: string, orderId: string, conversationId: string): Promise<{ id: string; unit_price: number; currency: string } | null>;
+  /** The customer's answer to the pending upsell; accept adds it to the same order (091). */
+  upsellRespond?(eventId: string, accept: boolean): Promise<UpsellAnswer>;
 }
 
 /** The one Messages API call the engine makes (the SDK in Deno, a fake in tests). */

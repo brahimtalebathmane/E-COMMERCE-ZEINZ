@@ -506,7 +506,18 @@ with c(num, file, kind, obj, detail, extra) as (values
   ('089','089_wa_bot_v6.sql','fn_body','wa_bot_context',null,'%photos_sent%'),
   ('089','089_wa_bot_v6.sql','function','wa_followup_candidates',null,null),
   ('089','089_wa_bot_v6.sql','function','wa_followup_mark',null,null),
-  ('089','089_wa_bot_v6.sql','anon_no_exec','public.wa_followup_candidates(integer)',null,null)
+  ('089','089_wa_bot_v6.sql','anon_no_exec','public.wa_followup_candidates(integer)',null,null),
+  -- 090
+  ('090','090_wa_bot_caption_clip.sql','fn_body','wa_bot_context',null,'%left(btrim(m.text), 30)%'),
+  -- 091
+  ('091','091_wa_bot_upsell_speed.sql','table','wa_upsell_offers',null,null),
+  ('091','091_wa_bot_upsell_speed.sql','table','wa_upsell_events',null,null),
+  ('091','091_wa_bot_upsell_speed.sql','column','orders','upsell_items',null),
+  ('091','091_wa_bot_upsell_speed.sql','column','bot_runs','timings',null),
+  ('091','091_wa_bot_upsell_speed.sql','fn_body','wa_bot_latest',null,'%last_customer_wamid%'),
+  ('091','091_wa_bot_upsell_speed.sql','function','wa_bot_run_context',null,null),
+  ('091','091_wa_bot_upsell_speed.sql','function','wa_upsell_respond',null,null),
+  ('091','091_wa_bot_upsell_speed.sql','anon_no_exec','public.wa_upsell_respond(uuid, boolean)',null,null)
 ),
 notes(file, note) as (values
   ('004_product_whatsapp_e164.sql', 'Was deleted from the repo; restored from git 2026-10-06.'),
