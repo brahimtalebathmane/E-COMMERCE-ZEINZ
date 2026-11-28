@@ -43,6 +43,8 @@ export type EventOutcome =
       kind: "message";
       inserted: boolean;
       messageKind: NormalizedMessage["kind"];
+      /** The customer's WhatsApp number (digits), when known. */
+      waId?: string | null;
       conversationId: string;
       messageId: string;
       sentAt: string;
@@ -136,6 +138,7 @@ export async function processEvent(event: NormalizedEvent, deps: InboxDeps): Pro
     kind: "message",
     inserted: ids.inserted,
     messageKind: m.kind,
+    waId: m.customer.phone,
     conversationId: ids.conversationId,
     messageId: ids.messageId,
     sentAt: m.sentAt,

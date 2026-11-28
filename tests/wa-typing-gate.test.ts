@@ -1,0 +1,36 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createTypingGate, TYPING_BLOCK_MAX_MS } from "../supabase/functions/_shared/typing-gate.ts";
+
+test("typing gate: unknown until settings load (in the background), then kill switch, whitelist and blocked chats", async () => {
+  let clock = 1_000_000;
+  let settings = { enabled: true, whitelist_mode: true, whitelist_numbers: ["36000001", "+222 36 00 00 02"] };
+  let loads = 0;
+  const gate = createTypingGate({ load: async () => (loads++, settings), now: () => clock, ttlMs: 30_000 });
+  assert.equal(gate.decide("22236000001"), "unknown");
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(gate.decide("22236000001"), "fire");
+  assert.equal(gate.decide("22236000002"), "fire");
+  assert.equal(gate.decide("22236000009"), "skip", "not on the whitelist");
+  gate.block("22236000001", clock + 60_000);
+  assert.equal(gate.decide("22236000001"), "skip", "staff takeover");
+  clock += 61_000;
+  settings = { ...settings, enabled: false };
+  assert.equal(gate.decide("22236000001"), "fire", "block ended; the stale settings are served while they reload");
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(gate.decide("22236000002"), "skip", "kill switch after the reload");
+  assert.equal(loads, 2);
+  settings = { enabled: true, whitelist_mode: false, whitelist_numbers: [] };
+  clock += 31_000;
+  gate.decide("x");
+  await new Promise((r) => setTimeout(r, 0));
+  gate.block("22236000005", null);
+  assert.equal(gate.decide("22236000005"), "skip", "opted out / open-ended takeover");
+  clock += TYPING_BLOCK_MAX_MS + 1;
+  gate.decide("x");
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(gate.decide("22236000005"), "fire", "the open-ended block expires; wa-bot confirms it again");
+  gate.block("22236000006", clock + 1000);
+  gate.unblock("22236000006");
+  assert.equal(gate.decide("22236000006"), "fire");
+});

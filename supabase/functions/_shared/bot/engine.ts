@@ -28,6 +28,7 @@ import type {
   BotContext,
   BotConversation,
   BotLanguage,
+  BotLatest,
   BotMessage,
   BotProduct,
   BotRule,
@@ -69,7 +70,13 @@ export type BotDeps = {
   log: Log;
 };
 
-export type RunInput = { conversationId: string; messageId: string | null; sentAt: string | null };
+export type RunInput = {
+  conversationId: string;
+  messageId: string | null;
+  sentAt: string | null;
+  /** ycloud-webhook already showed "typing…" on arrival: the run only refreshes it. */
+  typingSent?: boolean;
+};
 
 export type RunResult = { outcome: BotRunRecord["outcome"]; reason?: string; runId?: string; reply?: string };
 
@@ -398,7 +405,7 @@ async function deliver(
 }
 
 /** "typing…" right away, refreshed until stop() (WhatsApp drops it after 25 s or on our reply). */
-function startTyping(deps: BotDeps, wamid: string | null | undefined, conversationId: string): () => void {
+function startTyping(deps: BotDeps, wamid: string | null | undefined, conversationId: string, alreadySent = false): () => void {
   const typing = deps.provider.typing;
   if (!wamid || !typing) return () => {};
   let stopped = false;
@@ -406,7 +413,7 @@ function startTyping(deps: BotDeps, wamid: string | null | undefined, conversati
     typing(wamid).then((ok) => {
       if (!ok) deps.log("bot: typing indicator refused", { conversationId });
     });
-  void fire();
+  if (!alreadySent) void fire();
   const timer = setInterval(() => {
     if (!stopped) void fire();
   }, TYPING_REFRESH_MS);
@@ -420,7 +427,7 @@ function startTyping(deps: BotDeps, wamid: string | null | undefined, conversati
 export type Timings = Record<string, number>;
 
 /** A live run for one inbound customer message (called by the webhook through wa-bot). */
-export async function runBot(input: RunInput, deps: BotDeps): Promise<RunResult> {
+export async function runBot(input: RunInput, deps: BotDeps, prefetched?: BotLatest | null): Promise<RunResult> {
   const started = deps.now();
   const convId = input.conversationId;
   const timings: Timings = {};
@@ -432,7 +439,8 @@ export async function runBot(input: RunInput, deps: BotDeps): Promise<RunResult>
     return { outcome: "skipped", reason };
   };
 
-  const first = await deps.store.latest(convId);
+  // The handler may have read it already (to tell the webhook the gate).
+  const first = prefetched !== undefined ? prefetched : await deps.store.latest(convId);
   mark("gate_ms");
   if (!first?.settings) return skip("no_conversation");
   const g1 = gate(first.settings, first.conversation, started);
@@ -443,7 +451,7 @@ export async function runBot(input: RunInput, deps: BotDeps): Promise<RunResult>
   }
 
   // The bot will answer: "typing…" now, before the debounce, until the reply is sent.
-  const stopTyping = startTyping(deps, first.last_customer_wamid, convId);
+  const stopTyping = startTyping(deps, first.last_customer_wamid, convId, input.typingSent === true);
   try {
     // Debounce: customers often send several short messages in a row (a newer one takes the turn).
     const debounceMs = Math.max(0, first.settings.debounce_seconds) * 1000;

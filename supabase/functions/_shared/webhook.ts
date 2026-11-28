@@ -46,13 +46,20 @@ export interface EventStore {
 export type Logger = (message: string, fields?: Record<string, unknown>) => void;
 
 /** A live customer message stored for the first time: the bot may answer it. */
-export type NewCustomerMessage = { conversationId: string; messageId: string; sentAt: string };
+export type NewCustomerMessage = {
+  conversationId: string;
+  messageId: string;
+  sentAt: string;
+  waId?: string | null;
+  /** The webhook already showed "typing…" for it: wa-bot only refreshes it. */
+  typingSent?: boolean;
+};
 
 /** Live inbound messages inserted by these outcomes (not redeliveries, echoes or history). */
-export function newCustomerMessages(outcomes: EventOutcome[]): NewCustomerMessage[] {
+export function newCustomerMessages(outcomes: EventOutcome[], typingSent = false): NewCustomerMessage[] {
   return outcomes.flatMap((o) =>
     o.kind === "message" && o.inserted && o.messageKind === "inbound"
-      ? [{ conversationId: o.conversationId, messageId: o.messageId, sentAt: o.sentAt }]
+      ? [{ conversationId: o.conversationId, messageId: o.messageId, sentAt: o.sentAt, waId: o.waId ?? null, typingSent }]
       : [],
   );
 }
@@ -170,6 +177,14 @@ export type WebhookDeps = {
   log: Logger;
   /** Starts the bot for new customer messages. Must not throw. */
   onCustomerMessages?: (messages: NewCustomerMessage[]) => Promise<void>;
+  /**
+   * Called with the raw body of every signed event, first thing after the
+   * signature check (before storing it): shows "typing…" for a live customer
+   * message, fire-and-forget, in memory only. True when it was shown. Must not throw or wait.
+   */
+  onSignedEvent?: (rawBody: string, receivedAt: number) => boolean;
+  /** Every processed live event's outcomes (staff echoes teach the typing gate). Must not throw. */
+  onOutcomes?: (outcomes: EventOutcome[]) => void;
   /** Ingests one batch of queued bulk (history) events. Must not throw. */
   drainBulk?: () => Promise<unknown>;
   /** Per-isolate guard; a fresh one per request when omitted (tests). */
@@ -227,10 +242,22 @@ async function takeoverHours(deps: WebhookDeps): Promise<number> {
   return typeof t === "number" ? t : await t();
 }
 
-async function processLive(envelope: WebhookEnvelope, rawBody: string, provider: WhatsAppProvider, deps: WebhookDeps, guard: WebhookGuard): Promise<void> {
+async function processLive(
+  envelope: WebhookEnvelope,
+  rawBody: string,
+  provider: WhatsAppProvider,
+  deps: WebhookDeps,
+  guard: WebhookGuard,
+  typingSent = false,
+): Promise<void> {
   const inbox = { store: deps.inbox.store, takeoverHours: await takeoverHours(deps) };
   const outcomes = await processStoredEvent(envelope.eventId, rawBody, provider, { events: deps.events, inbox, log: deps.log });
-  await startBot(newCustomerMessages(outcomes), deps);
+  try {
+    deps.onOutcomes?.(outcomes);
+  } catch (error) {
+    deps.log("webhook: outcome hook failed", { error: errorText(error) });
+  }
+  await startBot(newCustomerMessages(outcomes, typingSent), deps);
   if (!guard.shouldSweep((deps.now ?? Date.now)())) return;
   let stale: StoredEvent[] = [];
   try {
@@ -285,6 +312,15 @@ export async function handleWebhookRequest(req: Request, deps: WebhookDeps): Pro
   }
 
   const text = new TextDecoder().decode(rawBody);
+  // First thing after the signature: "typing…" for a live customer message (no await, no database).
+  let typingSent = false;
+  if (deps.onSignedEvent) {
+    try {
+      typingSent = deps.onSignedEvent(text, now);
+    } catch (error) {
+      deps.log("webhook: typing hook failed", { error: errorText(error) });
+    }
+  }
   const envelope = provider.readEnvelope(text);
   if (!envelope) return json(400, { error: "not an event" });
 
@@ -308,7 +344,7 @@ export async function handleWebhookRequest(req: Request, deps: WebhookDeps): Pro
     return json(200, { ok: true, queued: true });
   }
 
-  const run = guard.tryRun(() => processLive(envelope, text, provider, deps, guard));
+  const run = guard.tryRun(() => processLive(envelope, text, provider, deps, guard, typingSent));
   if (run.accepted) {
     deps.waitUntil(run.done);
   } else {

@@ -18,6 +18,8 @@ import { drainHistoryOnce } from "../_shared/history-drain.ts";
 import { createProviderFromEnv, missingProviderSecrets, ProviderConfigError } from "../_shared/provider/index.ts";
 import type { WhatsAppProvider } from "../_shared/provider/types.ts";
 import { createEventStore, createHistoryStore, createInboxStore, type SupabaseLike } from "../_shared/supabase-stores.ts";
+import { createTypingGate, type TypingSettings } from "../_shared/typing-gate.ts";
+import type { EventOutcome } from "../_shared/inbox.ts";
 import { cachedValue, createWebhookGuard, handleWebhookRequest, type NewCustomerMessage } from "../_shared/webhook.ts";
 
 const env = (name: string) => Deno.env.get(name);
@@ -65,7 +67,58 @@ const takeoverHours = cachedValue(async () => {
   return h;
 }, 60_000, DEFAULT_TAKEOVER_HOURS);
 
-/** One wa-bot call per new customer message; wa-bot answers 202 at once and debounces. */
+/**
+ * "typing…" the moment a live customer message arrives: decided in memory
+ * (cached bot_settings + chats known to be in staff takeover / opted out),
+ * sent without waiting, before the event is stored or wa-bot is called.
+ */
+const TYPING_MAX_AGE_MS = 5 * 60 * 1000;
+const typingGate = createTypingGate({
+  load: async () => {
+    const { data, error } = await db.from("bot_settings").select("enabled, whitelist_mode, whitelist_numbers").maybeSingle();
+    if (error || !data) throw new Error(error?.message ?? "bot_settings unavailable");
+    return data as TypingSettings;
+  },
+  onError: (error) => log("typing: settings load failed", { error: error instanceof Error ? error.message : String(error) }),
+});
+typingGate.warm();
+// Opens the TLS connection to YCloud once per isolate; Deno's fetch keeps it alive for the typing calls.
+fetch("https://api.ycloud.com/v2", { method: "HEAD", signal: AbortSignal.timeout(5_000) })
+  .then((r) => r.body?.cancel())
+  .catch(() => {});
+
+function showTyping(rawBody: string, receivedAt: number): boolean {
+  const provider = loadProvider();
+  if (!provider?.typing) return false;
+  const event = provider.parseWebhook(rawBody).find((e) => e.kind === "message" && e.message.kind === "inbound");
+  const m = event?.kind === "message" ? event.message : null;
+  if (!m?.wamid) return false;
+  if (receivedAt - Date.parse(m.sentAt) > TYPING_MAX_AGE_MS) return false;
+  const decision = typingGate.decide(m.customer.phone);
+  if (decision !== "fire") {
+    if (decision === "unknown") log("typing: settings not cached yet, left to wa-bot");
+    return false;
+  }
+  const dispatchMs = Date.now() - receivedAt;
+  EdgeRuntime.waitUntil(
+    provider.typing(m.wamid).then((ok) =>
+      log("typing: indicator", { ok, receipt_to_dispatch_ms: dispatchMs, receipt_to_sent_ms: Date.now() - receivedAt }),
+    ),
+  );
+  return true;
+}
+
+/** A staff reply from the WhatsApp app hands the chat to the team: no indicator until the takeover ends. */
+function learnFromOutcomes(outcomes: EventOutcome[]) {
+  for (const o of outcomes) {
+    if (o.kind === "message" && o.inserted && o.messageKind === "echo" && o.waId) {
+      const waId = o.waId;
+      void takeoverHours().then((h) => typingGate.block(waId, Date.now() + h * 3600 * 1000));
+    }
+  }
+}
+
+/** One wa-bot call per new customer message; wa-bot answers 202 at once (with its gate) and debounces. */
 async function startBot(messages: NewCustomerMessage[]): Promise<void> {
   await Promise.all(
     messages.map(async (m) => {
@@ -73,11 +126,25 @@ async function startBot(messages: NewCustomerMessage[]): Promise<void> {
         const res = await fetch(`${supabaseUrl}/functions/v1/wa-bot`, {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${serviceKey}`, apikey: serviceKey },
-          body: JSON.stringify({ action: "run", conversation_id: m.conversationId, message_id: m.messageId, sent_at: m.sentAt }),
+          body: JSON.stringify({
+            action: "run",
+            conversation_id: m.conversationId,
+            message_id: m.messageId,
+            sent_at: m.sentAt,
+            typing_sent: m.typingSent === true,
+          }),
           signal: AbortSignal.timeout(10_000),
         });
         if (res.status !== 202) log("wa-bot did not accept the run", { conversationId: m.conversationId, status: res.status });
-        await res.body?.cancel();
+        const body = (await res.json().catch(() => null)) as { gate?: { ok?: boolean; reason?: string; human_until?: string | null } } | null;
+        // wa-bot tells whether the bot may answer this chat: the next message's indicator follows it.
+        if (m.waId && body?.gate) {
+          if (body.gate.ok) typingGate.unblock(m.waId);
+          else if (body.gate.reason === "human_mode" || body.gate.reason === "opted_out") {
+            const until = body.gate.human_until ? Date.parse(body.gate.human_until) : NaN;
+            typingGate.block(m.waId, body.gate.reason === "human_mode" && Number.isFinite(until) ? until : null);
+          }
+        }
       } catch (error) {
         log("wa-bot unreachable", { conversationId: m.conversationId, error: error instanceof Error ? error.message : String(error) });
       }
@@ -99,6 +166,8 @@ Deno.serve((req) => {
     waitUntil: (p) => EdgeRuntime.waitUntil(p),
     log,
     onCustomerMessages: startBot,
+    onSignedEvent: showTyping,
+    onOutcomes: learnFromOutcomes,
     drainBulk: provider ? () => drainHistoryOnce({ store: historyStore, provider, log }) : undefined,
     guard,
   });

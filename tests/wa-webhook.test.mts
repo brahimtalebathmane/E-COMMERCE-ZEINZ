@@ -332,3 +332,29 @@ test("a delivery status for an unknown message is recorded as processed with no 
   const ev = await one<{ done: boolean }>(`select processed_at is not null as done from public.wa_webhook_events where event_id = 'evt_st'`);
   assert.equal(ev.done, true);
 });
+
+test("typing hook: runs on the signed body before the event is stored; its answer reaches the bot as typingSent", async () => {
+  const order: string[] = [];
+  let started: Array<{ typingSent?: boolean; waId?: string | null }> = [];
+  const events = createEventStore(supa.client);
+  const { d, settle } = deps({
+    events: { ...events, insert: async (...a: Parameters<typeof events.insert>) => (order.push("insert"), events.insert(...a)) },
+    onSignedEvent: (raw, at) => (order.push(`typing:${JSON.parse(raw).type}:${typeof at}`), true),
+    onCustomerMessages: async (m) => {
+      started = m;
+    },
+  });
+  const res = await post(inbound("evt-typing-1", "wamid.typing-1", { type: "text", text: { body: "سلام" } }, "22236000777"), d);
+  assert.equal(res.status, 200);
+  await settle();
+  assert.deepEqual(order, ["typing:whatsapp.inbound_message.received:number", "insert"]);
+  assert.deepEqual(started.map((m) => [m.typingSent, m.waId]), [[true, "22236000777"]]);
+});
+
+test("typing hook: never called for a bad signature", async () => {
+  let called = false;
+  const { d } = deps({ onSignedEvent: () => ((called = true), true) });
+  const res = await post(inbound("evt-typing-2", "wamid.typing-2", { type: "text", text: { body: "x" } }), d, { secret: "wrong" });
+  assert.equal(res.status, 401);
+  assert.equal(called, false);
+});

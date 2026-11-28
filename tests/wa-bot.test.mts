@@ -768,7 +768,7 @@ test("webhook hands only new live customer messages to the bot", () => {
       { ...base, messageId: "old", inserted: true, messageKind: "history" },
       { kind: "status", changed: 1 },
     ]),
-    [{ conversationId: "c", messageId: "m", sentAt: "2026-11-27T10:00:00Z" }],
+    [{ conversationId: "c", messageId: "m", sentAt: "2026-11-27T10:00:00Z", waId: null, typingSent: false }],
   );
 });
 
@@ -888,4 +888,12 @@ test("upsell: never to a customer who stopped promotions", async () => {
   } finally {
     await cleanup();
   }
+});
+
+test("typing: when the webhook already showed it, the run does not send it again at start", async () => {
+  const typed: number[] = [];
+  const local: BotDeps = { ...deps, provider: { ...deps.provider, typing: async () => (typed.push(clock), true) } };
+  const m = await inbound("بكم؟");
+  assert.equal((await runBot({ ...m, typingSent: true }, local)).outcome, "replied");
+  assert.deepEqual(typed, []);
 });

@@ -10,7 +10,8 @@
  *   ping_app  → checks that the Next.js internal endpoint accepts our calls
  *   followups_tick → sends the due automatic follow-ups (Netlify, every 10 min); a summary
  */
-import { runBot, testBot, type BotDeps, type RunResult, type TestTurn } from "./engine.ts";
+import { gate, runBot, testBot, type BotDeps, type RunResult, type TestTurn } from "./engine.ts";
+import type { BotLatest } from "./types.ts";
 import { runFollowups, type FollowupDeps } from "./followups.ts";
 
 export type BotHandlerDeps = {
@@ -73,12 +74,25 @@ export async function handleBotRequest(req: Request, deps: BotHandlerDeps): Prom
     if (!UUID.test(conversationId)) return json(400, { error: "conversation_id required" });
     const messageId = typeof body.message_id === "string" && UUID.test(body.message_id) ? body.message_id : null;
     const sentAt = typeof body.sent_at === "string" && Number.isFinite(Date.parse(body.sent_at)) ? body.sent_at : null;
+    const typingSent = body.typing_sent === true;
+    // The gate read happens here (the run reuses it): the webhook learns whether this chat may get "typing…".
+    let latest: BotLatest | null | undefined;
+    try {
+      latest = await bot.store.latest(conversationId);
+    } catch (e) {
+      latest = undefined;
+      bot.log("bot: gate read failed, the run reads it again", { conversationId, error: e instanceof Error ? e.message : String(e) });
+    }
+    const g = latest?.settings ? gate(latest.settings, latest.conversation, bot.now()) : null;
     deps.waitUntil(
-      runBot({ conversationId, messageId, sentAt }, bot)
+      runBot({ conversationId, messageId, sentAt, typingSent }, bot, latest)
         .then((r: RunResult) => bot.log("bot: run finished", { conversationId, outcome: r.outcome, reason: r.reason ?? null, runId: r.runId ?? null }))
         .catch((e) => bot.log("bot: run crashed", { conversationId, error: e instanceof Error ? e.message : String(e) })),
     );
-    return json(202, { accepted: true });
+    return json(202, {
+      accepted: true,
+      gate: g ? { ok: g.ok, reason: g.ok ? null : g.reason, human_until: latest?.conversation.human_until ?? null } : null,
+    });
   }
 
   if (body.action === "followups_tick") {
