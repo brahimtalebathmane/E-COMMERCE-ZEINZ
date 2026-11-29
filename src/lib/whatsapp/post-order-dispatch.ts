@@ -1,8 +1,20 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logOrderCommunicationEvent } from "@/lib/order-communication-log";
-import { resolveWhatsAppServiceBase } from "@/lib/whatsapp-service-url";
+import { sanitizePhoneForMetaE164 } from "@/lib/meta-user-data";
+import { ORDER_RECEIVED_TEMPLATE, orderReceivedParams } from "@/lib/whatsapp/templates";
+import { sendWhatsApp, WaSendError } from "@/lib/whatsapp/wa-send-client";
 
-const DOWNSTREAM_TIMEOUT_MS = 60_000;
+/**
+ * Post-order WhatsApp confirmation (storefront orders), sent through the
+ * official API by the `wa-send` Edge Function since the Railway/Baileys
+ * worker was retired (2026-11-27):
+ * - inside the customer's 24h window: the product's own WhatsApp text
+ *   ("مرحبا {name}" + products.whatsapp_message_template) when it has one;
+ * - otherwise (the usual case: the customer has not written to us): the
+ *   approved utility template `zeinz_order_received` (name, product × qty, total).
+ * Local-operations market (Mauritania) only: the official number never
+ * messages affiliate customers in other countries.
+ */
 
 /** Prepends a personalized Arabic greeting when the customer name is present. */
 function buildPostOrderWhatsAppMessage(
@@ -97,7 +109,7 @@ export async function dispatchPostOrderWhatsApp(
   try {
     const { data: order, error: oErr } = await supabase
       .from("orders")
-      .select("id, phone, product_id, customer_name")
+      .select("id, phone, product_id, customer_name, quantity, total_price, country_id")
       .eq("id", orderId)
       .maybeSingle();
     if (oErr) throw new Error(oErr.message);
@@ -117,9 +129,21 @@ export async function dispatchPostOrderWhatsApp(
       return { handled: true, sent: false, skipReason: detail };
     }
 
+    const { data: country, error: cErr } = await supabase
+      .from("countries")
+      .select("has_local_operations")
+      .eq("id", order.country_id as string)
+      .maybeSingle();
+    if (cErr) throw new Error(cErr.message);
+    if (country?.has_local_operations !== true) {
+      await logOrderCommunicationEvent(supabase, orderId, "whatsapp_skipped", "not_local_operations");
+      await releaseWhatsAppClaim(supabase, orderId);
+      return { handled: true, sent: false, skipReason: "not_local_operations" };
+    }
+
     const { data: product, error: pErr } = await supabase
       .from("products")
-      .select("id, whatsapp_message_template")
+      .select("id, name_ar, whatsapp_message_template")
       .eq("id", productId)
       .maybeSingle();
     if (pErr) throw new Error(pErr.message);
@@ -129,79 +153,51 @@ export async function dispatchPostOrderWhatsApp(
       return { handled: true, sent: false, skipReason: "product_not_found" };
     }
 
-    const template = ((product.whatsapp_message_template as string | null) ?? "").trim();
-    if (!template) {
-      await logOrderCommunicationEvent(supabase, orderId, "whatsapp_skipped", "no_whatsapp_template");
+    const customerName = order.customer_name as string | null | undefined;
+    const productText = ((product.whatsapp_message_template as string | null) ?? "").trim();
+    // Free text only reaches the customer inside the 24h window; wa-send decides.
+    const text = productText ? buildPostOrderWhatsAppMessage(customerName, productText) : null;
+    const template = {
+      ...ORDER_RECEIVED_TEMPLATE,
+      bodyParams: orderReceivedParams({
+        customerName,
+        productName: product.name_ar as string | null,
+        quantity: order.quantity as number | null,
+        totalPrice: order.total_price,
+      }),
+    };
+    const to = sanitizePhoneForMetaE164(phone);
+    if (!to) {
+      await logOrderCommunicationEvent(supabase, orderId, "whatsapp_skipped", "invalid_phone");
       await releaseWhatsAppClaim(supabase, orderId);
-      return { handled: true, sent: false, skipReason: "no_whatsapp_template" };
+      return { handled: true, sent: false, skipReason: "invalid_phone" };
     }
 
-    const text = buildPostOrderWhatsAppMessage(
-      order.customer_name as string | null | undefined,
-      template,
-    );
-
-    const base = resolveWhatsAppServiceBase();
-    if (!base) {
-      await logOrderCommunicationEvent(
-        supabase,
-        orderId,
-        "whatsapp_skipped",
-        "whatsapp_service_unconfigured",
-      );
-      await releaseWhatsAppClaim(supabase, orderId);
-      return {
-        handled: true,
-        sent: false,
-        skipReason: "whatsapp_service_unconfigured",
-        hint:
-          "Set WHATSAPP_SERVICE_URL on the Next.js host to your always-on WhatsApp service base URL.",
-      };
-    }
-
-    const url = `${base}/api/send-whatsapp`;
-    const ac = new AbortController();
-    const timer = setTimeout(() => ac.abort(), DOWNSTREAM_TIMEOUT_MS);
-    let res: Response;
+    let result: Awaited<ReturnType<typeof sendWhatsApp>>;
     try {
-      res = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone, message: text }),
-        signal: ac.signal,
-      });
+      result = await sendWhatsApp({ purpose: "order_confirmation", to: { phone: to }, text, template, ref: orderId });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      await logOrderCommunicationEvent(supabase, orderId, "whatsapp_failed", `fetch: ${msg}`);
+      const retryable = e instanceof WaSendError ? e.retryable : true;
+      await logOrderCommunicationEvent(supabase, orderId, "whatsapp_failed", `wa-send: ${msg}`);
       await releaseWhatsAppClaim(supabase, orderId);
-      return { handled: false, sent: false, error: msg, retryable: true };
-    } finally {
-      clearTimeout(timer);
+      return { handled: false, sent: false, error: msg, retryable };
     }
 
-    const json = (await res.json().catch(() => ({}))) as { error?: string };
-    if (!res.ok) {
-      const errText = json.error || `WhatsApp service returned ${res.status}`;
-      await logOrderCommunicationEvent(
-        supabase,
-        orderId,
-        "whatsapp_failed",
-        `${res.status}: ${errText}`,
-      );
-      await releaseWhatsAppClaim(supabase, orderId);
-      const retryable =
-        res.status === 503 || res.status === 502 || res.status === 504 || res.status >= 500;
-      return {
-        handled: false,
-        sent: false,
-        error: errText,
-        retryable,
-      };
+    if (result.ok) {
+      await logOrderCommunicationEvent(supabase, orderId, "whatsapp_sent", `channel=${result.channel}`);
+      await markWhatsAppSent(supabase, orderId);
+      return { handled: true, sent: true };
     }
-
-    await logOrderCommunicationEvent(supabase, orderId, "whatsapp_sent", null);
-    await markWhatsAppSent(supabase, orderId);
-    return { handled: true, sent: true };
+    if (result.skipped) {
+      await logOrderCommunicationEvent(supabase, orderId, "whatsapp_skipped", result.skipped);
+      await releaseWhatsAppClaim(supabase, orderId);
+      return { handled: true, sent: false, skipReason: result.skipped };
+    }
+    const errText = `${result.errorCode ?? "error"}: ${result.errorMessage}`;
+    await logOrderCommunicationEvent(supabase, orderId, "whatsapp_failed", `${result.channel} ${errText}`);
+    await releaseWhatsAppClaim(supabase, orderId);
+    return { handled: false, sent: false, error: errText, retryable: result.retryable };
   } catch (e) {
     await releaseWhatsAppClaim(supabase, orderId);
     throw e;

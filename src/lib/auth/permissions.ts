@@ -13,6 +13,10 @@ export const PERMISSIONS = {
   view_treasury: "view_treasury",
   /** Treasury writes: expenses, transfers, collections (local-operations market only). */
   manage_treasury: "manage_treasury",
+  /** WhatsApp inbox of the official number: read conversations, hand a chat back to the bot or stop it. */
+  view_whatsapp_conversations: "view_whatsapp_conversations",
+  /** WhatsApp bot configuration: rules, bot products, settings, test chat. */
+  manage_whatsapp_bot: "manage_whatsapp_bot",
 } as const;
 
 export type PermissionKey = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
@@ -45,6 +49,11 @@ export const ROUTE_PERMISSIONS: Record<string, PermissionKey | PermissionKey[] |
   "/admin/marketing": PERMISSIONS.marketing_messages,
   "/admin/inventory": PERMISSIONS.manage_inventory,
   "/admin/treasury": [PERMISSIONS.view_treasury, PERMISSIONS.manage_treasury],
+  // First match wins: more specific /admin/whatsapp/* routes must be listed
+  // above the general one.
+  "/admin/whatsapp/bot": PERMISSIONS.manage_whatsapp_bot,
+  "/admin/whatsapp/orders": [PERMISSIONS.confirm_orders, PERMISSIONS.cancel_orders],
+  "/admin/whatsapp": PERMISSIONS.view_whatsapp_conversations,
 };
 
 export function parsePermissions(raw: unknown): PermissionKey[] {
@@ -191,5 +200,17 @@ export const PERMISSION_CATALOG: PermissionMeta[] = [
     labelAr: "إدارة الخزينة",
     shortAr: "تسجيل مالي",
     descriptionAr: "تسجيل المصاريف والتحويلات والتحصيلات (موريتانيا فقط).",
+  },
+  {
+    key: PERMISSIONS.view_whatsapp_conversations,
+    labelAr: "عرض محادثات واتساب",
+    shortAr: "المحادثات",
+    descriptionAr: "قراءة محادثات رقم واتساب الرسمي، وإرجاع المحادثة للبوت أو إيقافه.",
+  },
+  {
+    key: PERMISSIONS.manage_whatsapp_bot,
+    labelAr: "إدارة بوت واتساب",
+    shortAr: "البوت",
+    descriptionAr: "تعديل قواعد البوت ومنتجاته وإعداداته وتجربته.",
   },
 ];

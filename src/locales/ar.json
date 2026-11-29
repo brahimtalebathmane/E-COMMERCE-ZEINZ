@@ -113,13 +113,15 @@
     "fr": "فرنسي"
   },
   "siteFooter": {
-    "brand": "Zaine",
+    "brand": "زينة | ZAINE",
     "tagline": "تسوق بثقة — صفحات منتجات واضحة ودعم متجاوب.",
     "contactHeading": "تواصل معنا",
     "phone": "الهاتف",
     "whatsapp": "واتساب",
     "email": "البريد الإلكتروني",
+    "addressLabel": "العنوان:",
+    "address": "MGZ1 N 1153، Teyaret، Nouakchott Nord، نواكشوط، موريتانيا",
     "hoursHint": "نستجيب خلال أوقات العمل. للطلبات العاجلة يُفضّل واتساب.",
-    "copyright": "© {{year}} Zaine. جميع الحقوق محفوظة."
+    "copyright": "© {{year}} زينة (Zaine). جميع الحقوق محفوظة."
   }
 }

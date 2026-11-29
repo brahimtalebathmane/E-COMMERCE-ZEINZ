@@ -1,0 +1,201 @@
+/**
+ * wa-send: the only door for business-initiated WhatsApp sends.
+ *
+ * Callers: the Next.js server (order confirmations, campaign admin) and the
+ * Netlify scheduler (campaign ticks), all with the service-role key. The
+ * function is deployed WITH JWT verification, so the gateway has already
+ * checked the token's signature; here we only require its role claim to be
+ * service_role (the anon key and user sessions are refused).
+ *
+ * Actions:
+ *   send            { purpose, to: { phone, userId? }, text?, template?, ref? }
+ *   templates       { statuses?: string[] }   approved templates by default
+ *   status          {}                        the business number's standing
+ *   campaign_tick   {}                        sends the next campaign batch (see campaigns.ts)
+ *   config          {}                        names of expected secrets that are missing
+ *   template_create { template }              submits a template for WhatsApp review
+ */
+import { sendOutbound, type OutboundDeps, type OutboundPurpose, type OutboundRequest } from "./outbound.ts";
+import type { TemplateDefinition, TemplateMessage, WhatsAppProvider } from "./provider/types.ts";
+
+export type CampaignTick = () => Promise<Record<string, unknown>>;
+
+export type WaSendDeps = {
+  provider: WhatsAppProvider | null;
+  outbound: Omit<OutboundDeps, "provider">;
+  campaignTick?: CampaignTick;
+  /** Names (never values) of the expected secrets that are not set. */
+  missingSecrets?: () => string[];
+  log: (message: string, fields?: Record<string, unknown>) => void;
+};
+
+/** Validates a template submission; returns an error message or the definition. */
+export function parseTemplateDefinition(raw: unknown): TemplateDefinition | string {
+  if (!isRecord(raw)) return "template must be an object";
+  const name = typeof raw.name === "string" ? raw.name.trim() : "";
+  const language = typeof raw.language === "string" ? raw.language.trim() : "";
+  const category = raw.category === "MARKETING" || raw.category === "UTILITY" ? raw.category : null;
+  const body = typeof raw.body === "string" ? raw.body.trim() : "";
+  if (!/^[a-z0-9_]{1,512}$/.test(name)) return "name invalid";
+  if (!/^[a-zA-Z_]{2,10}$/.test(language)) return "language invalid";
+  if (!category) return "category must be MARKETING or UTILITY";
+  if (!body || body.length > 1024) return "body required (max 1024)";
+  const vars = [...new Set((body.match(/\{\{(\d+)\}\}/g) ?? []).map((v) => Number(v.slice(2, -2))))].sort((x, y) => x - y);
+  if (vars.some((v, i) => v !== i + 1)) return "body variables must be {{1}}, {{2}}, … in sequence";
+  const examples = Array.isArray(raw.bodyExamples) ? raw.bodyExamples : [];
+  if (examples.length !== vars.length || examples.some((e) => typeof e !== "string" || !e.trim())) {
+    return "bodyExamples must give one sample per variable";
+  }
+  const header = raw.headerImageExampleUrl;
+  if (header != null && (typeof header !== "string" || !/^https:\/\/\S+\.(jpe?g|png)(\?\S*)?$/i.test(header))) {
+    return "headerImageExampleUrl must be an https .jpg/.jpeg/.png URL";
+  }
+  const footer = raw.footer;
+  if (footer != null && (typeof footer !== "string" || footer.length > 60 || /\{\{/.test(footer))) return "footer max 60 chars, no variables";
+  const quick = raw.quickReplies ?? [];
+  if (!Array.isArray(quick) || quick.length > 10 || quick.some((q) => typeof q !== "string" || !q.trim() || q.length > 25)) {
+    return "quickReplies: at most 10 texts of at most 25 characters";
+  }
+  return {
+    name,
+    language,
+    category,
+    body,
+    bodyExamples: (examples as string[]).map((e) => e.trim()),
+    headerImageExampleUrl: (header as string | null | undefined) ?? null,
+    footer: (footer as string | null | undefined) ?? null,
+    quickReplies: (quick as string[]).map((q) => q.trim()),
+  };
+}
+
+const PURPOSES: readonly OutboundPurpose[] = ["order_confirmation", "campaign", "notification"];
+const MAX_TEXT = 4096;
+const MAX_PARAM = 1024;
+
+function json(status: number, body: Record<string, unknown>): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+}
+
+/** The role claim of a Bearer JWT (signature already verified by the gateway). */
+export function roleFromAuthorization(header: string | null): string | null {
+  const m = /^Bearer\s+([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)$/.exec(header?.trim() ?? "");
+  if (!m) return null;
+  try {
+    const b64 = m[2].replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(m[2].length / 4) * 4, "=");
+    const payload = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))));
+    return typeof payload?.role === "string" ? payload.role : null;
+  } catch {
+    return null;
+  }
+}
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+/** Validates the template part of a send request; returns an error message or the template. */
+export function parseTemplate(raw: unknown): TemplateMessage | string | null {
+  if (raw == null) return null;
+  if (!isRecord(raw)) return "template must be an object";
+  const name = typeof raw.name === "string" ? raw.name.trim() : "";
+  const language = typeof raw.language === "string" ? raw.language.trim() : "";
+  if (!/^[a-z0-9_]{1,512}$/.test(name)) return "template.name invalid";
+  if (!/^[a-zA-Z_]{2,10}$/.test(language)) return "template.language invalid";
+  const params = raw.bodyParams ?? [];
+  if (!Array.isArray(params) || params.length > 20 || params.some((p) => typeof p !== "string" || p.length > MAX_PARAM)) {
+    return "template.bodyParams must be at most 20 strings";
+  }
+  // WhatsApp rejects empty variables and variables with newlines/tabs or 4+ spaces.
+  const bodyParams = (params as string[]).map((p) => p.replace(/[\r\n\t]+/g, " ").replace(/ {4,}/g, "   ").trim() || "-");
+  let headerImageUrl: string | null = null;
+  if (raw.headerImageUrl != null) {
+    if (typeof raw.headerImageUrl !== "string" || !/^https:\/\/\S+$/.test(raw.headerImageUrl)) return "template.headerImageUrl must be https";
+    headerImageUrl = raw.headerImageUrl;
+  }
+  const payloads = raw.quickReplyPayloads ?? [];
+  if (!Array.isArray(payloads) || payloads.length > 10 || payloads.some((p) => typeof p !== "string" || p.length > 256)) {
+    return "template.quickReplyPayloads must be at most 10 strings";
+  }
+  return { name, language, bodyParams, headerImageUrl, quickReplyPayloads: payloads as string[] };
+}
+
+export function parseSendRequest(body: Record<string, unknown>): OutboundRequest | string {
+  const purpose = body.purpose as OutboundPurpose;
+  if (!PURPOSES.includes(purpose)) return "purpose invalid";
+  const to = isRecord(body.to) ? body.to : {};
+  const phone = typeof to.phone === "string" ? to.phone : null;
+  const userId = typeof to.userId === "string" ? to.userId : null;
+  if (!phone && !userId) return "to.phone or to.userId required";
+  let text: string | null = null;
+  if (body.text != null) {
+    if (typeof body.text !== "string" || body.text.length > MAX_TEXT) return `text must be a string of at most ${MAX_TEXT} characters`;
+    text = body.text;
+  }
+  const template = parseTemplate(body.template);
+  if (typeof template === "string") return template;
+  if (!text && !template) return "text or template required";
+  const ref = typeof body.ref === "string" ? body.ref.slice(0, 200) : null;
+  return { purpose, to: { phone, userId }, text, template, ref };
+}
+
+export async function handleWaSendRequest(req: Request, deps: WaSendDeps): Promise<Response> {
+  if (req.method !== "POST") return json(405, { error: "method not allowed" });
+  const role = roleFromAuthorization(req.headers.get("Authorization"));
+  if (!role) return json(401, { error: "missing token" });
+  if (role !== "service_role") return json(403, { error: "forbidden" });
+  if (!deps.provider) return json(503, { error: "provider not configured" });
+
+  let body: Record<string, unknown>;
+  try {
+    const parsed = await req.json();
+    if (!isRecord(parsed)) return json(400, { error: "body must be an object" });
+    body = parsed;
+  } catch {
+    return json(400, { error: "body is not JSON" });
+  }
+
+  try {
+    switch (body.action) {
+      case "send": {
+        const parsed = parseSendRequest(body);
+        if (typeof parsed === "string") return json(400, { error: parsed });
+        const result = await sendOutbound(parsed, { ...deps.outbound, provider: deps.provider });
+        deps.log("wa-send: send", {
+          purpose: parsed.purpose,
+          ref: parsed.ref,
+          ok: result.ok,
+          channel: "channel" in result ? result.channel : null,
+          skipped: !result.ok ? result.skipped ?? null : null,
+          errorCode: !result.ok && !result.skipped ? result.errorCode : null,
+        });
+        return json(200, { result });
+      }
+      case "templates": {
+        const statuses = Array.isArray(body.statuses) && body.statuses.every((s) => typeof s === "string")
+          ? (body.statuses as string[])
+          : ["APPROVED"];
+        return json(200, { templates: await deps.provider.listTemplates(statuses) });
+      }
+      case "status":
+        return json(200, { number: await deps.provider.getNumberStatus() });
+      case "config":
+        return json(200, { missingSecrets: deps.missingSecrets?.() ?? [] });
+      case "template_create": {
+        const def = parseTemplateDefinition(body.template);
+        if (typeof def === "string") return json(400, { error: def });
+        const created = await deps.provider.createTemplate(def);
+        deps.log("wa-send: template_create", { name: def.name, ok: created.ok, status: created.ok ? created.status : null });
+        return json(200, { result: created });
+      }
+      case "campaign_tick":
+        if (!deps.campaignTick) return json(501, { error: "campaign sender not available" });
+        return json(200, { tick: await deps.campaignTick() });
+      default:
+        return json(400, { error: "unknown action" });
+    }
+  } catch (error) {
+    const message = (error instanceof Error ? error.message : String(error)).slice(0, 500);
+    deps.log("wa-send: failed", { action: String(body.action), error: message });
+    return json(502, { error: message });
+  }
+}

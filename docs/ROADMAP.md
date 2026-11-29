@@ -49,6 +49,7 @@ after creating stand-ins: roles anon/authenticated/service_role, schema `auth`
 | Ad set linking (ad spend fix) | `adset-linking` → main | done | 078 (2026-11-10 21:50 UTC) | `010a9d7` (2026-11-10 21:55 UTC) |
 | Public views read-only (security) | `product-statuses` | done | 079 (2026-11-15 11:48 UTC) | — (no code change) |
 | Product statuses (3) + WhatsApp-only | `product-statuses` | change 1 done and live; change 2 reworked as `sales_channel` (094), awaiting review | 080 (2026-11-15 11:54 UTC); 094 pending | change 1 `673732e` (2026-11-15 11:54 UTC) |
+| WhatsApp sales bot — Phases 1–5 | `whatsapp-bot` (worktree `.claude/worktrees/whatsapp-bot`) | live for all customers since 2026-11-27 12:25 UTC; v6 selling rules live 2026-11-28 (wa-bot v3); automatic follow-ups built, off until the owner ticks them | 085, 086, 087, 088, 089 (2026-11-28 09:40 UTC) | 2026-11-28 |
 | 5. Admin redesign (mobile-first) | `stage-5-redesign` | direction approved; push 1 (tokens, system font, 16px/44pt, tab bar, More sheet) pushed; next: push 2 orders list | none planned | — |
 
 ## Stage 1 — follow-ups
@@ -143,6 +144,42 @@ report done 2026-11-14). Branch `product-statuses`, one gate per step.
 - [x] Change 2 reworked 2026-11-29 on the owner's brief: `sales_channel` (`landing_page` | `whatsapp`), migration 094 (the draft 081 `ad_destination` was never applied; renumbered). Saving a product never needs a landing page: server (`validateCoreProductPayload`: name, main media, price) and form (no 4/4/4/3/3 checks, no required landing inputs). Landing completeness (`src/lib/landing-completeness.ts`, same rules as the 094 backfill) only decides publishing: an incomplete page is never shown. Toggle «صفحة هبوط / واتساب فقط» on the new and edit screens (`SalesChannelToggle`); WhatsApp hides the landing fields but keeps their values, switching back restores the page; switching to an incomplete landing page saves and shows «صفحة الهبوط غير مكتملة» with a button to the landing setup. Public URL of a WhatsApp product or an incomplete page: 307 to the homepage (failed stays 404); not on the home listing nor pre-rendered; storefront orders 403 for WhatsApp products. List: channel badge (صفحة هبوط / واتساب فقط) + «صفحة غير مكتملة». Affiliates always landing_page (DB check). Manual sales, bot, stock, treasury, profits, CAPI, analytics don't read the column. Tests: `product-save-actions.test.mts` (owner cases a, b, c on the real server action), `product-sales-channel.test.ts`, PGlite `sales-channel-094.mjs` (backfill, a–c, and d: manual sale of a WhatsApp product, stock 5→4, settlement cash 1100).
 - [ ] Owner review → commit → merge origin/main (14 commits ahead; expect conflicts in `admin-ar.ts`, `StoreSiteFooter.tsx`) → backup → 094 applied → push (094 FIRST: the new code selects the column).
 
+## WhatsApp sales bot (YCloud + Supabase + Claude) — plan approved 2026-11-26
+
+Runbook and architecture: `docs/WHATSAPP_BOT.md`. Five phases, owner review
+after each. Owner decisions: Edge Functions for WhatsApp + engine, Next.js for
+orders / LeadSubmitted / push; orders stay `source='manual'` +
+`manual_sale_channel='whatsapp'` + `wa_conversation_id`; no-answer is a marker
+(status stays `pending`); delivery is free (total = price × quantity, never a
+fee); bot products page edits only bot fields; permissions
+`view_whatsapp_conversations` + `manage_whatsapp_bot`; OneSignal push on
+handoff; pg_dump before each migration; lowest effort for Haiku 5.5;
+conversations keyed by phone or WhatsApp user id. The Railway worker is never
+touched and Baileys is never re-linked to the official number.
+
+- [x] Phase 1 code: 085 (inbox tables, `wa_ingest_message` feeding `whatsapp_contacts` / `whatsapp_ad_clicks`, private bucket, Realtime), YCloud adapter behind `WhatsAppProvider`, `ycloud-webhook` (verify → store → 200 → background, retries), `/admin/whatsapp` list + conversation view.
+- [x] Owner: `SUPABASE_DB_URL` in the main `.env` (session pooler; checked with `select 1`, no values printed).
+- [x] pg_dump (saved outside the repo) → 085 applied 2026-11-26 20:20 UTC and verified → `ycloud-webhook` deployed (v1, JWT verification off): unsigned and forged-signature POSTs → 401, GET → 405, nothing stored. Without `YCLOUD_WEBHOOK_SECRET` every request gets 401 (YCloud retries non-2xx).
+- [x] Owner approved: a newer ad click replaces the older one on the conversation (all clicks stay in `whatsapp_ad_clicks`).
+- [ ] Owner: secrets `YCLOUD_API_KEY`, `WA_BUSINESS_PHONE` → register the webhook in YCloud → `YCLOUD_WEBHOOK_SECRET` → checks (messages, echoes, ad referrals, media).
+- [ ] Owner: Railway watch paths (list in `docs/WHATSAPP_BOT.md`) before the first push.
+- [x] 2026-11-27 ~09:19 UTC: YCloud coexistence reconnected; webhook live (928 events by 09:30, all 200, all processed, 0 errors; 2 live inbound, 2 echoes → staff mode 12 h, 2 status updates matched, 922 history messages in 685 conversations, no window opened by history). First real ad click: watching.
+- [ ] Push of the admin page, owner review of Phase 1.
+
+### Railway / Baileys retirement (owner decision 2026-11-26, plan approved)
+
+- [x] Inventory + plan + template drafts (docs/WHATSAPP_BOT.md).
+- [x] (a) Order confirmations through `wa-send` (free text in the 24h window, `zeinz_order_received` outside it; Mauritania only).
+- [x] (b) Template campaigns: 086, `campaign_tick` (Netlify scheduler every minute, 20/tick, cap 250/day, auto-pause, opt-outs), campaign form with approved-template picker, variables, image header, preview.
+- [x] (c) Sender status → YCloud number status (connected, quality, tier); everything else dropped.
+- [x] Step 4 in code: `whatsapp-service-url.ts` removed, Railway env lines out of `.env.example`, `dev`/`start` scripts no longer run `server.js` (worker files kept).
+- [x] 2026-11-27: Railway deleted by the owner (ads paused ~24 h). pg_dump → 086 applied 10:28 UTC and verified → `wa-send` v1 deployed (JWT on; probe: secrets present by name, number CONNECTED / GREEN / TIER_10K, anon 403) → pushed with Phase 1.
+- [x] 4 templates submitted through `wa-send` `template_create` (`scripts/submit-whatsapp-templates.mjs`): all PENDING review.
+- [ ] Owner: delete Netlify variables `WHATSAPP_SERVICE_URL`, `MARKETING_SENDER_URL`, `MARKETING_SENDER_API_KEY`.
+- [x] Phases 2–4 built 2026-11-27 (087): `wa-bot` Edge Function (Haiku 5.5, effort low, prompt caching, tools, debounce, lease lock, staff takeover, voice notes, fallback, cost ledger), webhook trigger, `/api/internal/wa-bot` (orders, LeadSubmitted at area, handoff push), admin pages (settings + cost, rules + history, bot products, test chat, orders awaiting the call). pg_dump → 087 applied 11:10 UTC and verified → `wa-bot` v1 (JWT on) and `ycloud-webhook` v5 deployed → pushed. Bot on, whitelist mode, empty whitelist.
+- [x] Owner test 2026-11-27 (1 whitelisted number, 1 product enabled, 6 live replies, 1 bot order). Auth fix between the Edge runtime's key and Netlify's pushed as `cc0ed8f` (`wa-bot` v2, JWT off).
+- [x] Phase 5: owner said "go live" → `bot_settings.whitelist_mode = false` at 12:25 UTC 2026-11-27. The bot answers every customer.
+
 ## Stage 5 — Admin redesign: fast, smooth, mobile-first (Apple-level quality)
 
 **Start only after Phase D is live** (pushed and checked). Branch `stage-5-redesign`, delivered in small pushes (navigation shell first, then screen by screen), each one pushed only with the owner's approval.
@@ -233,4 +270,6 @@ Motion and feel
 - 2026-11-15 11:48 UTC: 079 applied on production (owner said "backup done, apply"), verified. NEXT: owner review of change 1 (three statuses), then commit, 080 + push together; then change 2.
 - 2026-11-15 11:54 UTC: 080 applied on production (owner said "backup done, apply + push"), verified; `673732e` pushed 11:54:32 UTC. Netlify published 11:56:26 UTC (window ~2 min, 0 orders in it); Railway deployment success 11:58:11 UTC. Storefront home, winner, research and affiliate pages 200 on the new build. Admin products page not checked in a browser (needs the owner signed in). NEXT: change 2 (WhatsApp-only, 081) on `product-statuses`.
 - 2026-11-15: change 2 (WhatsApp-only, 081) done on `product-statuses`, not committed. Checks: tsc, lint (no errors), npm test 136/136, check:server-actions, next build, test:migrations 154/154. NEXT: owner review → commit → "backup done" → 081 then push.
+- 2026-11-26: WhatsApp bot plan approved. Checked at 18:59 UTC: the Railway worker wrote nothing since 18:09 (0 contacts, 0 clicks after the 18:16 coexistence onboarding; 7–21 contacts/hour before). Phase 1 on branch `whatsapp-bot` (from `aba8a61`). Checks: tsc, Edge Function tsc, lint (no new warnings), npm test 172/172, check:server-actions, test:migrations 165/165. 085 pending; nothing deployed. NEXT: owner watch paths + DB URL → pg_dump → 085 → deploy → secrets → register webhook.
+- 2026-11-26 ~20:20 UTC: owner said "go ahead". `.env` checked (6 keys, nothing changed but the new SUPABASE_DB_URL; select 1 ok). pg_dump 4.65 MB, 1,322 TOC entries, read back with pg_restore --list. 085 applied and verified. Missing secrets now give 401 instead of 503 (tests 40/40). `ycloud-webhook` v1 deployed, JWT off; unsigned/forged → 401, GET → 405, 0 events stored. Nothing committed or pushed. NEXT: owner secrets + webhook registration in YCloud, then the live checks.
 - 2026-11-29: change 2 reworked as `sales_channel` (094) on the owner's brief (product save decoupled from the landing page). Checks: tsc, lint (no errors), npm test 142/142, check:server-actions, next build, test:migrations 158/158. Not checked in a browser (admin needs 094 on the database first). NEXT: owner review → commit → merge main → backup → 094 → push.

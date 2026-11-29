@@ -36,9 +36,10 @@ export function StoreSiteFooter() {
         <div className="grid gap-8 sm:grid-cols-2 lg:grid-cols-3 lg:gap-12">
           <div className="space-y-3">
             <Link href="/" className="inline-flex">
-              <SiteLogo />
+              <SiteLogo alt={t("siteFooter.brand")} />
             </Link>
-            <p className="text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">
+            {/* No `uppercase`: the name must read exactly as Meta has it ("Zeina", not "ZEINA"). */}
+            <p className="text-xs font-semibold tracking-wider text-[var(--muted)]">
               {t("siteFooter.brand")}
             </p>
             <p className="text-sm leading-relaxed text-[var(--muted)]">{t("siteFooter.tagline")}</p>
@@ -79,6 +80,11 @@ export function StoreSiteFooter() {
                 >
                   {EMAIL}
                 </a>
+              </li>
+              <li className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-2">
+                {/* The space keeps the line's text exactly "العنوان: MGZ1 …" (Meta compares it). */}
+                <span className="shrink-0 font-medium text-[var(--foreground)]">{t("siteFooter.addressLabel")}</span>{" "}
+                <span>{t("siteFooter.address")}</span>
               </li>
             </ul>
           </div>

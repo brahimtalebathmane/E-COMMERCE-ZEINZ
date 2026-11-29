@@ -27,7 +27,7 @@ function extensionFromMime(mimeType: string): string {
 }
 
 export async function POST(request: Request) {
-  const admin = await requireAnyPermissionApi([PERMISSIONS.manage_products, PERMISSIONS.marketing_messages]);
+  const admin = await requireAnyPermissionApi([PERMISSIONS.manage_products, PERMISSIONS.marketing_messages, PERMISSIONS.manage_whatsapp_bot]);
   if (!admin.ok) {
     return admin.response;
   }

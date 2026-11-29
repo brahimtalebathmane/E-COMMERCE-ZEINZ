@@ -3,8 +3,16 @@
 import { revalidatePath } from "next/cache";
 import { assertPermission } from "@/lib/auth/admin";
 import { PERMISSIONS } from "@/lib/auth/permissions";
-import { getCountryScope } from "@/lib/auth/country-scope";
+import { getCountryScope, requireLocalOperationsScope } from "@/lib/auth/country-scope";
 import { createServiceClient } from "@/lib/supabase/service";
+import {
+  campaignTemplateIssue,
+  isCampaignTemplate,
+  renderTemplateBody,
+  stopButtonIndex,
+  type ParamSpec,
+} from "@/lib/whatsapp/campaign-template";
+import { listApprovedTemplates, type WaTemplateInfo } from "@/lib/whatsapp/wa-send-client";
 import {
   resolveAudience,
   searchAllCustomers,
@@ -14,6 +22,8 @@ import {
 } from "./data";
 
 export type PreviewAudienceResult = { ok: true; recipients: RecipientRow[] } | { ok: false; error: string };
+
+const OLD_CAMPAIGN_ERROR = "حملة قديمة (نص حر عبر الخدمة السابقة) لا يمكن إرسالها؛ أنشئ حملة جديدة بقالب معتمد.";
 
 /**
  * Recipient-count preview for the two automatic audience modes, shown
@@ -57,16 +67,37 @@ export async function searchCustomersAction(
 
 export type CreateCampaignResult = { ok: true; campaignId: string } | { ok: false; error: string };
 
+export type ListTemplatesResult = { ok: true; templates: WaTemplateInfo[] } | { ok: false; error: string };
+
+/** Approved marketing templates of the WhatsApp account, for the campaign form. */
+export async function listMarketingTemplatesAction(): Promise<ListTemplatesResult> {
+  try {
+    await assertPermission(PERMISSIONS.marketing_messages);
+    const templates = (await listApprovedTemplates()).filter(isCampaignTemplate);
+    templates.sort((x, y) => x.name.localeCompare(y.name));
+    return { ok: true, templates };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : "تعذّر تحميل القوالب." };
+  }
+}
+
 /**
- * Creates a campaign as `draft`. For manual audience, also inserts the
+ * Creates a campaign as `draft`, sent later as an approved WhatsApp marketing
+ * template through the official API. For manual audience, also inserts the
  * admin-picked recipients as `pending` rows right away (so they're locked in
  * at creation time, before Send) — the two automatic modes resolve their
  * audience fresh at Send time instead, since "who currently qualifies" can
  * change between creating the draft and clicking Send.
+ *
+ * The template is re-read from the WhatsApp account here (not trusted from
+ * the browser): it must still be approved, MARKETING, and match the variables.
+ * Mauritania only: the official number is Mauritanian.
  */
 export async function createCampaignAction(input: {
-  messageText: string;
-  imageUrl?: string | null;
+  templateName: string;
+  templateLanguage: string;
+  params: ParamSpec[];
+  headerImageUrl?: string | null;
   audienceType: AudienceType;
   productId?: string | null;
   excludeShippedProductIds?: string[];
@@ -74,8 +105,18 @@ export async function createCampaignAction(input: {
 }): Promise<CreateCampaignResult> {
   try {
     await assertPermission(PERMISSIONS.marketing_messages);
-    const messageText = input.messageText.trim();
-    if (!messageText) return { ok: false, error: "نص الرسالة مطلوب." };
+    await requireLocalOperationsScope();
+
+    const templates = await listApprovedTemplates();
+    const template = templates.find((t) => t.name === input.templateName && t.language === input.templateLanguage);
+    const params: ParamSpec[] = (Array.isArray(input.params) ? input.params : []).map((p) =>
+      p && p.kind === "customer_name" ? { kind: "customer_name" } : { kind: "text", value: String((p as { value?: unknown })?.value ?? "").trim() },
+    );
+    const headerImageUrl = template?.headerFormat?.toUpperCase() === "IMAGE" ? input.headerImageUrl?.trim() || null : null;
+    const issue = campaignTemplateIssue(template, params, headerImageUrl);
+    if (issue || !template) return { ok: false, error: issue ?? "اختر قالباً معتمداً." };
+    // What the campaign list shows: the body with {{1}} as a placeholder name.
+    const messageText = renderTemplateBody(template.body, params, "{الاسم}");
 
     if (input.audienceType === "by_product" && !input.productId) {
       return { ok: false, error: "اختر منتجاً." };
@@ -104,7 +145,13 @@ export async function createCampaignAction(input: {
       .from("marketing_campaigns")
       .insert({
         message_text: messageText,
-        image_url: input.imageUrl || null,
+        image_url: headerImageUrl,
+        channel: "template",
+        template_name: template.name,
+        template_language: template.language,
+        template_params: params,
+        header_image_url: headerImageUrl,
+        stop_button_index: stopButtonIndex(template),
         audience_type: input.audienceType,
         product_id: input.audienceType === "by_product" ? input.productId : null,
         exclude_shipped_product_ids: excludeShippedProductIds,
@@ -141,10 +188,12 @@ export type SendCampaignResult = { ok: true; recipientCount: number } | { ok: fa
 /**
  * Flips a draft campaign to `sending` and (for the two automatic audience
  * modes) bulk-inserts the recipient rows resolved fresh right now. Does NOT
- * send anything itself — the already-running Railway worker picks it up on
- * its next poll. The `.eq("status", "draft")` guard prevents a double-submit
- * from double-inserting/double-starting; the DB's unique(campaign_id, phone)
- * index is a second line of defense.
+ * send anything itself — the wa-send Edge Function's campaign tick (run
+ * every minute by the Netlify scheduler) picks it up. The
+ * `.eq("status", "draft")` guard prevents a double-submit from
+ * double-inserting/double-starting; the DB's unique(campaign_id, phone)
+ * index is a second line of defense. Historical (Baileys) drafts cannot be
+ * sent any more.
  */
 export async function sendCampaignAction(campaignId: string): Promise<SendCampaignResult> {
   try {
@@ -153,11 +202,12 @@ export async function sendCampaignAction(campaignId: string): Promise<SendCampai
 
     const { data: campaign, error: gErr } = await supabase
       .from("marketing_campaigns")
-      .select("id, audience_type, product_id, exclude_shipped_product_ids, status, country_id")
+      .select("id, audience_type, product_id, exclude_shipped_product_ids, status, country_id, channel")
       .eq("id", campaignId)
       .maybeSingle();
     if (gErr || !campaign) return { ok: false, error: gErr?.message || "الحملة غير موجودة." };
     if (campaign.status !== "draft") return { ok: false, error: "هذه الحملة ليست في وضع المسودة." };
+    if (campaign.channel !== "template") return { ok: false, error: OLD_CAMPAIGN_ERROR };
 
     const { selectedCountryId } = await getCountryScope();
     if (campaign.country_id !== selectedCountryId) {
@@ -220,7 +270,7 @@ export async function sendCampaignAction(campaignId: string): Promise<SendCampai
 
 export type ResumeCampaignResult = { ok: true } | { ok: false; error: string };
 
-/** Resumes a campaign that the worker auto-paused (status=failed) after 3 consecutive send failures. */
+/** Resumes a template campaign that the sender auto-paused (status=failed) after 3 consecutive send failures. */
 export async function resumeCampaignAction(campaignId: string): Promise<ResumeCampaignResult> {
   try {
     await assertPermission(PERMISSIONS.marketing_messages);
@@ -230,10 +280,11 @@ export async function resumeCampaignAction(campaignId: string): Promise<ResumeCa
       .update({ status: "sending", consecutive_failures: 0 })
       .eq("id", campaignId)
       .eq("status", "failed")
+      .eq("channel", "template")
       .select("id")
       .maybeSingle();
     if (error) return { ok: false, error: error.message };
-    if (!data) return { ok: false, error: "هذه الحملة ليست متوقفة." };
+    if (!data) return { ok: false, error: "لا يمكن استئناف هذه الحملة (ليست متوقفة، أو حملة قديمة قبل الربط الرسمي)." };
 
     revalidatePath("/admin/marketing");
     return { ok: true };
@@ -242,11 +293,13 @@ export async function resumeCampaignAction(campaignId: string): Promise<ResumeCa
   }
 }
 
+export type RecipientStatus = "pending" | "sending" | "sent" | "failed" | "skipped";
+
 export type RecipientListRow = {
   id: string;
   phone: string;
   customerName: string | null;
-  status: "pending" | "sent" | "failed";
+  status: RecipientStatus;
   errorMessage: string | null;
   sentAt: string | null;
 };
@@ -271,7 +324,7 @@ export async function listCampaignRecipientsAction(campaignId: string): Promise<
         id: String(r.id),
         phone: r.phone,
         customerName: r.customer_name,
-        status: r.status as "pending" | "sent" | "failed",
+        status: r.status as RecipientStatus,
         errorMessage: r.error_message,
         sentAt: r.sent_at,
       })),

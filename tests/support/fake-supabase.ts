@@ -19,6 +19,7 @@ const UNIQUE_KEYS: Record<string, string[]> = {
   meta_lead_submitted: ["ctwa_clid"],
   product_ad_campaigns: ["meta_campaign_id"],
   product_ad_sets: ["meta_adset_id"],
+  order_whatsapp_dispatches: ["order_id"],
 };
 
 function compare(a: unknown, b: unknown): number {

@@ -25,6 +25,7 @@ import {
   CloseIcon,
   GlobeIcon,
   HomeIcon,
+  InboxIcon,
   InventoryIcon,
   TreasuryIcon,
   LogoutIcon,
@@ -64,6 +65,12 @@ const ALL_NAV_ITEMS: NavItem[] = [
     label: a.nav.orders,
     icon: OrdersIcon,
     permission: PERMISSIONS.view_orders,
+  },
+  {
+    href: "/admin/whatsapp",
+    label: a.nav.whatsapp,
+    icon: InboxIcon,
+    permission: PERMISSIONS.view_whatsapp_conversations,
   },
   {
     href: "/admin/inventory",
@@ -122,6 +129,7 @@ function isActive(pathname: string, item: NavItem): boolean {
 const ROW_ICON_TINT: Record<string, string> = {
   "/admin": "bg-[var(--hue-slate-bg)] text-[var(--hue-slate-fg)]",
   "/admin/orders": "bg-[var(--hue-sky-bg)] text-[var(--hue-sky-fg)]",
+  "/admin/whatsapp": "bg-[var(--hue-emerald-bg)] text-[var(--hue-emerald-fg)]",
   "/admin/inventory": "bg-[var(--hue-violet-bg)] text-[var(--hue-violet-fg)]",
   "/admin/treasury": "bg-[var(--hue-emerald-bg)] text-[var(--hue-emerald-fg)]",
   "/admin/products": "bg-[var(--hue-amber-bg)] text-[var(--hue-amber-fg)]",

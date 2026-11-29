@@ -203,6 +203,16 @@ export function ChatIcon(props: IconProps) {
   );
 }
 
+/** Inbox: a speech bubble with a phone handset — the WhatsApp conversations page. */
+export function InboxIcon(props: IconProps) {
+  return (
+    <Base {...props}>
+      <path d="M4 12a8 8 0 1 1 3.2 6.4L4 19.5l1.1-3.2A7.9 7.9 0 0 1 4 12Z" />
+      <path d="M9.2 8.6c.3-.3.8-.3 1 .1l.6 1.1c.2.3.1.7-.2.9l-.4.3c.4.9 1.1 1.6 2 2l.3-.4c.2-.3.6-.4.9-.2l1.1.6c.4.2.4.7.1 1-.6.6-1.5.8-2.3.4a6.4 6.4 0 0 1-3.5-3.5c-.4-.8-.2-1.7.4-2.3Z" />
+    </Base>
+  );
+}
+
 export function SearchIcon(props: IconProps) {
   return (
     <Base {...props}>
