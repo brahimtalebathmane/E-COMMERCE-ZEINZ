@@ -1,4 +1,4 @@
-import type { ProductTestingStatus } from "@/types";
+import type { ProductSalesChannel, ProductTestingStatus } from "@/types";
 
 /** Every product pipeline status, in display order (migration 080). */
 export const PRODUCT_TEST_STATUSES: readonly ProductTestingStatus[] = ["research", "winner", "failed"];
@@ -40,12 +40,17 @@ export function isLandingVisible(testStatus: ProductTestingStatus): boolean {
 }
 
 /**
- * Storefront orders (POST /api/orders): research and winner. Research must
- * accept them: the SA/KW affiliate products are in research and sell only
- * through the storefront form. Manual WhatsApp sales never read this.
+ * Storefront orders (POST /api/orders): research and winner, and only for a
+ * product with a landing page. Research must accept them: the SA/KW affiliate
+ * products are in research and sell only through the storefront form. A
+ * WhatsApp product has no storefront form. Manual WhatsApp sales never
+ * read this.
  */
 export const STORE_ORDER_ELIGIBLE_STATUSES: readonly ProductTestingStatus[] = ["research", "winner"];
 
-export function canAcceptStoreOrder(testStatus: ProductTestingStatus): boolean {
-  return STORE_ORDER_ELIGIBLE_STATUSES.includes(testStatus);
+export function canAcceptStoreOrder(
+  testStatus: ProductTestingStatus,
+  salesChannel: ProductSalesChannel,
+): boolean {
+  return salesChannel === "landing_page" && STORE_ORDER_ELIGIBLE_STATUSES.includes(testStatus);
 }

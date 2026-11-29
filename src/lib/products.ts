@@ -1,5 +1,7 @@
 import type { ProductAdminRow, ProductRow, ProductSourcingType } from "@/types";
 import { parseProductTestStatus } from "@/lib/product-test-status";
+import { isProductPagePublished, parseProductSalesChannel } from "@/lib/product-sales-channel";
+import { LANDING_COMPLETENESS_COLUMNS, type LandingCompletenessInput } from "@/lib/landing-completeness";
 
 function parseSourcingType(raw: unknown): ProductSourcingType | null {
   if (raw === "local" || raw === "import") return raw;
@@ -137,6 +139,7 @@ export function mapProductRow(row: Record<string, unknown>): ProductAdminRow {
     contact_lines_fr: (row.contact_lines_fr as string[]) ?? [],
     meta_pixel_id: normalizeMetaPixelId(extractMetaPixelIdFromRow(row)),
     test_status: parseProductTestStatus(row.test_status),
+    sales_channel: parseProductSalesChannel(row.sales_channel),
     sourcing_type: parseSourcingType(row.sourcing_type),
     sourcing_link: (row.sourcing_link as string) ?? "",
     cost_price:
@@ -254,8 +257,20 @@ export async function getAllProductSlugs(): Promise<{ slug: string }[]> {
   const supabase = createPublicClient();
   const { data, error } = await supabase
     .from("products_public")
-    .select("slug");
+    .select(`slug, test_status, sales_channel, ${LANDING_COMPLETENESS_COLUMNS}`)
+    // Pre-render published pages only; a WhatsApp product or an incomplete
+    // page is a redirect home, resolved on demand by the [slug] page.
+    .eq("sales_channel", "landing_page");
 
   if (error || !data) return [];
-  return data.map((r) => ({ slug: (r as { slug: string }).slug }));
+  return (data as unknown as Record<string, unknown>[])
+    .filter((r) =>
+      isProductPagePublished({
+        ...(r as LandingCompletenessInput),
+        price: Number(r.price),
+        test_status: parseProductTestStatus(r.test_status),
+        sales_channel: parseProductSalesChannel(r.sales_channel),
+      }),
+    )
+    .map((r) => ({ slug: String(r.slug) }));
 }

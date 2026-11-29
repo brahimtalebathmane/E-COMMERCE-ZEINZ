@@ -2,8 +2,9 @@
 
 import { useLanguage } from "@/contexts/LanguageContext";
 import { formatMoneyLabel, resolveDisplayCurrency } from "@/lib/currency";
+import { storeWhatsAppUrl } from "@/lib/site-branding";
 
-const WHATSAPP_HREF = "https://wa.me/22233713957";
+const WHATSAPP_HREF = storeWhatsAppUrl();
 
 function ReassuranceRow({
   icon,

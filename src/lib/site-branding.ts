@@ -4,6 +4,20 @@ export const BRAND_COLOR = "#006B0C";
 /** Canonical brand name shown in metadata and accessibility labels. */
 export const BRAND_NAME = "ZAINE";
 
+/**
+ * The store's WhatsApp number (E.164 digits, no "+"). The one place it is
+ * set: site footer, order-success page, and the redirect for products whose
+ * ads go to WhatsApp only.
+ */
+export const STORE_WHATSAPP_E164 = "22233713957";
+
+/** wa.me link to the store's WhatsApp, optionally with a prefilled message. */
+export function storeWhatsAppUrl(prefilledText?: string): string {
+  const base = `https://wa.me/${STORE_WHATSAPP_E164}`;
+  const text = prefilledText?.trim();
+  return text ? `${base}?text=${encodeURIComponent(text)}` : base;
+}
+
 /** Public support email shown in site footer. */
 export const SUPPORT_EMAIL = "support@zeinee.com";
 

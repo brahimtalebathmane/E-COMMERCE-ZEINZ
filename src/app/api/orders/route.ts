@@ -16,6 +16,7 @@ import {
 import { resolveServerMetaPixelId, resolveCountryPixelIds } from "@/lib/meta-pixel-id";
 import { dispatchMetaEvent } from "@/lib/meta/dispatch";
 import { canAcceptStoreOrder } from "@/lib/product-test-status";
+import { parseProductSalesChannel } from "@/lib/product-sales-channel";
 import { createMetaEventId, resolveClientIpAddress } from "@/utils/meta";
 import type { ProductTestingStatus } from "@/types";
 import { createStorefrontPhoneSchema } from "@/lib/validation/phone";
@@ -80,7 +81,7 @@ export async function POST(request: Request) {
     const { data: product, error: pErr } = await supabase
       .from("products")
       .select(
-        "id, discount_price, price, test_status, name_ar, name_fr, deleted_at, fulfillment_type, affiliate_sku, affiliate_currency, affiliate_sheet_url, country_id, cost_price, affiliate_commission_type, affiliate_fixed_commission, affiliate_sell_price",
+        "id, discount_price, price, test_status, sales_channel, name_ar, name_fr, deleted_at, fulfillment_type, affiliate_sku, affiliate_currency, affiliate_sheet_url, country_id, cost_price, affiliate_commission_type, affiliate_fixed_commission, affiliate_sell_price",
       )
       .eq("id", data.product_id)
       .maybeSingle();
@@ -92,7 +93,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Product not found" }, { status: 404 });
     }
     const testStatus = product.test_status as ProductTestingStatus;
-    if (!canAcceptStoreOrder(testStatus)) {
+    if (!canAcceptStoreOrder(testStatus, parseProductSalesChannel(product.sales_channel))) {
       return NextResponse.json({ error: "Product not available for orders" }, { status: 403 });
     }
 

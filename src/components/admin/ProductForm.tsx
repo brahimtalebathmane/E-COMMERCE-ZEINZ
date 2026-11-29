@@ -6,6 +6,7 @@ import type {
   FAQ,
   Spec,
   ProductTestingStatus,
+  ProductSalesChannel,
   ProductSourcingType,
   FulfillmentType,
   AffiliateCommissionType,
@@ -42,6 +43,8 @@ import { getPublicSiteUrlClient } from "@/lib/site-url";
 import { useRouter } from "next/navigation";
 import { useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { LandingIncompleteNotice, SalesChannelToggle } from "@/components/admin/SalesChannelToggle";
+import { missingLandingParts } from "@/lib/landing-completeness";
 
 function stickyEndsAtToDatetimeLocal(iso: string | null | undefined): string {
   if (!iso?.trim()) return "";
@@ -189,6 +192,15 @@ export function ProductForm({ mode, initial, countries }: Props) {
   const [fulfillmentType, setFulfillmentType] = useState<FulfillmentType>(
     initial?.fulfillment_type ?? "owned",
   );
+  const [salesChannel, setSalesChannel] = useState<ProductSalesChannel>(
+    initial?.sales_channel ?? "landing_page",
+  );
+  // Affiliate products always keep a landing page (constraint in migration 094).
+  const effectiveSalesChannel: ProductSalesChannel =
+    fulfillmentType === "owned" ? salesChannel : "landing_page";
+  // WhatsApp: landing sections are hidden; their values stay in this form's
+  // state and are saved unchanged, so switching back restores the page.
+  const showLandingFields = isLandingSetup || effectiveSalesChannel === "landing_page";
   const [affiliateCommissionType, setAffiliateCommissionType] = useState<
     AffiliateCommissionType | ""
   >(initial?.affiliate_commission_type ?? "");
@@ -473,6 +485,7 @@ export function ProductForm({ mode, initial, countries }: Props) {
       sticky_footer_cta_text_color: stickyFooterCtaFg.trim(),
       sticky_footer_show_timer: stickyFooterShowTimer,
       test_status: testStatus,
+      sales_channel: effectiveSalesChannel,
       sourcing_type: sourcingType === "" ? null : sourcingType,
       sourcing_link: sourcingLink,
       cost_price: (() => {
@@ -602,29 +615,21 @@ export function ProductForm({ mode, initial, countries }: Props) {
     setError(null);
     try {
       const payload = buildPayload();
-      if (!isLandingSetup) {
-        if (payload.features_ar.length < 4) {
-          throw new Error("الرجاء إدخال 4 مميزات عربية على الأقل.");
-        }
-        if (payload.testimonials_ar.length < 4) {
-          throw new Error("الرجاء إدخال 4 شهادات عربية على الأقل.");
-        }
-        if (payload.faqs_ar.length < 4) {
-          throw new Error("الرجاء إدخال 4 أسئلة شائعة عربية على الأقل.");
-        }
-        if (payload.stats_ar.length < 3) {
-          throw new Error("الرجاء إدخال 3 أسطر على الأقل في إحصائيات الشريط.");
-        }
-        if (payload.contact_lines_ar.length < 3) {
-          throw new Error("الرجاء إدخال 3 أسطر على الأقل في قسم التواصل.");
-        }
-      }
+      // No landing page requirement here (migration 094): the product always
+      // saves; an incomplete page is simply not published.
+      const missingAfterSave =
+        payload.sales_channel === "landing_page" ? missingLandingParts(payload) : [];
       if (mode === "landing-setup" && initial) {
         const result = await saveLandingConfigurationAction(initial.id, payload);
         if (!result.ok) {
           throw new Error(result.error);
         }
         toast.success(a.productForm.saved);
+        if (missingAfterSave.length > 0) {
+          toast.warning(a.productForm.landingIncompleteTitle, {
+            description: `${a.productForm.landingIncompleteBody} ${missingAfterSave.join("، ")}`,
+          });
+        }
       } else if (mode === "create") {
         await createProductAction(payload);
         toast.success(a.productForm.created);
@@ -634,6 +639,17 @@ export function ProductForm({ mode, initial, countries }: Props) {
           throw new Error(result.error);
         }
         toast.success(a.productForm.saved);
+        if (missingAfterSave.length > 0) {
+          const setupHref = `/admin/products/${initial.id}/landing-setup`;
+          toast.warning(a.productForm.landingIncompleteTitle, {
+            description: `${a.productForm.landingIncompleteBody} ${missingAfterSave.join("، ")}`,
+            duration: 10000,
+            action: {
+              label: a.productForm.landingIncompleteAction,
+              onClick: () => router.push(setupHref),
+            },
+          });
+        }
       }
       router.push("/admin/products");
       router.refresh();
@@ -672,14 +688,47 @@ export function ProductForm({ mode, initial, countries }: Props) {
     }
   }
 
+  // Live: what the landing page still lacks (non-blocking notice).
+  const landingMissing = missingLandingParts(buildPayload());
+
   return (
     <form onSubmit={onSubmit} className="mx-auto max-w-3xl space-y-8 text-start" dir="rtl">
       <div className="rounded-xl border border-[var(--accent-muted)] bg-[var(--card)] p-4">
-        <h2 className="text-base font-bold text-[var(--foreground)]">إعدادات صفحة الهبوط</h2>
+        <h2 className="text-base font-bold text-[var(--foreground)]">
+          {isLandingSetup ? "إعدادات صفحة الهبوط" : a.productForm.productDataTitle}
+        </h2>
         <p className="mt-1 text-xs text-[var(--muted)]">
           {isLandingSetup ? a.landingSetup.subtitle : a.productForm.introBody}
         </p>
       </div>
+
+      {!isLandingSetup ? (
+        <SalesChannelToggle
+          value={effectiveSalesChannel}
+          onChange={setSalesChannel}
+          locked={fulfillmentType !== "owned"}
+          lockedNote={a.productForm.salesChannelAffiliateNote}
+        />
+      ) : null}
+
+      {!showLandingFields ? (
+        <div className="rounded-xl border border-emerald-400/40 bg-emerald-400/10 p-4 text-sm" role="note">
+          {a.productForm.whatsappOnlyBanner}
+        </div>
+      ) : null}
+
+      {effectiveSalesChannel === "landing_page" && landingMissing.length > 0 ? (
+        <LandingIncompleteNotice
+          missing={landingMissing}
+          completeHref={
+            mode === "edit" && initial ? `/admin/products/${initial.id}/landing-setup` : undefined
+          }
+        />
+      ) : null}
+
+      {showLandingFields && !isLandingSetup ? (
+        <p className="text-xs text-[var(--muted)]">{a.productForm.landingSectionHint}</p>
+      ) : null}
 
       <section className="rounded-xl border border-[var(--accent-muted)] bg-[var(--card)] p-4 text-sm">
           <label className="text-sm font-medium">{a.productForm.slugLabel}</label>
@@ -730,6 +779,8 @@ export function ProductForm({ mode, initial, countries }: Props) {
           </select>
         </div>
 
+        {showLandingFields ? (
+        <>
         <section className="sm:col-span-2 space-y-4 rounded-xl border border-[var(--accent-muted)] bg-[var(--card)] p-4">
           <div>
             <h3 className="text-sm font-semibold text-[var(--foreground)]">{a.productForm.sectionBrand}</h3>
@@ -806,6 +857,8 @@ export function ProductForm({ mode, initial, countries }: Props) {
             </div>
           </div>
         </section>
+        </>
+        ) : null}
 
         <div>
           <label className="text-sm font-medium">
@@ -829,15 +882,16 @@ export function ProductForm({ mode, initial, countries }: Props) {
             dir="ltr"
           />
         </div>
+        {showLandingFields ? (
+        <>
         <div className="sm:col-span-2">
           <label className="text-sm font-medium">
             {a.productForm.description} — {a.productForm.langArabic}
           </label>
           {!isLandingSetup ? (
-            <p className="mt-1 text-xs text-[var(--muted)]">إلزامي: السطر الأول يُستخدم كوصف أساسي في الهبوط.</p>
+            <p className="mt-1 text-xs text-[var(--muted)]">السطر الأول يُستخدم كوصف أساسي في الهبوط.</p>
           ) : null}
           <textarea
-            required={!isLandingSetup}
             rows={4}
             className="mt-1 w-full admin-input"
             value={descriptionAr}
@@ -862,11 +916,10 @@ export function ProductForm({ mode, initial, countries }: Props) {
           </label>
           {!isLandingSetup ? (
             <p className="mt-1 text-xs text-[var(--muted)]">
-              إلزامي — اضغط Enter للانتقال إلى سطر جديد
+              اضغط Enter للانتقال إلى سطر جديد
             </p>
           ) : null}
           <textarea
-            required={!isLandingSetup}
             rows={3}
             className="mt-1 w-full resize-y whitespace-pre-wrap admin-input leading-relaxed"
             value={heroSubtitleAr}
@@ -890,9 +943,7 @@ export function ProductForm({ mode, initial, countries }: Props) {
         </div>
         <div className="sm:col-span-2">
           <label className="text-sm font-medium">نص زر الشراء — {a.productForm.langArabic}</label>
-          {!isLandingSetup ? <p className="mt-1 text-xs text-[var(--muted)]">إلزامي</p> : null}
           <input
-            required={!isLandingSetup}
             className="mt-1 w-full admin-input"
             value={ctaTextAr}
             onChange={(e) => setCtaTextAr(e.target.value)}
@@ -909,9 +960,7 @@ export function ProductForm({ mode, initial, countries }: Props) {
         </div>
         <div className="sm:col-span-2">
           <label className="text-sm font-medium">عنوان قسم المميزات — {a.productForm.langArabic}</label>
-          {!isLandingSetup ? <p className="mt-1 text-xs text-[var(--muted)]">إلزامي</p> : null}
           <input
-            required={!isLandingSetup}
             className="mt-1 w-full admin-input"
             value={featuresTitleAr}
             onChange={(e) => setFeaturesTitleAr(e.target.value)}
@@ -951,7 +1000,6 @@ export function ProductForm({ mode, initial, countries }: Props) {
             <p className="mt-1 text-xs text-[var(--muted)]">حد أدنى 3 أسطر</p>
           ) : null}
           <textarea
-            required={!isLandingSetup}
             rows={3}
             className="mt-1 w-full admin-input"
             value={statsArText}
@@ -978,7 +1026,6 @@ export function ProductForm({ mode, initial, countries }: Props) {
             <p className="mt-1 text-xs text-[var(--muted)]">حد أدنى 3 أسطر</p>
           ) : null}
           <textarea
-            required={!isLandingSetup}
             rows={4}
             className="mt-1 w-full admin-input"
             value={contactArText}
@@ -997,6 +1044,8 @@ export function ProductForm({ mode, initial, countries }: Props) {
             dir="ltr"
           />
         </div>
+        </>
+        ) : null}
         <div className="sm:col-span-2 rounded-xl border border-[var(--accent-muted)] bg-[var(--card)] p-4">
           <h3 className="text-sm font-semibold">{a.productForm.sectionPipeline}</h3>
           <p className="mt-1 text-xs text-[var(--muted)]">{a.productForm.sectionPipelineHint}</p>
@@ -1309,6 +1358,8 @@ export function ProductForm({ mode, initial, countries }: Props) {
             />
           ) : null}
         </div>
+        {showLandingFields ? (
+        <>
         <div>
           <label className="text-sm font-medium">{a.productForm.secondaryMediaType}</label>
           <select
@@ -1423,9 +1474,7 @@ export function ProductForm({ mode, initial, countries }: Props) {
 
         <div className="sm:col-span-2">
           <label className="text-sm font-medium">عنوان قسم التقييمات — {a.productForm.langArabic}</label>
-          {!isLandingSetup ? <p className="mt-1 text-xs text-[var(--muted)]">إلزامي</p> : null}
           <input
-            required={!isLandingSetup}
             className="mt-1 w-full admin-input"
             value={testimonialsTitleAr}
             onChange={(e) => setTestimonialsTitleAr(e.target.value)}
@@ -1442,9 +1491,7 @@ export function ProductForm({ mode, initial, countries }: Props) {
         </div>
         <div className="sm:col-span-2">
           <label className="text-sm font-medium">عنوان قسم الوسائط — {a.productForm.langArabic}</label>
-          {!isLandingSetup ? <p className="mt-1 text-xs text-[var(--muted)]">إلزامي</p> : null}
           <input
-            required={!isLandingSetup}
             className="mt-1 w-full admin-input"
             value={mediaCaptionAr}
             onChange={(e) => setMediaCaptionAr(e.target.value)}
@@ -1461,9 +1508,7 @@ export function ProductForm({ mode, initial, countries }: Props) {
         </div>
         <div className="sm:col-span-2">
           <label className="text-sm font-medium">عنوان الأسئلة الشائعة — {a.productForm.langArabic}</label>
-          {!isLandingSetup ? <p className="mt-1 text-xs text-[var(--muted)]">إلزامي</p> : null}
           <input
-            required={!isLandingSetup}
             className="mt-1 w-full admin-input"
             value={faqTitleAr}
             onChange={(e) => setFaqTitleAr(e.target.value)}
@@ -1533,9 +1578,7 @@ export function ProductForm({ mode, initial, countries }: Props) {
 
         <div className="sm:col-span-2">
           <label className="text-sm font-medium">عنوان قسم التواصل — {a.productForm.langArabic}</label>
-          {!isLandingSetup ? <p className="mt-1 text-xs text-[var(--muted)]">إلزامي</p> : null}
           <input
-            required={!isLandingSetup}
             className="mt-1 w-full admin-input"
             value={contactTitleAr}
             onChange={(e) => setContactTitleAr(e.target.value)}
@@ -1581,6 +1624,8 @@ export function ProductForm({ mode, initial, countries }: Props) {
         <ProductFormFaqsSection faqs={faqs} setFaqs={setFaqs} />
 
         <ProductFormSpecsSection specs={specs} setSpecs={setSpecs} />
+        </>
+        ) : null}
 
         <section className="sm:col-span-2 space-y-4 rounded-xl border border-dashed border-[var(--accent-muted)] bg-[var(--background)] p-4">
           <div>

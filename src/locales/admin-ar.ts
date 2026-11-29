@@ -158,6 +158,10 @@ export const adminAr = {
     markWinner: "فائزة",
     markFailed: "فاشلة",
     backToResearch: "إعادة إلى البحث",
+    whatsappLink: "واتساب",
+    whatsappOnlyBadge: "واتساب فقط",
+    landingChannelBadge: "صفحة هبوط",
+    landingIncompleteBadge: "صفحة غير مكتملة",
     emptyTab: "لا توجد منتجات في هذه الحالة.",
     statusUpdateFailed: "تعذر تحديث حالة المنتج",
     delete: "حذف",
@@ -687,6 +691,22 @@ export const adminAr = {
     sectionPipelineHint:
       "الحالة تحدد ظهور المنتج في الصفحة الرئيسية للمتجر (الفائزة فقط). التغييرات المسموحة: بحث ← فائزة أو فاشلة، فائزة ← فاشلة، فاشلة ← بحث. سعر التكلفة يُستخدم لحساب هامش COD في لوحة الإدارة.",
     testStatus: "حالة المنتج",
+    productDataTitle: "بيانات المنتج",
+    salesChannel: "قناة البيع",
+    salesChannelLanding: "صفحة هبوط",
+    salesChannelWhatsApp: "واتساب فقط",
+    salesChannelHint:
+      "واتساب فقط: لا صفحة عامة للمنتج ولا يظهر في المتجر، ورابطه يحوّل إلى الصفحة الرئيسية. يمكنك التبديل في أي وقت: محتوى صفحة الهبوط لا يُحذف أبداً ويعود كما كان.",
+    salesChannelAffiliateNote: "منتجات الشريك (COD Partner) تبقى بصفحة هبوط.",
+    whatsappOnlyBanner:
+      "هذا المنتج يُباع عبر واتساب فقط: لا صفحة عامة له، ورابطه يحوّل إلى الصفحة الرئيسية. حقول صفحة الهبوط مخفية، وتبقى قيمها محفوظة إن عدت إلى صفحة الهبوط.",
+    landingIncompleteTitle: "صفحة الهبوط غير مكتملة",
+    landingIncompleteBody:
+      "يُحفظ المنتج عادياً، لكن صفحته لن تُنشر للعملاء حتى تكتمل. الناقص:",
+    landingIncompleteAction: "إكمال صفحة الهبوط",
+    landingSectionTitle: "صفحة الهبوط (اختيارية)",
+    landingSectionHint:
+      "هذه الحقول لا تمنع حفظ المنتج. تُنشر الصفحة للعملاء فقط عندما تكتمل.",
     sourcingType: "نوع التوريد",
     sourcingTypeUnset: "— غير محدد —",
     sourcingLocal: "محلي",

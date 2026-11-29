@@ -8,7 +8,7 @@ import { formatMoney, resolveDisplayCurrency } from "@/lib/currency";
 import { codMarginPercent, sourcingTypeLabel } from "@/lib/product-pipeline";
 import { adminAr as a } from "@/locales/admin-ar";
 import { AdminPageHeader } from "@/components/admin/ui";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 
 type PageProps = { params: Promise<{ id: string }> };
 
@@ -34,6 +34,11 @@ export default async function LandingSetupPage({ params }: PageProps) {
 
   if (product.test_status === "failed") {
     notFound();
+  }
+  // WhatsApp products have no landing page to set up (migration 094); switch
+  // the product to «صفحة هبوط» from the edit screen first.
+  if (product.sales_channel === "whatsapp") {
+    redirect(`/admin/products/${id}/edit`);
   }
 
   const margin = codMarginPercent(

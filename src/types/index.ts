@@ -22,6 +22,9 @@ export type ProductSourcingType = "local" | "import";
 /** owned = we confirm/ship/deliver (COD, MRU). affiliate = COD Partner owns fulfillment. */
 export type FulfillmentType = "owned" | "affiliate";
 
+/** How a product is sold (migration 094). See src/lib/product-sales-channel.ts. */
+export type ProductSalesChannel = "landing_page" | "whatsapp";
+
 /** fixed = flat commission per shipped order. set_price = sell_price - cost_price - other_costs. */
 export type AffiliateCommissionType = "fixed" | "set_price";
 
@@ -125,6 +128,8 @@ export type ProductRow = {
   contact_lines_ar: string[];
   contact_lines_fr: string[];
   test_status: ProductTestingStatus;
+  /** landing_page (public page, shown once complete) or whatsapp (no public page; URL redirects home). */
+  sales_channel: ProductSalesChannel;
   created_at: string;
   /** Market this product belongs to. Mauritania for every owned product; admin-selected for affiliate. */
   country_id: string;

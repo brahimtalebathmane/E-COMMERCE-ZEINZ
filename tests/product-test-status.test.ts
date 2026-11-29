@@ -44,9 +44,13 @@ test("next statuses never include the current one", () => {
 });
 
 test("storefront eligibility: research and winner accept orders, failed refuses", () => {
-  assert.equal(canAcceptStoreOrder("research"), true);
-  assert.equal(canAcceptStoreOrder("winner"), true);
-  assert.equal(canAcceptStoreOrder("failed"), false);
+  assert.equal(canAcceptStoreOrder("research", "landing_page"), true);
+  assert.equal(canAcceptStoreOrder("winner", "landing_page"), true);
+  assert.equal(canAcceptStoreOrder("failed", "landing_page"), false);
+});
+
+test("storefront eligibility: a WhatsApp-only product never takes storefront orders", () => {
+  for (const s of PRODUCT_TEST_STATUSES) assert.equal(canAcceptStoreOrder(s, "whatsapp"), false, s);
 });
 
 test("landing page hidden only for failed", () => {

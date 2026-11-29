@@ -1,4 +1,7 @@
 import { headers } from "next/headers";
+import { isProductPagePublished, parseProductSalesChannel } from "@/lib/product-sales-channel";
+import { parseProductTestStatus } from "@/lib/product-test-status";
+import { LANDING_COMPLETENESS_COLUMNS, type LandingCompletenessInput } from "@/lib/landing-completeness";
 import { MetaPixelRuntime } from "@/components/MetaPixelRuntime";
 import { MetaPixelLandingScript } from "@/components/MetaPixelLandingScript";
 import {
@@ -87,9 +90,11 @@ export default async function HomePage() {
   let productsQuery = supabase
     .from("products_public")
     .select(
-      "name_ar, name_fr, hero_subtitle_ar, hero_subtitle_fr, slug, discount_price, price, media_type, media_url, testimonials_ar, testimonials_fr, country_id",
+      `name_fr, hero_subtitle_fr, slug, discount_price, media_type, testimonials_fr, country_id, test_status, sales_channel, ${LANDING_COMPLETENESS_COLUMNS}`,
     )
-    .eq("test_status", "winner");
+    .eq("test_status", "winner")
+    // WhatsApp products have no page to link to (migration 094).
+    .eq("sales_channel", "landing_page");
 
   // Only filter when a country was both detected AND matches a configured
   // row — an inconclusive detection or an unconfigured country (most of the
@@ -101,9 +106,18 @@ export default async function HomePage() {
 
   const { data } = await productsQuery.order("created_at", { ascending: false });
 
-  const products = (data ?? []).map((row) =>
-    normalizeCatalogRow(row as Record<string, unknown>, countryCurrencyById),
-  );
+  // Only products whose landing page is published (complete): never link to
+  // an incomplete page.
+  const products = ((data ?? []) as unknown as Record<string, unknown>[])
+    .filter((row) =>
+      isProductPagePublished({
+        ...(row as LandingCompletenessInput),
+        price: Number(row.price),
+        test_status: parseProductTestStatus(row.test_status),
+        sales_channel: parseProductSalesChannel(row.sales_channel),
+      }),
+    )
+    .map((row) => normalizeCatalogRow(row, countryCurrencyById));
 
   return (
     <>

@@ -4,6 +4,12 @@ import { ProductsAdminView } from "./ProductsAdminView";
 import type { AdminProductPipelineRow } from "./types";
 import type { ProductSourcingType } from "@/types";
 import { parseProductTestStatus } from "@/lib/product-test-status";
+import { isProductPagePublished, parseProductSalesChannel } from "@/lib/product-sales-channel";
+import {
+  isLandingPageComplete,
+  LANDING_COMPLETENESS_COLUMNS,
+  type LandingCompletenessInput,
+} from "@/lib/landing-completeness";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +19,9 @@ function mapPipelineRow(row: Record<string, unknown>): AdminProductPipelineRow {
   const sourcingRaw = row.sourcing_type;
   const sourcing_type: ProductSourcingType | null =
     sourcingRaw === "local" || sourcingRaw === "import" ? sourcingRaw : null;
+
+  const sales_channel = parseProductSalesChannel(row.sales_channel);
+  const completeness = { ...(row as LandingCompletenessInput), price: Number(row.price ?? 0) };
 
   return {
     id: String(row.id),
@@ -27,6 +36,9 @@ function mapPipelineRow(row: Record<string, unknown>): AdminProductPipelineRow {
     sourcing_type,
     sourcing_link: String(row.sourcing_link ?? ""),
     test_status,
+    sales_channel,
+    landing_complete: isLandingPageComplete(completeness),
+    page_published: isProductPagePublished({ ...completeness, test_status, sales_channel }),
   };
 }
 
@@ -38,7 +50,7 @@ export default async function AdminProductsPage() {
   const { data: products } = await supabase
     .from("products")
     .select(
-      "id, name_ar, slug, price, discount_price, cost_price, media_url, media_type, sourcing_type, sourcing_link, test_status, created_at",
+      `id, slug, discount_price, cost_price, media_type, sourcing_type, sourcing_link, test_status, sales_channel, created_at, ${LANDING_COMPLETENESS_COLUMNS}`,
     )
     .eq("country_id", selectedCountryId)
     .is("deleted_at", null)

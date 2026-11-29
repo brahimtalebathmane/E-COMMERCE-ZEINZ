@@ -12,11 +12,10 @@ import {
   getProductByOldSlug,
   getProductBySlug,
 } from "@/lib/products";
-import { isLandingVisible } from "@/lib/product-test-status";
+import { productPageOutcome } from "@/lib/product-sales-channel";
 import { buildPublicProductUrl } from "@/lib/site-url";
-import type { ProductTestingStatus } from "@/types";
 import type { Metadata } from "next";
-import { notFound, permanentRedirect } from "next/navigation";
+import { notFound, permanentRedirect, redirect } from "next/navigation";
 
 /**
  * ISR instead of force-dynamic: ad clicks now hit cached HTML (no per-request
@@ -39,7 +38,7 @@ type PageProps = { params: Promise<{ slug: string }> };
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { slug } = await params;
   const found = await getProductBySlug(slug);
-  if (!found || !isLandingVisible(found.test_status as ProductTestingStatus)) {
+  if (!found || productPageOutcome(found).kind !== "render") {
     return {};
   }
   const url = buildPublicProductUrl(found.slug);
@@ -64,17 +63,21 @@ export default async function ProductPage({ params }: PageProps) {
   if (!found) {
     const legacy = await getProductByOldSlug(slug);
     if (legacy) {
-      if (!isLandingVisible(legacy.test_status as ProductTestingStatus)) {
-        notFound();
-      }
+      const legacyOutcome = productPageOutcome(legacy);
+      if (legacyOutcome.kind === "not_found") notFound();
+      // An old URL of a WhatsApp product or an incomplete page goes home.
+      if (legacyOutcome.kind === "home") redirect("/");
       permanentRedirect(`/${legacy.slug}`);
     }
     notFound();
   }
 
-  if (!isLandingVisible(found.test_status)) {
-    notFound();
-  }
+  const outcome = productPageOutcome(found);
+  if (outcome.kind === "not_found") notFound();
+  // WhatsApp products have no public page, and an incomplete landing page is
+  // never published (migration 094): temporary redirect to the homepage, so
+  // switching back to a complete landing page works at once.
+  if (outcome.kind === "home") redirect("/");
 
   const productContent = {
     productId: found.id,

@@ -233,6 +233,13 @@ test("failed product: 403, nothing inserted", async () => {
   assert.equal(db.rows("orders").length, 0);
 });
 
+test("WhatsApp-only product: storefront order refused (403), nothing inserted", async () => {
+  db.rows("products").find((p) => p.id === OWNED_PRODUCT)!.sales_channel = "whatsapp";
+  const res = await POST(request({ product_id: OWNED_PRODUCT, customer_name: "Ali", phone: "+22246123456" }));
+  assert.equal(res.status, 403);
+  assert.equal(db.rows("orders").length, 0);
+});
+
 test("archived product: 404, nothing inserted", async () => {
   db.rows("products").find((p) => p.id === OWNED_PRODUCT)!.deleted_at = new Date().toISOString();
   const res = await POST(request({ product_id: OWNED_PRODUCT, customer_name: "Ali", phone: "+22246123456" }));

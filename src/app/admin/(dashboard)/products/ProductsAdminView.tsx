@@ -23,6 +23,7 @@ import {
   type PipelineTabId,
 } from "@/lib/product-pipeline";
 import { isLandingVisible, nextProductTestStatuses } from "@/lib/product-test-status";
+import { productWhatsAppUrl } from "@/lib/product-sales-channel";
 import type { ProductTestingStatus } from "@/types";
 
 type Props = {
@@ -123,6 +124,29 @@ function EditDeleteActions({
   );
 }
 
+/** Sales channel badge (migration 094), plus a warning when the landing page is incomplete. */
+function SalesChannelBadges({ row }: { row: AdminProductPipelineRow }) {
+  if (row.sales_channel === "whatsapp") {
+    return (
+      <AdminBadge hue="emerald" size="sm">
+        {a.pipeline.whatsappOnlyBadge}
+      </AdminBadge>
+    );
+  }
+  return (
+    <span className="inline-flex flex-wrap gap-1">
+      <AdminBadge hue="sky" size="sm">
+        {a.pipeline.landingChannelBadge}
+      </AdminBadge>
+      {!row.landing_complete ? (
+        <AdminBadge hue="amber" size="sm">
+          {a.pipeline.landingIncompleteBadge}
+        </AdminBadge>
+      ) : null}
+    </span>
+  );
+}
+
 function PipelineActions({
   row,
   tab,
@@ -138,11 +162,12 @@ function PipelineActions({
   onStatus: (id: string, status: ProductTestingStatus) => void;
   onDelete: (id: string) => void;
 }) {
-  const canViewLanding = Boolean(row.slug) && isLandingVisible(row.test_status);
+  const canViewLanding = Boolean(row.slug) && row.page_published;
+  const isWhatsAppOnly = row.sales_channel === "whatsapp";
 
   return (
     <div className="flex w-full flex-wrap items-stretch gap-2 sm:items-center sm:justify-end">
-      {tab === "research" ? (
+      {!isWhatsAppOnly && tab !== "failed" && (tab === "research" || !row.landing_complete) ? (
         <AdminLinkButton
           href={`/admin/products/${row.id}/landing-setup`}
           variant="primary"
@@ -196,6 +221,17 @@ function PipelineActions({
           rel="noopener noreferrer"
         >
           {a.products.view}
+        </AdminLinkButton>
+      ) : null}
+      {isWhatsAppOnly && isLandingVisible(row.test_status) ? (
+        <AdminLinkButton
+          href={productWhatsAppUrl(row.name_ar)}
+          variant="sm-ghost"
+          className="flex-1 sm:flex-none"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          {a.pipeline.whatsappLink}
         </AdminLinkButton>
       ) : null}
       <EditDeleteActions row={row} busy={busy} deletingId={deletingId} onDelete={onDelete} />
@@ -345,6 +381,9 @@ export function ProductsAdminView({ products, currency }: Props) {
                   <ProductThumb row={p} />
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-semibold text-[var(--foreground)]">{p.name_ar}</p>
+                    <div className="mt-0.5">
+                      <SalesChannelBadges row={p} />
+                    </div>
                     {tab === "research" ? (
                       <p className="mt-0.5 text-xs text-[var(--muted)]">
                         {sourcingTypeLabel(p.sourcing_type)}
@@ -414,7 +453,12 @@ export function ProductsAdminView({ products, currency }: Props) {
                         <td className="px-4 py-3">
                           <ProductThumb row={p} />
                         </td>
-                        <td className="px-4 py-3 font-medium">{p.name_ar}</td>
+                        <td className="px-4 py-3 font-medium">
+                          {p.name_ar}
+                          <span className="ms-2 align-middle">
+                            <SalesChannelBadges row={p} />
+                          </span>
+                        </td>
                         <td className="px-4 py-3 whitespace-nowrap tabular-nums" dir="ltr">
                           {price(p)}
                         </td>
@@ -435,7 +479,12 @@ export function ProductsAdminView({ products, currency }: Props) {
                       </tr>
                     ) : (
                       <tr key={p.id} className="transition hover:bg-[var(--fill)]">
-                        <td className="px-4 py-3 font-medium">{p.name_ar}</td>
+                        <td className="px-4 py-3 font-medium">
+                          {p.name_ar}
+                          <span className="ms-2 align-middle">
+                            <SalesChannelBadges row={p} />
+                          </span>
+                        </td>
                         <td className="px-4 py-3 font-mono text-xs text-[var(--muted)]" dir="ltr">
                           {p.slug}
                         </td>

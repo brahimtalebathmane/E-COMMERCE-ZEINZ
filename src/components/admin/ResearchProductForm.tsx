@@ -9,7 +9,8 @@ import {
 } from "@/app/admin/(dashboard)/products/actions";
 import type { ResearchProductPayload } from "@/app/admin/(dashboard)/products/research-types";
 import { adminAr as a } from "@/locales/admin-ar";
-import type { ProductAdminRow, ProductSourcingType } from "@/types";
+import { SalesChannelToggle } from "@/components/admin/SalesChannelToggle";
+import type { ProductSalesChannel, ProductAdminRow, ProductSourcingType } from "@/types";
 import { codMarginPercent } from "@/lib/product-pipeline";
 import { formatPrice } from "@/lib/currency";
 
@@ -38,6 +39,12 @@ export function ResearchProductForm({ mode, initial }: Props) {
     initial?.sourcing_type ?? "local",
   );
   const [sourcingLink, setSourcingLink] = useState(initial?.sourcing_link ?? "");
+  // New products are owned and in the local-operations market (Mauritania),
+  // where products sell through WhatsApp: «واتساب فقط» is preselected. The server applies
+  // the same default when nothing is sent.
+  const [salesChannel, setSalesChannel] = useState<ProductSalesChannel>(
+    initial?.sales_channel ?? "whatsapp",
+  );
   const [uploading, setUploading] = useState(false);
 
   const priceNum = Number.parseFloat(price);
@@ -80,6 +87,7 @@ export function ResearchProductForm({ mode, initial }: Props) {
       cost_price: Number.parseFloat(costPrice),
       sourcing_type: sourcingType,
       sourcing_link: sourcingLink.trim(),
+      sales_channel: salesChannel,
     };
   }
 
@@ -227,6 +235,8 @@ export function ResearchProductForm({ mode, initial }: Props) {
           ) : null}
         </p>
       ) : null}
+
+      <SalesChannelToggle value={salesChannel} onChange={setSalesChannel} />
 
       <div>
         <label className="text-sm font-medium">{a.researchForm.sourcingType}</label>

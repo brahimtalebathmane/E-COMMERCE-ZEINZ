@@ -10,6 +10,7 @@ import {
   isProductTestStatus,
   parseProductTestStatus,
 } from "@/lib/product-test-status";
+import { defaultSalesChannel } from "@/lib/product-sales-channel";
 
 function statusChangeError(from: unknown, to: ProductTestingStatus): string | null {
   return canChangeProductTestStatus(parseProductTestStatus(from), to)
@@ -70,10 +71,10 @@ function clampLimit(value: unknown, fallback: number, max: number): number {
 }
 
 const PRODUCT_SUMMARY_COLUMNS =
-  "id, name_ar, slug, price, discount_price, test_status, created_at";
+  "id, name_ar, slug, price, discount_price, test_status, sales_channel, created_at";
 
 const PRODUCT_DETAIL_COLUMNS =
-  "id, name_ar, name_fr, slug, price, discount_price, cost_price, currency, description_ar, description_fr, hero_subtitle_ar, header_bar_text_ar, cta_text_ar, meta_pixel_id, whatsapp_message_template, test_status, sourcing_type, sourcing_link, media_type, media_url, created_at";
+  "id, name_ar, name_fr, slug, price, discount_price, cost_price, currency, description_ar, description_fr, hero_subtitle_ar, header_bar_text_ar, cta_text_ar, meta_pixel_id, whatsapp_message_template, test_status, sales_channel, sourcing_type, sourcing_link, media_type, media_url, created_at";
 
 const ORDER_SUMMARY_COLUMNS =
   "id, customer_name, phone, total_price, currency, status, created_at, product_id, products!inner(country_id)";
@@ -145,8 +146,21 @@ async function createProduct(ctx: AdminToolContext, args: ToolResult): Promise<T
     return fail(e instanceof Error ? e.message : "Could not allocate slug.");
   }
 
+  // Same default as the new-product form: WhatsApp only for an owned product
+  // in the local-operations market (the products table defaults to owned).
+  const { data: scopeCountry } = await ctx.supabase
+    .from("countries_public")
+    .select("has_local_operations")
+    .eq("id", ctx.countryId)
+    .maybeSingle();
+  const salesChannel = defaultSalesChannel({
+    hasLocalOperations: scopeCountry?.has_local_operations === true,
+    fulfillmentType: "owned",
+  });
+
   const insert = {
     country_id: ctx.countryId,
+    sales_channel: salesChannel,
     default_language: "ar" as const,
     brand_color: BRAND_COLOR,
     logo_url: "",

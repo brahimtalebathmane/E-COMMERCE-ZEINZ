@@ -15,6 +15,7 @@ import type {
   FAQ,
   Spec,
   ProductTestingStatus,
+  ProductSalesChannel,
   ProductSourcingType,
   FulfillmentType,
   AffiliateCommissionType,
@@ -26,6 +27,7 @@ import {
   isProductTestStatus,
   parseProductTestStatus,
 } from "@/lib/product-test-status";
+import { defaultSalesChannel, isProductSalesChannel, resolveSalesChannel } from "@/lib/product-sales-channel";
 import {
   validateProductMediaUrls,
   type MediaUrlFieldEntry,
@@ -122,6 +124,7 @@ export type ProductPayload = {
   sticky_footer_cta_text_color: string;
   sticky_footer_show_timer: boolean;
   test_status: ProductTestingStatus;
+  sales_channel: ProductSalesChannel;
   sourcing_type: ProductSourcingType | null;
   sourcing_link: string;
   cost_price: number | null;
@@ -149,10 +152,6 @@ function assertStatusChangeAllowed(from: unknown, to: ProductTestingStatus) {
 
 function trimText(v: string): string {
   return v.trim();
-}
-
-function trimList(items: string[]): string[] {
-  return items.map((item) => item.trim()).filter(Boolean);
 }
 
 /** Free text by design — only trims and caps length so it can't break the sticky-footer layout; empty becomes null (fall back to the country ISO currency). */
@@ -184,54 +183,22 @@ function validateResearchProductPayload(payload: ResearchProductPayload) {
   }
 }
 
-function validateLandingProductPayload(payload: ProductPayload) {
-  const requiredText = [
-    payload.name_ar,
-    payload.hero_subtitle_ar,
-    payload.cta_text_ar,
-    payload.features_title_ar,
-    payload.testimonials_title_ar,
-    payload.media_caption_ar,
-    payload.faq_title_ar,
-    payload.contact_title_ar,
-    payload.description_ar,
-  ].map(trimText);
-
-  if (requiredText.some((field) => field.length === 0)) {
-    throw new Error("Please fill all required Arabic landing section fields.");
+/**
+ * Create / edit product: core fields only (name, main media, price, formats).
+ * Never requires landing page content (migration 094): a landing page is
+ * optional and only decides whether the public page is published
+ * (src/lib/landing-completeness.ts).
+ */
+function validateCoreProductPayload(payload: ProductPayload) {
+  if (!trimText(payload.name_ar)) {
+    throw new Error("اسم المنتج مطلوب.");
   }
-
   if (!trimText(payload.media_url)) {
-    throw new Error("Primary media URL is required.");
+    throw new Error("الصورة أو الفيديو الرئيسي مطلوب.");
   }
-
   if (!Number.isFinite(payload.price) || payload.price <= 0) {
-    throw new Error("Price must be greater than zero.");
+    throw new Error("السعر يجب أن يكون أكبر من صفر.");
   }
-
-  if (
-    payload.discount_price != null &&
-    (!Number.isFinite(payload.discount_price) || payload.discount_price <= 0)
-  ) {
-    throw new Error("Discount price must be a valid positive number.");
-  }
-
-  if (trimList(payload.features_ar).length < 4) {
-    throw new Error("Please provide at least 4 Arabic feature items.");
-  }
-  if (trimList(payload.testimonials_ar.map((t) => `${t.name} ${t.quote}`)).length < 4) {
-    throw new Error("Please provide at least 4 Arabic testimonials.");
-  }
-  if (trimList(payload.faqs_ar.map((f) => `${f.q} ${f.a}`)).length < 4) {
-    throw new Error("Please provide at least 4 Arabic FAQ items.");
-  }
-  if (trimList(payload.stats_ar).length < 3) {
-    throw new Error("Please provide at least 3 Arabic stats items.");
-  }
-  if (trimList(payload.contact_lines_ar).length < 3) {
-    throw new Error("Please provide at least 3 Arabic contact lines.");
-  }
-
   validateLandingProductPayloadFormats(payload);
 }
 
@@ -245,6 +212,10 @@ function validateLandingSetupPayload(payload: ProductPayload) {
 }
 
 function validateLandingProductPayloadFormats(payload: ProductPayload) {
+  if (payload.sales_channel != null && !isProductSalesChannel(payload.sales_channel)) {
+    throw new Error("قناة البيع غير صالحة.");
+  }
+
   if (
     payload.discount_price != null &&
     (!Number.isFinite(payload.discount_price) || payload.discount_price <= 0)
@@ -405,6 +376,7 @@ async function assertCountryChangeAllowed(
 async function pipelineFieldsFromPayload(supabase: SupabaseClient, payload: ProductPayload) {
   return {
     test_status: payload.test_status,
+    sales_channel: resolveSalesChannel(payload.sales_channel, payload.fulfillment_type),
     sourcing_type: payload.sourcing_type,
     sourcing_link: payload.sourcing_link.trim(),
     cost_price: payload.cost_price,
@@ -539,6 +511,11 @@ function researchInsertDefaults(
     sticky_footer_cta_text_color: "",
     sticky_footer_show_timer: true,
     test_status: "research" as const,
+    // Research products are owned and in the local-operations market (country
+    // resolved above): their ads go to WhatsApp unless the form says otherwise.
+    sales_channel: isProductSalesChannel(payload.sales_channel)
+      ? payload.sales_channel
+      : defaultSalesChannel({ hasLocalOperations: true, fulfillmentType: "owned" }),
     sourcing_type: payload.sourcing_type,
     sourcing_link: payload.sourcing_link.trim(),
     cost_price: payload.cost_price,
@@ -605,7 +582,7 @@ export async function updateResearchProductAction(
 }
 
 export async function createProductAction(payload: ProductPayload) {
-  validateLandingProductPayload(payload);
+  validateCoreProductPayload(payload);
   await assertProductMediaUrlsValid(payload);
   const { supabase } = await assertPermission(PERMISSIONS.manage_products);
 
@@ -920,7 +897,7 @@ export async function updateProductAction(
   payload: ProductPayload,
 ): Promise<ProductActionResult> {
   try {
-    validateLandingProductPayload(payload);
+    validateCoreProductPayload(payload);
     await assertProductMediaUrlsValid(payload);
     const { supabase } = await assertPermission(PERMISSIONS.manage_products);
 
