@@ -75,6 +75,48 @@ export function productMessageNames(rules: Pick<BotRule, "title" | "content">[],
   return out;
 }
 
+/** Arabic words compared loosely: no "ال", final ة/ه and ى/ي unified, alef forms unified. */
+function looseWords(text: string | null | undefined): string[] {
+  return normalizeForMatch(text)
+    .toLowerCase()
+    .replace(/[أإآ]/g, "ا")
+    .replace(/ى/g, "ي")
+    .split(/[^\p{L}\p{N}]+/u)
+    .map((w) => w.replace(/^(و|ف|ب)?ال(?=\p{L}{3})/u, "").replace(/[ةه]$/u, ""))
+    .filter((w) => w.length >= 3);
+}
+
+/**
+ * The catalog product an ad is about, read from its texts (welcome message,
+ * headline, body). Each product name (catalog or message name) scores the share
+ * of its words found in the ad (a word may carry a suffix: "سيارتك" ⊃ "سيار");
+ * the best score wins if it is at least 0.6 and alone at the top. Null when unsure.
+ * The ad body named the product in 8 chats where the bot asked "أي منتج شاهدت؟"
+ * (the welcome text was Meta's generic "Welcome! Please fill out the form").
+ */
+export function adProductId(
+  adTexts: Array<string | null | undefined>,
+  products: Pick<BotProduct, "id" | "name_ar">[],
+  messageNames: Map<string, string>,
+): string | null {
+  const words = looseWords(adTexts.filter(Boolean).join(" \n "));
+  if (!words.length) return null;
+  const scores = products.map((p) => {
+    let best = 0;
+    for (const name of [p.name_ar, messageNames.get(p.id)]) {
+      const nameWords = looseWords(name);
+      if (!nameWords.length) continue;
+      const hit = nameWords.filter((n) => words.some((w) => w === n || (n.length >= 4 && w.startsWith(n)))).length;
+      best = Math.max(best, hit / nameWords.length);
+    }
+    return { id: p.id, score: best };
+  });
+  scores.sort((a, b) => b.score - a.score);
+  if (!scores.length || scores[0].score < 0.6) return null;
+  if (scores.length > 1 && scores[1].score === scores[0].score) return null;
+  return scores[0].id;
+}
+
 /** The product a reply talks about: its catalog name or its message name appears in the text. */
 export function productMentioned(
   text: string,

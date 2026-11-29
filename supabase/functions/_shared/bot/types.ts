@@ -47,6 +47,8 @@ export type BotConversation = {
   ad_headline?: string | null;
   /** The ad's automatic welcome message, shown before the customer's first message (092). */
   ad_welcome?: string | null;
+  /** The ad's text (ad_source.body, 095): names the product when the welcome text is Meta's generic one. */
+  ad_body?: string | null;
   /** Product shown or ordered last in this chat (089). */
   product_id?: string | null;
   /** The customer stopped promotions (086): no upsell offer (091). */

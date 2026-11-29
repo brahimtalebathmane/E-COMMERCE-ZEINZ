@@ -10,10 +10,27 @@ import type { BotLanguage, BotProduct } from "./types.ts";
 /** Phrases the shop never wants in a reply (promises it does not make, English boilerplate). */
 export const BANNED_PHRASES = ["24 ساعة", "24h", "معاينة", "تجربته قبل", "Thanks for reaching out"];
 
-/** WhatsApp formatting: **x** → *x*, no runs of blank lines, no trailing spaces. */
+/** History tags the model must never copy into a reply. */
+const HISTORY_TAGS = ["[موظف]", "[رسالة آلية]"]; // [موظف], [رسالة آلية]
+/** Template names of the shop rules (they must not reach the customer). */
+const TEMPLATE_NAMES = ["الرد الأول", "سطر الطلب", "التأكيد في"]; // الرد الأول, سطر الطلب, التأكيد في
+/** "عنوان:" — the label of a template in the shop rules. */
+const TITLE_LABEL = "عنوان:";
+
+/**
+ * WhatsApp formatting: **x** → *x*, no runs of blank lines, no trailing spaces.
+ * A template label the model copied at the start of a line ("[السعر]",
+ * "[الاعتراض]", "[موقع]", "عنوان: …" — 8 replies on 2026-11-27/28) is removed;
+ * « » marks are dropped (their text stays).
+ */
 export function cleanReply(text: string): string {
   return text
     .replace(/\r\n/g, "\n")
+    .split("\n")
+    .filter((line) => !line.trim().startsWith(TITLE_LABEL))
+    .map((line) => (HISTORY_TAGS.some((t) => line.includes(t)) ? line : line.replace(/^(\s*)\[[^\]\n]{1,30}\]\s*/, "$1")))
+    .join("\n")
+    .replace(/[«»]/g, "")
     .replace(/\*\*([^*\n]+?)\*\*/g, "*$1*")
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
@@ -50,6 +67,10 @@ export function replyProblem(
   text: string,
   opts: { language: BotLanguage; customerName?: string | null; products: Pick<BotProduct, "name_ar" | "name_fr">[] },
 ): string | null {
+  if (!text.trim()) return "it was empty (only a template label)";
+  if (HISTORY_TAGS.some((t) => text.includes(t))) return "it copies the conversation's [team] tags and lines; write your own reply";
+  if (/[[\]«»]/.test(text)) return "it contains brackets [ ] or « », which the shop rules forbid";
+  if (text.includes(TITLE_LABEL) || TEMPLATE_NAMES.some((n) => text.includes(n))) return "it contains a template name or the word عنوان:, which the shop rules forbid";
   const lower = text.toLowerCase();
   const phrase = BANNED_PHRASES.find((p) => lower.includes(p.toLowerCase()));
   if (phrase) return `it contains "${phrase}", which the shop rules do not allow`;

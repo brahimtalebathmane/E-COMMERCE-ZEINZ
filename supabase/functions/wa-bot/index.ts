@@ -34,6 +34,33 @@ function log(message: string, fields?: Record<string, unknown>) {
   console.log(JSON.stringify({ fn: "wa-bot", message, ...fields }));
 }
 
+/** Photo checks, cached per URL for 10 minutes (one product photo is sent to many chats). */
+const imageChecks = new Map<string, { ok: boolean; at: number }>();
+const IMAGE_CHECK_TTL_MS = 10 * 60 * 1000;
+const WHATSAPP_IMAGE_TYPES = new Set(["image/jpeg", "image/png"]);
+
+/**
+ * Can WhatsApp download this photo? A HEAD request (3 s): 200 and JPEG/PNG.
+ * A network error or timeout on our side counts as OK (the send decides).
+ */
+async function imageOk(url: string): Promise<boolean> {
+  const hit = imageChecks.get(url);
+  if (hit && Date.now() - hit.at < IMAGE_CHECK_TTL_MS) return hit.ok;
+  let ok = true;
+  try {
+    const res = await fetch(url, { method: "HEAD", redirect: "follow", signal: AbortSignal.timeout(3_000) });
+    const type = (res.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+    // Missing / refused links (4xx) and non-JPEG/PNG files fail; a host that refuses HEAD (405) or is busy passes.
+    const gone = res.status >= 400 && res.status < 500 && res.status !== 405 && res.status !== 429;
+    ok = !gone && !(res.ok && type !== "" && !WHATSAPP_IMAGE_TYPES.has(type));
+    if (!ok) log("bot: photo check failed", { url, status: res.status, contentType: type });
+  } catch {
+    ok = true;
+  }
+  imageChecks.set(url, { ok, at: Date.now() });
+  return ok;
+}
+
 function buildDeps(): { bot: BotDeps | null; missing: string[] } {
   const missing = REQUIRED.filter((name) => !env(name));
   if (missing.length) return { bot: null, missing };
@@ -56,6 +83,7 @@ function buildDeps(): { bot: BotDeps | null; missing: string[] } {
       now: () => Date.now(),
       newId: () => crypto.randomUUID(),
       log,
+      imageOk,
     },
   };
 }
