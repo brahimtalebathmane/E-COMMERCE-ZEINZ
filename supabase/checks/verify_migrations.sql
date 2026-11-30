@@ -530,7 +530,20 @@ with c(num, file, kind, obj, detail, extra) as (values
   ('096','096_lock_marketing_audience_functions.sql','anon_no_exec','public.marketing_audience_confirmed(uuid, uuid)',null,null),
   ('096','096_lock_marketing_audience_functions.sql','anon_no_exec','public.marketing_shipped_phones(uuid[])',null,null),
   ('096','096_lock_marketing_audience_functions.sql','fn_config','treasury_today',null,'search_path=public'),
-  ('096','096_lock_marketing_audience_functions.sql','fn_config','set_updated_at',null,'search_path=public')
+  ('096','096_lock_marketing_audience_functions.sql','fn_config','set_updated_at',null,'search_path=public'),
+  -- 097
+  ('097','097_wa_upsell_on_confirm.sql','extension','pg_net',null,null),
+  ('097','097_wa_upsell_on_confirm.sql','nullable','wa_upsell_events','offer_id',null),
+  ('097','097_wa_upsell_on_confirm.sql','constraint','wa_upsell_events','wa_upsell_events_status_check','%skipped_window%'),
+  ('097','097_wa_upsell_on_confirm.sql','constraint','wa_upsell_events','wa_upsell_events_offer_required',null),
+  ('097','097_wa_upsell_on_confirm.sql','index','wa_upsell_events_order_once',null,null),
+  ('097','097_wa_upsell_on_confirm.sql','fn_body','wa_upsell_record_sent',null,'%r.status = ''confirmed''%'),
+  ('097','097_wa_upsell_on_confirm.sql','fn_body','wa_bot_run_context',null,'%(''pending'', ''confirmed'')%'),
+  ('097','097_wa_upsell_on_confirm.sql','function','wa_upsell_confirmed_context',null,null),
+  ('097','097_wa_upsell_on_confirm.sql','function','wa_upsell_record_skip',null,null),
+  ('097','097_wa_upsell_on_confirm.sql','trigger','trg_orders_wa_upsell_on_confirm',null,null),
+  ('097','097_wa_upsell_on_confirm.sql','anon_no_exec','public.wa_upsell_record_skip(uuid, uuid, text, uuid)',null,null),
+  ('097','097_wa_upsell_on_confirm.sql','anon_no_exec','public.wa_upsell_confirmed_context(uuid)',null,null)
 ),
 notes(file, note) as (values
   ('004_product_whatsapp_e164.sql', 'Was deleted from the repo; restored from git 2026-10-06.'),

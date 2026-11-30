@@ -60,14 +60,18 @@ export function validateUpsellOffer(input: UpsellOfferInput, sellable: ReadonlyS
   };
 }
 
-export type UpsellEventRow = { offer_id: string; status: string; added_revenue: number | string };
+export type UpsellEventRow = { offer_id: string | null; status: string; added_revenue: number | string };
 
 export type UpsellStats = { sent: number; accepted: number; declined: number; conversionPct: number; addedRevenue: number };
 
-/** Per offer: sent (all offers sent), accepted, declined, conversion = accepted / sent, revenue added by acceptances. */
+/**
+ * Per offer: sent (all offers sent), accepted, declined, conversion = accepted / sent, revenue added by acceptances.
+ * Skips (status skipped_*, 097: window closed, opted out, no offer, cancelled) are not offers sent.
+ */
 export function upsellStats(events: UpsellEventRow[]): Map<string, UpsellStats> {
   const out = new Map<string, UpsellStats>();
   for (const e of events) {
+    if (!e.offer_id || !["sent", "accepted", "declined"].includes(e.status)) continue;
     const s = out.get(e.offer_id) ?? { sent: 0, accepted: 0, declined: 0, conversionPct: 0, addedRevenue: 0 };
     s.sent += 1;
     if (e.status === "accepted") {

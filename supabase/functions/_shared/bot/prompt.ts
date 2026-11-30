@@ -99,7 +99,7 @@ export function buildFacts(
   lines.push(`- Orders already created in this conversation: ${extras.orders.length ? extras.orders.join("; ") : "none"}`);
   if (extras.upsell) {
     lines.push(
-      `- Add-on offer sent after the order, waiting for the answer: ${extras.upsell}. If the customer accepts it, call accept_upsell, then confirm the new total. If they refuse it, call decline_upsell. If they write about something else, ignore the offer.`,
+      `- Add-on offer sent after the team confirmed the order, waiting for the answer: ${extras.upsell}. If the customer accepts it, call accept_upsell, then confirm the new total. If they refuse it, call decline_upsell. If they write about something else, ignore the offer.`,
     );
   }
   lines.push(`- Reply in: ${language === "fr" ? "French" : "Arabic"}`);

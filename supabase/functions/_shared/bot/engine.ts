@@ -718,21 +718,9 @@ async function lockedRun(
     return { outcome: "failed", reason: sent.error, runId };
   }
 
-  // Right after the confirmed order: at most one add-on offer (never to a staff
-  // chat, a promotions opt-out, or for a product already in the order).
-  const upsellIds: string[] = [];
-  if (fx.orderId && fx.orderProductId && !conv.marketing_opt_out && !now?.conversation.marketing_opt_out) {
-    const offered = await sendUpsell(conv, ctx, fx.orderId, fx.orderProductId, language, runId, deps).catch((e) => {
-      deps.log("bot: upsell failed", { conversationId: convId, error: errorText(e) });
-      return null;
-    });
-    if (offered) {
-      upsellIds.push(...offered.messageIds);
-      toolCalls.push({ name: "upsell_offer", input: { offer_id: offered.offerId, order_id: fx.orderId }, ok: true, result: `sent at ${offered.price}` });
-      mark("upsell_ms");
-    }
-  }
-  await finish(runRecord({ ...base, ...usageFields(result), outcome: "replied", tool_calls: toolCalls }), [...sent.messageIds, ...upsellIds], voiceFlag);
+  // The add-on offer is never sent during the chat: it goes once the team
+  // confirms the order (trigger 097 -> wa-bot action "upsell_confirmed", upsell.ts).
+  await finish(runRecord({ ...base, ...usageFields(result), outcome: "replied", tool_calls: toolCalls }), sent.messageIds, voiceFlag);
   await tellTeam();
   return { outcome: "replied", runId, reply: result.reply };
 }
@@ -769,21 +757,21 @@ export function upsellText(message: string, price: number, usualPrice: number, l
   return lines.join("\n");
 }
 
-/** Records the offer for this order (at most once), then sends the photo, then the text. */
-async function sendUpsell(
+/**
+ * Records the offer for this order (at most once), then sends the photo, then
+ * the text. null = not recorded (already offered, order no longer open).
+ * Called only after the team confirmed the order (upsell.ts, 097).
+ */
+export async function sendUpsell(
   conv: BotConversation,
-  ctx: BotContext,
+  offer: BotUpsellOffer,
+  product: BotProduct,
   orderId: string,
-  orderedProductId: string,
   language: BotLanguage,
   runId: string,
-  deps: BotDeps,
-): Promise<{ offerId: string; price: number; messageIds: string[] } | null> {
+  deps: Pick<BotDeps, "store" | "provider" | "sleep" | "now" | "log" | "imageOk">,
+): Promise<{ offerId: string; eventId: string; price: number; messageIds: string[]; error: string | null } | null> {
   if (!deps.store.upsellRecordSent) return null;
-  const offer = pickUpsell(ctx.offers ?? [], orderedProductId, ctx.products);
-  if (!offer) return null;
-  const product = ctx.products.find((p) => p.id === offer.offer_product_id);
-  if (!product) return null;
   const recorded = await deps.store.upsellRecordSent(offer.id, orderId, conv.id);
   if (!recorded) return null;
   const imageUrl = offer.image_url || product.image_url;
@@ -792,12 +780,12 @@ async function sendUpsell(
     conv,
     { images: imageUrl ? [{ url: imageUrl, caption: "", productId: product.id }] : [], text, separate: true },
     runId,
-    deps,
+    deps as BotDeps,
     undefined,
     "upsell",
   );
   if (sent.error) deps.log("bot: upsell not sent", { conversationId: conv.id, error: sent.error });
-  return { offerId: offer.id, price: recorded.unit_price, messageIds: sent.messageIds };
+  return { offerId: offer.id, eventId: recorded.id, price: recorded.unit_price, messageIds: sent.messageIds, error: sent.error };
 }
 
 /** Words of a message that only acknowledges (Arabic, Hassaniya, French, English), compared after normalizing. */

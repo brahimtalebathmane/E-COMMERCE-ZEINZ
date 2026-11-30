@@ -9,10 +9,13 @@
  *             (the admin test chat; nothing is sent or created)
  *   ping_app  → checks that the Next.js internal endpoint accepts our calls
  *   followups_tick → sends the due automatic follow-ups (Netlify, every 10 min); a summary
+ *   upsell_confirmed { order_id } → 202; the add-on offer of an order the team just confirmed
+ *             (orders trigger via pg_net, 097; see upsell.ts)
  */
 import { gate, runBot, testBot, type BotDeps, type RunResult, type TestTurn } from "./engine.ts";
 import type { BotLatest } from "./types.ts";
 import { runFollowups, type FollowupDeps } from "./followups.ts";
+import type { ConfirmedUpsellResult } from "./upsell.ts";
 
 export type BotHandlerDeps = {
   /** True only for our own backend (webhook, Next.js server). */
@@ -25,6 +28,8 @@ export type BotHandlerDeps = {
   waitUntil: (p: Promise<unknown>) => void;
   pingApp: () => Promise<{ ok: boolean; status: number; detail?: string }>;
   log: BotDeps["log"];
+  /** Sends (or records why not) the add-on offer of a confirmed order (097). */
+  upsellConfirmed?: (orderId: string) => Promise<ConfirmedUpsellResult>;
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -93,6 +98,19 @@ export async function handleBotRequest(req: Request, deps: BotHandlerDeps): Prom
       accepted: true,
       gate: g ? { ok: g.ok, reason: g.ok ? null : g.reason, human_until: latest?.conversation.human_until ?? null } : null,
     });
+  }
+
+  if (body.action === "upsell_confirmed") {
+    const orderId = typeof body.order_id === "string" ? body.order_id : "";
+    if (!UUID.test(orderId)) return json(400, { error: "order_id required" });
+    const send = deps.upsellConfirmed;
+    if (!send) return json(503, { error: "not configured" });
+    deps.waitUntil(
+      send(orderId)
+        .then((r) => bot.log("upsell: done", { orderId, outcome: r.outcome }))
+        .catch((e) => bot.log("upsell: failed", { orderId, error: e instanceof Error ? e.message : String(e) })),
+    );
+    return json(202, { accepted: true });
   }
 
   if (body.action === "followups_tick") {

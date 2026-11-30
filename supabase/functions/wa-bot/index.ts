@@ -9,6 +9,10 @@
  * ZEINZ_APP_URL (optional, default https://zeinee.com — the Next.js app that
  * creates orders and sends Meta events / push).
  * SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY are provided by Supabase.
+ *
+ * Also called by the orders trigger (097, pg_net) with
+ * { action: "upsell_confirmed", order_id }, using the Vault secret
+ * "wa_bot_service_key" as the key.
  */
 import Anthropic from "npm:@anthropic-ai/sdk@1.14.0";
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -18,6 +22,7 @@ import { handleBotRequest } from "../_shared/bot/handler.ts";
 import { createBotStore, type BotDb } from "../_shared/bot/store.ts";
 import { createProviderFromEnv, ProviderConfigError } from "../_shared/provider/index.ts";
 import { createServiceAuth } from "../_shared/service-auth.ts";
+import { sendConfirmedUpsell } from "../_shared/bot/upsell.ts";
 
 const env = (name: string) => (Deno.env.get(name) ?? "").trim();
 const REQUIRED = ["ANTHROPIC_API_KEY", "YCLOUD_API_KEY", "WA_BUSINESS_PHONE"];
@@ -97,6 +102,7 @@ Deno.serve((req) => {
     missing,
     waitUntil: (p) => EdgeRuntime.waitUntil(p),
     pingApp: () => app.ping(),
+    upsellConfirmed: bot ? (orderId) => sendConfirmedUpsell(orderId, db, bot) : undefined,
     log,
   });
 });
