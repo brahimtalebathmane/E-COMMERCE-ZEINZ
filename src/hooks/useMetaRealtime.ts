@@ -78,18 +78,22 @@ export function useMetaRealtime({ setRows, setTotal }: Options) {
     subscribe();
 
     const onFocus = () => subscribe();
-    window.addEventListener("focus", onFocus);
-    document.addEventListener("visibilitychange", () => {
+    const onVisibility = () => {
       if (document.visibilityState === "visible") onFocus();
-    });
+    };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibility);
+    // The Map itself never changes, only its contents: keep the same one for cleanup.
+    const highlightTimers = highlightTimersRef.current;
 
     return () => {
       channel?.unsubscribe();
       window.removeEventListener("focus", onFocus);
-      for (const timer of highlightTimersRef.current.values()) {
+      document.removeEventListener("visibilitychange", onVisibility);
+      for (const timer of highlightTimers.values()) {
         clearTimeout(timer);
       }
-      highlightTimersRef.current.clear();
+      highlightTimers.clear();
     };
   }, [highlightRow]);
 

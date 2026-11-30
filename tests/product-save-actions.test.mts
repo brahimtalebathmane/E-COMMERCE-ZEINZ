@@ -136,6 +136,15 @@ test("only core fields are required: name, main media, price", async () => {
   });
 });
 
+test("create returns the Arabic validation error instead of throwing it", async () => {
+  // A thrown server-action message is hidden in production; a returned one reaches the form.
+  assert.deepEqual(await actions.createProductAction(payload({ name_ar: "  " })), { ok: false, error: "اسم المنتج مطلوب." });
+  assert.deepEqual(await actions.createProductAction(payload({ name_ar: "x", price: 0 })), {
+    ok: false,
+    error: "السعر يجب أن يكون أكبر من صفر.",
+  });
+});
+
 test("an affiliate product is saved as landing_page whatever the form sends", async () => {
   db.seed("products", [{ id: "aff", slug: "aff", old_slugs: [], country_id: "sa", test_status: "research", sales_channel: "landing_page" }]);
   const res = await actions.updateProductAction(

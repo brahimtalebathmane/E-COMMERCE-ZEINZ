@@ -96,7 +96,9 @@ export function DeletedOrdersView({
         // until a full page reload.
         router.refresh();
       } catch (error) {
-        toast.error(error instanceof Error ? error.message : a.deletedOrders.restoreFailed);
+        // Production hides a server action's thrown message; the Arabic text is always shown.
+        console.error("[orders] restore failed", error);
+        toast.error(a.deletedOrders.restoreFailed);
       } finally {
         setConfirming(null);
       }

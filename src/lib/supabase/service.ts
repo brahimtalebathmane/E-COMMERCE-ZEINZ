@@ -1,3 +1,5 @@
+// The service-role client must never reach a browser bundle.
+import "server-only";
 import { createClient } from "@supabase/supabase-js";
 
 /** Trims and strips wrapping quotes (common when pasting into Netlify / hosting UIs). */

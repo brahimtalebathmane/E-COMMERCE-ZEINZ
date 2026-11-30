@@ -100,7 +100,7 @@ export async function notifyAdminsPush(params: {
   const restApiKey = resolveOneSignalRestApiKey();
   if (!restApiKey) {
     console.error(
-      `[OneSignal] dispatch skipped${params.logContext ? ` (${params.logContext})` : ""} — ONESIGNAL_REST_API_KEY is not set in the server environment (check Netlify/Railway env vars).`,
+      `[OneSignal] dispatch skipped${params.logContext ? ` (${params.logContext})` : ""} — ONESIGNAL_REST_API_KEY is not set in the server environment (check the Netlify env vars).`,
     );
     return { sent: false, skipped: true, reason: "onesignal_unconfigured" };
   }

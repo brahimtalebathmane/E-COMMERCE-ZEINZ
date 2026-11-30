@@ -631,7 +631,10 @@ export function ProductForm({ mode, initial, countries }: Props) {
           });
         }
       } else if (mode === "create") {
-        await createProductAction(payload);
+        const result = await createProductAction(payload);
+        if (!result.ok) {
+          throw new Error(result.error);
+        }
         toast.success(a.productForm.created);
       } else if (initial) {
         const result = await updateProductAction(initial.id, payload);

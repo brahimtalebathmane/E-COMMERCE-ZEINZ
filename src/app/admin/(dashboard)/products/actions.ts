@@ -581,7 +581,21 @@ export async function updateResearchProductAction(
   revalidatePath(`/admin/products/${id}/edit`);
 }
 
-export async function createProductAction(payload: ProductPayload) {
+/**
+ * Returns the error instead of throwing it: Next.js hides the message of an
+ * error thrown by a server action in production, so the admin would see a
+ * generic English error instead of the Arabic reason (same as updateProductAction).
+ */
+export async function createProductAction(payload: ProductPayload): Promise<ProductActionResult> {
+  try {
+    await createProduct(payload);
+    return { ok: true };
+  } catch (error) {
+    return productActionFailure(error);
+  }
+}
+
+async function createProduct(payload: ProductPayload) {
   validateCoreProductPayload(payload);
   await assertProductMediaUrlsValid(payload);
   const { supabase } = await assertPermission(PERMISSIONS.manage_products);

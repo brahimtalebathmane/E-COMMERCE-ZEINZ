@@ -522,7 +522,12 @@ with c(num, file, kind, obj, detail, extra) as (values
   ('094','094_product_sales_channel.sql','notnull','products','sales_channel',null),
   ('094','094_product_sales_channel.sql','constraint','products','products_sales_channel_check',null),
   ('094','094_product_sales_channel.sql','constraint','products','products_sales_channel_whatsapp_owned_check',null),
-  ('094','094_product_sales_channel.sql','anon_read_only','products_public',null,null)
+  ('094','094_product_sales_channel.sql','anon_read_only','products_public',null,null),
+  -- 096 (095 is 095_wa_bot_ad_body.sql on main)
+  ('096','096_lock_marketing_audience_functions.sql','anon_no_exec','public.marketing_audience_confirmed(uuid, uuid)',null,null),
+  ('096','096_lock_marketing_audience_functions.sql','anon_no_exec','public.marketing_shipped_phones(uuid[])',null,null),
+  ('096','096_lock_marketing_audience_functions.sql','fn_config','treasury_today',null,'search_path=public'),
+  ('096','096_lock_marketing_audience_functions.sql','fn_config','set_updated_at',null,'search_path=public')
 ),
 notes(file, note) as (values
   ('004_product_whatsapp_e164.sql', 'Was deleted from the repo; restored from git 2026-10-06.'),
@@ -585,6 +590,9 @@ ev as (
       when 'bucket' then exists (select 1 from storage.buckets b where b.id = c.obj)
       when 'realtime' then exists (select 1 from pg_publication_tables
         where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = c.obj)
+      -- A function setting such as search_path=public (pg_proc.proconfig).
+      when 'fn_config' then exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname = 'public' and p.proname = c.obj and c.extra = any(coalesce(p.proconfig, '{}')))
       when 'anon_no_exec' then coalesce(
         not has_function_privilege('anon', to_regprocedure(c.obj)::oid, 'EXECUTE'), false)
       -- SELECT for anon and authenticated, and no write privilege for either.

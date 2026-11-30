@@ -601,7 +601,7 @@ test("handoff at night: the night text says when the team answers", async () => 
   const m = await inbound("أريد التحدث مع شخص");
   modelSteps = [[tool("handoff_to_human", { reason: "طلب موظف" })]];
   assert.equal((await runBot(m, deps)).outcome, "handoff");
-  assert.deepEqual(sent.map((s) => s.body), ["سيرد عليك فريقنا هنا من الساعة 08:00"]);
+  assert.deepEqual(sent.map((s) => s.body), ["شكراً لك، سيرد عليك فريقنا هنا من الساعة 08:00 صباحاً"]);
 });
 
 test("handoff: standard message, human mode with no end, flagged, push; no further model call", async () => {
@@ -610,7 +610,7 @@ test("handoff: standard message, human mode with no end, flagged, push; no furth
   const r = await runBot(m, deps);
   assert.equal(r.outcome, "handoff");
   assert.equal(modelRequests.length, 1);
-  assert.deepEqual(sent.map((s) => s.body), ["شكراً لك، سيتواصل معك أحد أعضاء فريقنا في أقرب وقت."]);
+  assert.deepEqual(sent.map((s) => s.body), ["شكراً لك، سيرد عليك أحد أفراد فريقنا هنا خلال دقائق"]);
   const c = await conv(m.conversationId);
   assert.deepEqual([c.mode, c.human_until, c.needs_attention, c.attention_reason], ["human", null, true, "البوت: شكوى: منتج مكسور"]);
   assert.deepEqual(pushes, [{ conversationId: m.conversationId, reason: "شكوى: منتج مكسور" }]);

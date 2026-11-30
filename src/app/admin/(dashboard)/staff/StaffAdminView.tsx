@@ -155,7 +155,6 @@ export function StaffAdminView({ initialStaff }: Props) {
       document.body.style.overflow = prev;
       window.removeEventListener("keydown", onKey);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [formOpen]);
 
   const editingRow = useMemo(

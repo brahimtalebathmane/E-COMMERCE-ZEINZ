@@ -17,7 +17,7 @@ export default async function run() {
 
   await r.ok("settings: night texts seeded, follow-ups off by default", async () => {
     const s = (await db.query(`select handoff_message_night_ar, handoff_message_night_fr, followups_enabled from public.bot_settings`)).rows[0];
-    return r.equal(s, { handoff_message_night_ar: "سيرد عليك فريقنا هنا من الساعة 08:00", handoff_message_night_fr: "Notre équipe vous répond ici dès 08:00", followups_enabled: false }, "settings");
+    return r.equal(s, { handoff_message_night_ar: "شكراً لك، سيرد عليك فريقنا هنا من الساعة 08:00 صباحاً", handoff_message_night_fr: "Merci, notre équipe vous répond ici dès 08:00", followups_enabled: false }, "settings");
   });
 
   await r.ok("update_conversation: product_id set for a real product, kept for an unknown one", async () => {

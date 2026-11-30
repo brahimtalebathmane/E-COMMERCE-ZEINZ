@@ -678,7 +678,9 @@ export function OrdersAdminView({
       router.refresh();
     } catch (e) {
       setRows(prev);
-      toast.error(e instanceof Error ? e.message : a.orders.deleteFailed);
+      // Production hides a server action's thrown message; the Arabic text is always shown.
+      console.error("[orders] delete failed", e);
+      toast.error(a.orders.deleteFailed);
     } finally {
       setDeletingId(null);
     }
@@ -710,7 +712,9 @@ export function OrdersAdminView({
       router.refresh();
     } catch (e) {
       setRows(prev);
-      toast.error(e instanceof Error ? e.message : a.orders.deleteFailed);
+      // Production hides a server action's thrown message; the Arabic text is always shown.
+      console.error("[orders] delete failed", e);
+      toast.error(a.orders.deleteFailed);
     } finally {
       setBulkDeleting(false);
     }
