@@ -523,6 +523,9 @@ with c(num, file, kind, obj, detail, extra) as (values
   ('094','094_product_sales_channel.sql','constraint','products','products_sales_channel_check',null),
   ('094','094_product_sales_channel.sql','constraint','products','products_sales_channel_whatsapp_owned_check',null),
   ('094','094_product_sales_channel.sql','anon_read_only','products_public',null,null),
+  -- 095
+  ('095','095_wa_bot_ad_body.sql','fn_body','wa_bot_context',null,'%ad_body%'),
+  ('095','095_wa_bot_ad_body.sql','fn_body','wa_bot_run_context',null,'%ad_body%'),
   -- 096 (095 is 095_wa_bot_ad_body.sql on main)
   ('096','096_lock_marketing_audience_functions.sql','anon_no_exec','public.marketing_audience_confirmed(uuid, uuid)',null,null),
   ('096','096_lock_marketing_audience_functions.sql','anon_no_exec','public.marketing_shipped_phones(uuid[])',null,null),

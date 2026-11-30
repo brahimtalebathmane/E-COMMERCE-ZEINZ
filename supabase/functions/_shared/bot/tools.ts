@@ -57,7 +57,7 @@ export const TOOLS: Anthropic.Tool[] = [
   {
     name: "handoff_to_human",
     description:
-      "Hand the conversation to a human team member (complaint, return, angry customer, wholesale, order status, request for a person, or a question you cannot answer). The customer gets a standard message; write nothing after calling this.",
+      "Hand the conversation to a human team member, ONLY in the cases the shop rules list for it. A question the catalog does not answer is not one of them (follow the shop rules instead). The customer gets a standard message; write nothing after calling this.",
     input_schema: {
       type: "object",
       properties: { reason: { type: "string", description: "One short line for the team, in Arabic." } },
@@ -79,7 +79,7 @@ export const TOOLS: Anthropic.Tool[] = [
   {
     name: "no_reply",
     description:
-      'Send nothing this time, because the message needs no answer (a second thanks, an emoji or "ok" after the order was confirmed). Write no text with it.',
+      'Rare. Send NOTHING to the customer this time: only when their new message is just a reaction, an emoji, "ok" or a second thanks after the order was confirmed. Never on the first reply, never with another tool, never to mean "no tool needed": if you will write any reply, do not call this tool (just write the reply). The system refuses it when the message needs an answer.',
     input_schema: {
       type: "object",
       properties: { reason: { type: "string", description: "Why no answer is needed, one short line." } },
@@ -152,6 +152,11 @@ export type ToolContext = {
   upsell?: BotPendingUpsell | null;
   now?: () => number;
   store: Pick<BotStore, "updateConversation" | "upsellRespond">;
+  /**
+   * May the bot stay silent on this turn? Null = yes; otherwise why not (the
+   * engine checks the customer's pending messages). Absent = always allowed.
+   */
+  noReplyRefusal?: () => string | null;
   app: AppClient;
   log: (message: string, fields?: Record<string, unknown>) => void;
 };
@@ -353,9 +358,33 @@ export class ToolRunner {
     return { ok: true, result: "The team was told. Now write your reply to the customer." };
   }
 
+  /**
+   * no_reply is honoured only when nothing else in this run needs a message
+   * (a photo, an area, an order, an add-on answer) and the engine agrees the
+   * customer's messages need no answer. The model used it to mean "no tool
+   * needed" and customers got nothing (20 runs on 2026-11-28/29).
+   */
   private noReply(input: Record<string, unknown>): Outcome {
-    this.effects.noReplyReason = cleanText(input.reason, 200) ?? "no answer needed";
+    const fx = this.effects;
+    const busy =
+      fx.images.length > 0 || !!fx.area || !!fx.orderId || !!fx.upsellAnswer || fx.optedOut ||
+      this.calls.some((c) => !["no_reply", "no_reply_refused", "notify_team"].includes(c.name));
+    const refusal = busy
+      ? "you already used another tool in this reply, so the customer must get a message"
+      : (this.ctx.noReplyRefusal?.() ?? null);
+    if (refusal) {
+      return { ok: false, result: `Refused: ${refusal}. Write your full reply to the customer now, following the shop rules.` };
+    }
+    fx.noReplyReason = cleanText(input.reason, 200) ?? "no answer needed";
     return { ok: true, result: "Nothing will be sent. Write nothing." };
+  }
+
+  /** Runs the tool blocks of one model response; no_reply last, so it sees what the other tools did. */
+  async runAll(blocks: Anthropic.ToolUseBlock[]): Promise<Anthropic.ToolResultBlockParam[]> {
+    const order = [...blocks.filter((b) => b.name !== "no_reply"), ...blocks.filter((b) => b.name === "no_reply")];
+    const byId = new Map<string, Anthropic.ToolResultBlockParam>();
+    for (const b of order) byId.set(b.id, await this.run(b));
+    return blocks.map((b) => byId.get(b.id) as Anthropic.ToolResultBlockParam);
   }
 
   private async answerUpsell(accept: boolean): Promise<Outcome> {

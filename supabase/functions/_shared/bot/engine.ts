@@ -21,7 +21,7 @@ import type { WhatsAppProvider } from "../provider/types.ts";
 import { addUsage, callCostUsd, emptyUsage, readUsage, type UsageCounts } from "./cost.ts";
 import { buildFacts, buildHistory, buildSystem, detectLanguage, imagesToShow, isNight, withHistoryBreakpoint, type FactsExtras } from "./prompt.ts";
 import { cleanReply, replyProblem } from "./reply-check.ts";
-import { productMentioned, productMessageNames } from "./rules-text.ts";
+import { adProductId, normalizeForMatch, productMentioned, productMessageNames } from "./rules-text.ts";
 import { TOOLS, ToolRunner, type ToolEffects } from "./tools.ts";
 import type {
   AppClient,
@@ -41,8 +41,11 @@ import type {
 } from "./types.ts";
 
 export const MAX_MODEL_CALLS = 5;
-/** Replies are short (p95 ~720 output tokens with thinking on 2026-11-27/28): a tight cap. */
-export const MAX_TOKENS = 1600;
+/**
+ * Replies are short, but thinking counts too: a long Hassaniya message used all
+ * 1600 tokens on 2026-11-29 (fallback). Output tokens are billed as used.
+ */
+export const MAX_TOKENS = 4096;
 export const LOCK_LEASE_SECONDS = 150;
 export const LOCK_WAIT_MS = 75_000;
 export const LOCK_POLL_MS = 500;
@@ -68,7 +71,13 @@ export type BotDeps = {
   now: () => number;
   newId: () => string;
   log: Log;
+  /** Can WhatsApp download this photo (reachable JPEG/PNG)? Absent = not checked. */
+  imageOk?: (url: string) => Promise<boolean>;
 };
+
+/** WhatsApp errors worth one more try. */
+const TRANSIENT_SEND_CODES = new Set(["131000", "131016", "130429"]);
+export const SEND_RETRY_DELAY_MS = 1_500;
 
 export type RunInput = {
   conversationId: string;
@@ -212,7 +221,12 @@ export async function converseChecked(
       ...params,
       messages: [
         ...(first.transcript ?? params.messages),
-        { role: "system", content: `Your last reply was NOT sent: ${problem}. Write the whole reply again, following the shop rules exactly.` },
+        // A user turn, not a system one: the API refuses a system message right
+        // after an assistant reply (4 fallbacks on 2026-11-28).
+        {
+          role: "user",
+          content: `(Shop system, not the customer.) Your last reply was NOT sent: ${problem}. Write the whole reply again for the customer, following the shop rules exactly.`,
+        },
       ],
     },
     tools,
@@ -274,10 +288,7 @@ export async function converse(
     messages.push({ role: "assistant", content: res.content });
 
     if (res.stop_reason === "tool_use") {
-      const results: Anthropic.ToolResultBlockParam[] = [];
-      for (const block of res.content) {
-        if (block.type === "tool_use") results.push(await tools.run(block));
-      }
+      const results = await tools.runAll(res.content.filter((b): b is Anthropic.ToolUseBlock => b.type === "tool_use"));
       // All results in one user turn.
       messages.push({ role: "user", content: results });
       if (tools.effects.handoffReason || tools.effects.noReplyReason) break;
@@ -380,9 +391,26 @@ async function deliver(
     await Promise.all(records);
     return { messageIds, error };
   };
+  // One retry for WhatsApp's transient errors (131000 "Something went wrong" lost a reply on 2026-11-28).
+  const retrying = async <R extends { ok: boolean; retryable?: boolean; errorCode?: string | null }>(send: () => Promise<R>): Promise<R> => {
+    const r = await send();
+    if (r.ok || !(r.retryable || TRANSIENT_SEND_CODES.has(String(r.errorCode ?? "")))) return r;
+    await deps.sleep(SEND_RETRY_DELAY_MS);
+    return send();
+  };
+  // A photo WhatsApp cannot download fails AFTER it was accepted, taking its
+  // caption (the whole first reply) with it: 16 first replies were lost on
+  // 2026-11-29 to one broken product photo link. Photos are checked first; a
+  // bad one is dropped and the text goes alone.
+  const images: ToolEffects["images"] = [];
+  for (const img of parts.images) {
+    if (!deps.imageOk || (await deps.imageOk(img.url).catch(() => true))) images.push(img);
+    else deps.log("bot: product photo unreachable, sending the text without it", { conversationId: conv.id, url: img.url });
+  }
+  parts = { ...parts, images };
   if (!parts.separate && parts.images.length === 1 && text && text.length <= MAX_CAPTION_CHARS) {
     const img = parts.images[0];
-    const r = await deps.provider.sendImage(to, img.url, text, { externalId: runId });
+    const r = await retrying(() => deps.provider.sendImage(to, img.url, text, { externalId: runId }));
     if (r.ok) {
       record("image", text, r, img.productId);
       return done(null);
@@ -391,13 +419,13 @@ async function deliver(
     deps.log("bot: photo with caption not sent", { conversationId: conv.id, error: r.errorMessage });
   } else {
     for (const img of parts.images) {
-      const r = await deps.provider.sendImage(to, img.url, img.caption || undefined, { externalId: runId });
+      const r = await retrying(() => deps.provider.sendImage(to, img.url, img.caption || undefined, { externalId: runId }));
       if (r.ok) record("image", img.caption, r, img.productId);
       else deps.log("bot: photo not sent", { conversationId: conv.id, error: r.errorMessage });
     }
   }
   if (text) {
-    const r = await deps.provider.sendText(to, text, { externalId: runId });
+    const r = await retrying(() => deps.provider.sendText(to, text, { externalId: runId }));
     if (!r.ok) return done(`${r.errorCode ?? "send"}: ${r.errorMessage}`);
     record("text", text, r);
   }
@@ -497,9 +525,11 @@ async function lockedRun(
     return { outcome: "skipped", reason };
   };
 
-  const ctx: BotContext | null = await deps.store.context(convId, historySize);
+  const loaded: BotContext | null = await deps.store.context(convId, historySize);
   mark("context_ms");
-  if (!ctx) return skip("no_conversation");
+  if (!loaded) return skip("no_conversation");
+  // A deleted message ("revoke") is not something to answer, nor part of the chat.
+  const ctx: BotContext = { ...loaded, messages: loaded.messages.filter((m) => m.type !== "revoke") };
   const { settings, conversation: conv } = ctx;
   const g = gate(settings, conv, deps.now());
   if (!g.ok) return skip(g.reason);
@@ -566,7 +596,7 @@ async function lockedRun(
     );
   }
   const history = withHistoryBreakpoint(buildHistory(ctx.messages, imageUrls));
-  const extras = factsExtras(ctx, sentCount);
+  const extras = factsExtras(ctx, sentCount, conversationProduct(conv, ctx.rules, ctx.products));
   const messages: Anthropic.MessageParam[] = [...history, { role: "system", content: buildFacts(conv, language, deps.now(), extras) }];
   const tools = new ToolRunner({
     dryRun: false,
@@ -578,6 +608,7 @@ async function lockedRun(
     store: deps.store,
     app: deps.app,
     log: deps.log,
+    noReplyRefusal: () => noReplyRefusal(pending, firstContact, (ctx.orders ?? []).some((o) => o.status !== "cancelled")),
   });
   let modelMs = 0;
   const model: ModelClient = {
@@ -769,10 +800,70 @@ async function sendUpsell(
   return { offerId: offer.id, price: recorded.unit_price, messageIds: sent.messageIds };
 }
 
+/** Words of a message that only acknowledges (Arabic, Hassaniya, French, English), compared after normalizing. */
+const ACK_WORDS = new Set(
+  [
+    "ok", "okay", "oki", "okey", "okk", "merci", "d'accord", "dac", "parfait", "thanks", "thank", "you",
+    "اوكي", "اوك", "وكي", "وكى", "طيب", "تمام", "زين", "مزيان", "شكرا", "مشكور", "مشكورين", "بارك", "الله", "فيك", "فيكم",
+    "جزاك", "جزاكم", "خيرا", "ان", "شاء", "انشاء", "انشالله", "بحول", "يبارك", "ننتظركم", "ننتظر",
+  ].map((w) => w.normalize("NFC")),
+);
+
+/** A reaction, a sticker, emojis only, or a few "ok / thanks / إن شاء الله" words, with no question. */
+export function isAcknowledgement(m: Pick<BotMessage, "type" | "text">): boolean {
+  if (m.type === "reaction" || m.type === "sticker") return true;
+  if (m.type !== "text") return false;
+  const raw = (m.text ?? "").trim();
+  if (!raw || /[?؟]/.test(raw)) return !raw;
+  const words = normalizeForMatch(raw)
+    .toLowerCase()
+    .replace(/[أإآ]/g, "ا")
+    .split(/[^\p{L}']+/u)
+    .filter(Boolean);
+  if (!words.length) return true; // emojis / punctuation only
+  return words.length <= 6 && words.every((w) => ACK_WORDS.has(w));
+}
+
+/**
+ * Why the bot may NOT stay silent now (null = it may): never on the first
+ * reply; only when every new customer message is an acknowledgement, and,
+ * before any order, only for a lone reaction / sticker / emoji (the shop rules
+ * answer a "thanks" before the order).
+ */
+export function noReplyRefusal(pending: Pick<BotMessage, "type" | "text">[], firstContact: boolean, hasOrder = true): string | null {
+  if (firstContact) return "this is the first reply of the conversation; send the first reply of the shop rules";
+  if (!pending.every(isAcknowledgement)) return "the customer's message needs an answer";
+  const silentOnly = pending.every((m) => m.type !== "text" || !normalizeForMatch(m.text).replace(/[^\p{L}]/gu, ""));
+  if (!hasOrder && !silentOnly) return "no order yet: answer as the shop rules say";
+  return null;
+}
+
+/**
+ * The product this chat is about: the one recorded on the conversation, else
+ * the one the ad names (welcome text, headline, body), as "<name> (id …)".
+ */
+export function conversationProduct(
+  conv: Pick<BotConversation, "product_id" | "ad_welcome" | "ad_headline" | "ad_body">,
+  rules: BotRule[],
+  products: BotProduct[],
+): string | null {
+  const names = productMessageNames(rules, products);
+  const id =
+    (conv.product_id && products.some((p) => p.id === conv.product_id) ? conv.product_id : null) ??
+    adProductId([conv.ad_welcome, conv.ad_headline, conv.ad_body], products, names);
+  const p = id ? products.find((x) => x.id === id) : null;
+  return p ? `${names.get(p.id) ?? p.name_ar} (catalog: ${p.name_ar}, id ${p.id})` : null;
+}
+
 /** Facts for the model: how many messages we sent, which photos, which orders. */
-function factsExtras(ctx: Pick<BotContext, "photos_sent" | "orders" | "products" | "upsell">, sentCount: number): FactsExtras {
+function factsExtras(
+  ctx: Pick<BotContext, "photos_sent" | "orders" | "products" | "upsell">,
+  sentCount: number,
+  product: string | null = null,
+): FactsExtras {
   const name = (id: string) => ctx.products.find((p) => p.id === id)?.name_ar ?? "منتج غير متاح الآن";
   return {
+    product,
     sentCount,
     photosSent: (ctx.photos_sent ?? []).map((t) => clip(t.replace(/\s+/g, " ").trim(), 60)).filter(Boolean),
     orders: (ctx.orders ?? []).map((o) => {
