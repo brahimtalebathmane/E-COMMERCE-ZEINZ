@@ -530,8 +530,27 @@ test("v6 order: the app answers duplicate → treated as already ordered", async
   }
 });
 
+/** A message the bot already sent in this chat (so the next run is not the first contact). */
+async function botSent(body: string) {
+  await db.query(`select public.wa_ingest_message($1::jsonb)`, [
+    JSON.stringify({
+      kind: "outbound",
+      sender: "bot",
+      wa_id: WA,
+      wamid: `wamid.out-${++seq}`,
+      provider_message_id: `p-out-${seq}`,
+      type: "text",
+      text: body,
+      status: "accepted",
+      sent_at: new Date(clock - 3000).toISOString(),
+    }),
+  ]);
+}
+
 test("no_reply: nothing sent, no fallback, run recorded as no_reply", async () => {
-  const m = await inbound("شكرا");
+  // Allowed (bot audit 095 rules): not the first reply, and an emoji-only reaction.
+  await botSent("طلبك مسجل ✅");
+  const m = await inbound("👍");
   modelSteps = [[tool("no_reply", { reason: "شكر ثانٍ بعد التأكيد" })]];
   const r = await runBot(m, deps);
   assert.deepEqual([r.outcome, r.reason], ["no_reply", "شكر ثانٍ بعد التأكيد"]);
@@ -547,6 +566,20 @@ test("no_reply: nothing sent, no fallback, run recorded as no_reply", async () =
   const next = await inbound("؟");
   modelSteps = [[text("")]];
   assert.equal((await runBot(next, deps)).outcome, "fallback");
+});
+
+test("no_reply is refused on the first reply: the model is told and answers", async () => {
+  const m = await inbound("شكرا");
+  modelSteps = [
+    [tool("no_reply", { reason: "شكر" })],
+    (params) => {
+      const results = params.messages.at(-1)?.content as Anthropic.ToolResultBlockParam[];
+      assert.match(String(results[0].content), /^Refused: this is the first reply/);
+      return [text("مرحباً بك في متجرنا")];
+    },
+  ];
+  assert.equal((await runBot(m, deps)).outcome, "replied");
+  assert.deepEqual(sent.map((s) => s.body), ["مرحباً بك في متجرنا"]);
 });
 
 test("notify_team: flagged and pushed as a notice; the bot keeps the chat and replies", async () => {
@@ -574,7 +607,8 @@ test("reply check: English in an Arabic chat → asked again once; twice → fal
     [text("**Thank you very much** السعر 1200")],
     (params) => {
       const last = params.messages.at(-1);
-      assert.equal(last?.role, "system");
+      // A user turn since the bot audit (a system turn after the assistant is an API 400).
+      assert.equal(last?.role, "user");
       assert.match(String(last?.content), /NOT sent: it contains English/);
       return [text("السعر *1200* أوقية")];
     },
