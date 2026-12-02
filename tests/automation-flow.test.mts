@@ -42,6 +42,7 @@ let seq = 0;
 type Sent = { kind: "text" | "image" | "interactive" | "template"; to: string; body: string; interactive?: InteractiveMessage; template?: TemplateMessage };
 let sent: Sent[] = [];
 let modelSteps: Anthropic.ContentBlock[][] = [];
+let modelRequests: Anthropic.MessageCreateParamsNonStreaming[] = [];
 let metaEvents: Array<{ orderId: string; event: string }> = [];
 let alerts: string[] = [];
 let runtime: AutomationRuntime;
@@ -160,6 +161,8 @@ before(async () => {
   db = await freshDb();
   productId = await insertProduct(db, { slug: "watch-auto", iso: "MR", price: 1500 });
   await db.query(`update public.products set bot_enabled = true, discount_price = 1200 where id = $1`, [productId]);
+  // A shop rule with the «no discount» line the negotiation patch replaces (read once: rules are cached 60 s).
+  await db.query(`insert into public.bot_rules (title, content) values ('الأسعار', '- لا تعطِ أي تخفيض أبداً، ولا تذكر سعراً سابقاً')`);
   country = (await one<{ c: string }>(`select country_id as c from public.products where id = $1`, [productId])).c;
   await db.query(`select public.treasury_go_live($1, current_date, '[{"name":"Bankily","type":"mobile_wallet"}]'::jsonb, 'Default', null, '[]'::jsonb)`, [country]);
   const agent = async (name: string, phone: string) =>
@@ -174,6 +177,7 @@ before(async () => {
   const botStore = createBotStore(client as unknown as BotDb);
   runtime = createAutomationRuntime({
     store: createAutomationStore(client as unknown as AutomationDb),
+    db: client as unknown as AutomationDb,
     botStore,
     provider: provider as never,
     app,
@@ -183,7 +187,12 @@ before(async () => {
   });
   bot = {
     store: botStore,
-    model: { create: async () => message(modelSteps.shift() ?? [text("حسناً")]) },
+    model: {
+      create: async (params) => {
+        modelRequests.push(structuredClone(params));
+        return message(modelSteps.shift() ?? [text("حسناً")]);
+      },
+    },
     provider: provider as never,
     app,
     sleep: async () => {},
@@ -202,6 +211,7 @@ beforeEach(async () => {
   sent = [];
   metaEvents = [];
   alerts = [];
+  modelRequests = [];
   await db.query(`update public.bot_settings set enabled = true, whitelist_mode = true, whitelist_numbers = $1, debounce_seconds = 0`, [[CUSTOMER, STRANGER, PHONE_A, PHONE_B]]);
   await db.query(`update public.automation_settings set test_mode = true, confirm_buttons_enabled = true, confirm_reminders_enabled = true,
                     interior_fee_enabled = true, agents_dispatch_enabled = true, agents_dispatch_enabled_at = now() - interval '1 hour'`);
@@ -211,6 +221,13 @@ beforeEach(async () => {
   await runtime.handlers.tick(); // settings cache refresh
   sent = [];
 });
+
+/** A clean chat for the customer, then one new message from them. */
+async function freshChat(body: string) {
+  await db.query("delete from public.wa_messages where conversation_id in (select id from public.wa_conversations where wa_id = $1)", [CUSTOMER]);
+  await db.query("update public.wa_conversations set bot_last_input_at = null where wa_id = $1", [CUSTOMER]);
+  return ingest(CUSTOMER, body);
+}
 
 /** Customer sends the area, the bot creates the order: the summary goes with the two buttons. */
 async function orderFrom(wa: string, area: string) {
@@ -388,4 +405,45 @@ test("test mode: a number not on the whitelist gets exactly the old reply; switc
   assert.deepEqual(sent.filter((s) => s.to === CUSTOMER).map((s) => s.kind), ["text"]);
   assert.equal(off.order.confirm_state, null);
   assert.equal(await agentSays(PHONE_A, "بدء"), "agents_off", "agents are not handled while dispatch is off");
+});
+
+test("C — negotiation: the tool decides from the database, the rules are patched, the agreed price is saved (never below the last price)", async () => {
+  await db.query(`update public.products set bot_last_price = 1100 where id = $1`, [productId]);
+  await db.query(`update public.automation_settings set bot_negotiation_enabled = false`);
+  await runtime.handlers.tick();
+  // Switch off: no tool, rules untouched.
+  let m = await freshChat("غالي");
+  modelSteps = [[text("السعر 1200 أوقية مع ضمان")]];
+  const first = await runBot(m, bot);
+  assert.equal(first.outcome, "replied", JSON.stringify(first));
+  assert.equal(modelRequests[0].tools?.some((t) => t.name === "check_price_offer"), false);
+
+  await db.query(`update public.automation_settings set bot_negotiation_enabled = true`);
+  await runtime.handlers.tick();
+  modelRequests = [];
+  m = await freshChat("نعطيك 1000");
+  modelSteps = [[tool("check_price_offer", { product_id: productId, offered_price: 1000 })], [text("آخر سعر لدينا 1100 أوقية")]];
+  assert.equal((await runBot(m, bot)).outcome, "replied");
+  const req = modelRequests[0];
+  assert.ok(req.tools?.some((t) => t.name === "check_price_offer"), "tool offered while on");
+  const system = JSON.stringify(req.system);
+  assert.ok(system.includes("التفاوض على السعر") && system.includes("إلا ما تعيده الأداة check_price_offer"), "rules patched");
+  const toolResult = JSON.stringify(modelRequests[1].messages.at(-1));
+  assert.match(toolResult, /say_last_price/);
+  assert.match(toolResult, /1100/);
+
+  m = await freshChat("طيب 1150");
+  modelSteps = [[tool("check_price_offer", { product_id: productId, offered_price: 1150 })], [text("تم، السعر 1150 أوقية")]];
+  await runBot(m, bot);
+  const conv = (await one<{ id: string }>(`select id from public.wa_conversations where wa_id = $1`, [CUSTOMER])).id;
+  const agreed = await one<{ p: string }>(`select public.wa_negotiation_agreed_price($1, $2) as p`, [conv, productId]);
+  assert.equal(Number(agreed.p), 1150);
+  m = await freshChat("500");
+  modelSteps = [[tool("check_price_offer", { product_id: productId, offered_price: 500 })], [text("السعر 1200")]];
+  await runBot(m, bot);
+  assert.match(JSON.stringify(modelRequests.at(-1)?.messages.at(-1)), /hold_price/);
+  const after = await one<{ p: string }>(`select public.wa_negotiation_agreed_price($1, $2) as p`, [conv, productId]);
+  assert.equal(Number(after.p), 1150, "a low offer never lowers the agreed price");
+  await db.query(`update public.automation_settings set bot_negotiation_enabled = false`);
+  await db.query(`update public.products set bot_last_price = null where id = $1`, [productId]);
 });

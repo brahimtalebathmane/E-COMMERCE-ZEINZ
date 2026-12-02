@@ -15,7 +15,7 @@ export default async function BotProductsPage() {
   const { data, error } = countryIds.length
     ? await supabase
         .from("products")
-        .select("id, name_ar, price, discount_price, currency, description_ar, media_type, media_url, bot_enabled, bot_notes, bot_image_url, bot_sort_order")
+        .select("id, name_ar, price, discount_price, currency, description_ar, media_type, media_url, bot_enabled, bot_notes, bot_image_url, bot_sort_order, bot_last_price")
         .in("country_id", countryIds)
         .eq("fulfillment_type", "owned")
         .is("deleted_at", null)

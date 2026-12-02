@@ -117,6 +117,32 @@ export async function setBotRuleStateAction(
 }
 
 /** Bot fields only: name, price and description stay on the product's own page. */
+/** Automation C: the lowest price the bot may agree to ("" = no negotiation). Must be below the price the bot quotes. */
+export async function saveBotLastPriceAction(productId: string, value: string): Promise<BotActionResult> {
+  try {
+    await assertPermission(PERMISSIONS.manage_whatsapp_bot);
+    if (!UUID.test(productId)) return { ok: false, error: "منتج غير صالح." };
+    const supabase = createServiceClient();
+    const raw = (value ?? "").trim();
+    let last: number | null = null;
+    if (raw) {
+      last = Number(raw);
+      if (!Number.isFinite(last) || last <= 0) return { ok: false, error: "آخر سعر يجب أن يكون رقماً أكبر من صفر." };
+      const { data: p, error } = await supabase.from("products").select("price, discount_price").eq("id", productId).maybeSingle();
+      if (error || !p) return { ok: false, error: error?.message ?? "المنتج غير موجود." };
+      const quoted = Number(p.discount_price ?? p.price);
+      if (last >= quoted) return { ok: false, error: `آخر سعر يجب أن يكون أقل من سعر البيع (${quoted}).` };
+      last = Math.round(last * 100) / 100;
+    }
+    const { error } = await supabase.from("products").update({ bot_last_price: last }).eq("id", productId);
+    if (error) return { ok: false, error: error.message };
+    revalidatePath("/admin/whatsapp/bot/products");
+    return { ok: true };
+  } catch (error) {
+    return fail(error, "تعذّر حفظ آخر سعر.");
+  }
+}
+
 export async function saveBotProductAction(productId: string, input: BotProductInput): Promise<BotActionResult> {
   try {
     await assertPermission(PERMISSIONS.manage_whatsapp_bot);

@@ -148,4 +148,30 @@ behaviour the least), and why. Brief of 2026-12-02.
     المبلغ» (only while dispatch is on and the order is accepted / no answer /
     postponed).
 
-(Phases C and G are recorded below as they are built.)
+## C — negotiation
+
+36. **"Original price" = the price the bot quotes** (`discount_price` when
+    set, else `price` — what `wa_bot_catalog` gives the bot). `bot_last_price`
+    must be below it (checked on save); null = no negotiation on the product.
+37. **No existing rule is edited.** Three active rules say "no discount"
+    («بيانات المنتجات والأسعار»، «أسلوب الإقناع»، «القوالب الثابتة»). While the
+    switch is on, wa-bot applies four text replacements
+    (`automation_settings.negotiation_rule_patches`) to the rules it sends the
+    model and appends the alternative rule (`negotiation_rule_text`); with the
+    switch off the model sees the rules exactly as today. Migration 100
+    snapshots every active rule mentioning «تخفيض» in `bot_rules_history`
+    first (the owner's "keep the old version").
+38. **The decision is code, the model only words it**: `check_price_offer`
+    reads `wa_negotiation_quote`, runs `negotiate()` and stores the state
+    (objections without a number, "last price" said once, agreed price) in
+    `wa_negotiations`. The database refuses an agreed price below
+    `bot_last_price`. `create_order` uses the agreed price only while the
+    switch is on, for 48 h, and never below the last price.
+39. **Interior + negotiation**: the station fee is added to every number the
+    customer sees; the agreed price stored is per unit without the fee (the fee
+    is added again when the order is created). The tool reads the interior
+    list built into the code (same list as the shop rule).
+40. **The offered price is per piece in new ouguiya**; the model converts old
+    ouguiya (÷10) as the Hassaniya dictionary rule already says.
+
+(Phase G is recorded below.)

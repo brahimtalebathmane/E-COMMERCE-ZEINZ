@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { AdminBadge, AdminButton, AdminCard, AdminEmptyState, AdminInput, AdminTextarea } from "@/components/admin/ui";
-import { saveBotProductAction } from "../actions";
+import { saveBotLastPriceAction, saveBotProductAction } from "../actions";
 
 export type BotProductRow = {
   id: string;
@@ -19,6 +19,8 @@ export type BotProductRow = {
   bot_notes: string | null;
   bot_image_url: string | null;
   bot_sort_order: number;
+  /** Automation C (100): lowest price the bot may agree to; null = no negotiation. */
+  bot_last_price?: number | string | null;
 };
 
 function ProductCard({ row }: { row: BotProductRow }) {
@@ -29,6 +31,8 @@ function ProductCard({ row }: { row: BotProductRow }) {
   const [imageUrl, setImageUrl] = useState(row.bot_image_url ?? "");
   const [sort, setSort] = useState(row.bot_sort_order);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [lastPrice, setLastPrice] = useState(row.bot_last_price == null ? "" : String(Number(row.bot_last_price)));
+  const lastDirty = lastPrice !== (row.bot_last_price == null ? "" : String(Number(row.bot_last_price)));
 
   const price = Number(row.discount_price ?? row.price);
   const oldPrice = row.discount_price != null && Number(row.discount_price) < Number(row.price) ? Number(row.price) : null;
@@ -38,9 +42,22 @@ function ProductCard({ row }: { row: BotProductRow }) {
 
   const save = () =>
     start(async () => {
-      const r = await saveBotProductAction(row.id, { botEnabled: enabled, botNotes: notes, botImageUrl: imageUrl, botSortOrder: sort });
-      setMsg(r.ok ? { ok: true, text: "تم الحفظ." } : { ok: false, text: r.error });
-      if (r.ok) router.refresh();
+      if (dirty) {
+        const r = await saveBotProductAction(row.id, { botEnabled: enabled, botNotes: notes, botImageUrl: imageUrl, botSortOrder: sort });
+        if (!r.ok) {
+          setMsg({ ok: false, text: r.error });
+          return;
+        }
+      }
+      if (lastDirty) {
+        const r = await saveBotLastPriceAction(row.id, lastPrice);
+        if (!r.ok) {
+          setMsg({ ok: false, text: r.error });
+          return;
+        }
+      }
+      setMsg({ ok: true, text: "تم الحفظ." });
+      router.refresh();
     });
 
   return (
@@ -82,8 +99,16 @@ function ProductCard({ row }: { row: BotProductRow }) {
             />
             <AdminInput label="الترتيب" type="number" value={sort} onChange={(e) => setSort(Number(e.target.value))} />
           </div>
+          <AdminInput
+            label="آخر سعر يقبله البوت (التفاوض)"
+            hint="فارغ = لا تفاوض على هذا المنتج. يعمل فقط عند تفعيل مفتاح «تفاوض البوت» في الأتمتة، ولا ينزل البوت تحته أبداً."
+            dir="ltr"
+            inputMode="decimal"
+            value={lastPrice}
+            onChange={(e) => setLastPrice(e.target.value)}
+          />
           <div className="flex items-center gap-3">
-            <AdminButton onClick={save} disabled={pending || !dirty}>
+            <AdminButton onClick={save} disabled={pending || (!dirty && !lastDirty)}>
               {pending ? "جارٍ الحفظ…" : "حفظ"}
             </AdminButton>
             {msg ? <span className={`text-sm ${msg.ok ? "text-[var(--muted)]" : "text-[var(--danger)]"}`}>{msg.text}</span> : null}
