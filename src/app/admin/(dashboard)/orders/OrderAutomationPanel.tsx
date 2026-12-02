@@ -1,0 +1,198 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
+import {
+  confirmWalletPaymentAction,
+  loadOrderAutomationAction,
+  setOrderFinalPriceAction,
+  type OrderAutomationInfo,
+} from "./automation-actions";
+
+export const DELIVERY_STATE_LABEL: Record<string, string> = {
+  offered: "معروض على المندوبين",
+  accepted: "قبله مندوب",
+  no_answer: "الزبون لم يرد",
+  postponed: "مؤجل",
+  delivered: "تم التسليم",
+  cancelled: "ملغي",
+};
+
+const CONFIRM_STATE_LABEL: Record<string, string> = {
+  awaiting: "أُرسلت أزرار التأكيد",
+  reminded_1: "تذكير أول",
+  reminded_2: "تذكير ثانٍ",
+  call_list: "قائمة الاتصال",
+  confirmed: "أكّده الزبون بالزر",
+  edit_requested: "طلب الزبون التعديل",
+};
+
+const CANCEL_REASON_LABEL: Record<string, string> = {
+  refused: "رفض الاستلام",
+  price: "السعر",
+  changed_mind: "غيّر رأيه",
+  unreachable: "لا يرد نهائياً",
+  wrong_number: "رقم خاطئ",
+  other: "أخرى",
+};
+
+const SOURCE_LABEL: Record<string, string> = { admin: "موظف", agent: "مندوب", bot: "البوت" };
+
+/**
+ * Final sale price (B, always on), interior wallet payment (D), and the
+ * automation state of the order (A, F). Loads its own data when opened.
+ */
+export function OrderAutomationPanel({
+  orderId,
+  onPriceSaved,
+}: {
+  orderId: string;
+  onPriceSaved: (total: number) => void;
+}) {
+  const [info, setInfo] = useState<OrderAutomationInfo | null>(null);
+  const [draft, setDraft] = useState("");
+  const [account, setAccount] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    void loadOrderAutomationAction(orderId).then((r) => {
+      if (!live || !r.ok) return;
+      setInfo(r.data);
+      setDraft(String(r.data.totalPrice));
+    });
+    return () => {
+      live = false;
+    };
+  }, [orderId]);
+
+  if (!info) return null;
+
+  async function savePrice() {
+    const total = Number(draft.trim());
+    if (!Number.isFinite(total) || total <= 0) {
+      toast.error("أدخل مبلغاً أكبر من صفر.");
+      return;
+    }
+    if (info && total === info.totalPrice) return;
+    setBusy(true);
+    const r = await setOrderFinalPriceAction(orderId, total);
+    setBusy(false);
+    if (!r.ok) {
+      toast.error(r.error);
+      return;
+    }
+    toast.success("تم حفظ السعر النهائي.");
+    if (r.data.notice) toast.message(r.data.notice);
+    onPriceSaved(r.data.total);
+    const again = await loadOrderAutomationAction(orderId);
+    if (again.ok) setInfo(again.data);
+  }
+
+  async function confirmPayment() {
+    if (!account) {
+      toast.error("اختر الحساب الذي وصله المبلغ.");
+      return;
+    }
+    setBusy(true);
+    const r = await confirmWalletPaymentAction(orderId, account);
+    setBusy(false);
+    if (!r.ok) {
+      toast.error(r.error);
+      return;
+    }
+    toast.success("تم تأكيد الدفع وتسجيله في الخزينة.");
+    const again = await loadOrderAutomationAction(orderId);
+    if (again.ok) setInfo(again.data);
+  }
+
+  const inputClass =
+    "min-h-[40px] w-full max-w-[10rem] rounded-xl border border-[var(--accent-muted)] bg-[var(--background)] px-3 py-2 text-sm tabular-nums disabled:opacity-60";
+  const buttonClass =
+    "min-h-[40px] shrink-0 rounded-xl border border-[var(--accent)] bg-[var(--accent)] px-3 py-2 text-xs font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60";
+
+  return (
+    <div className="space-y-3">
+      <div>
+        <label className="text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">السعر النهائي (المجموع)</label>
+        <div className="mt-2 flex items-center gap-2">
+          <input
+            type="number"
+            min={0}
+            step="1"
+            inputMode="decimal"
+            dir="ltr"
+            disabled={busy}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                void savePrice();
+              }
+            }}
+            className={inputClass}
+          />
+          <button type="button" disabled={busy} onClick={() => void savePrice()} className={buttonClass}>
+            حفظ
+          </button>
+        </div>
+        {info.stationFee ? <p className="mt-1 text-xs text-[var(--muted)]">منها {info.stationFee} رسوم المحطة (داخل البلاد).</p> : null}
+        {info.priceChanges.length ? (
+          <ul className="mt-2 space-y-0.5 text-xs text-[var(--muted)]">
+            {info.priceChanges.map((c, i) => (
+              <li key={i}>
+                {c.old_total} ← {c.new_total} · {SOURCE_LABEL[c.source] ?? c.source} · {c.created_at.slice(0, 16).replace("T", " ")}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </div>
+
+      {info.paymentState ? (
+        <div className="border-t border-[var(--accent-muted)] pt-3">
+          <label className="text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">الدفع بالمحفظة (طلب داخل)</label>
+          {info.paymentState === "paid" ? (
+            <p className="mt-1 text-sm">✅ مدفوع{info.paymentAccountName ? ` — ${info.paymentAccountName}` : ""}</p>
+          ) : (
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <span className="text-sm">⏳ بانتظار الدفع</span>
+              <select
+                value={account}
+                onChange={(e) => setAccount(e.target.value)}
+                disabled={busy}
+                className="min-h-[40px] rounded-xl border border-[var(--accent-muted)] bg-[var(--background)] px-3 py-2 text-sm"
+              >
+                <option value="">الحساب…</option>
+                {info.accounts.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}
+                  </option>
+                ))}
+              </select>
+              <button type="button" disabled={busy} onClick={() => void confirmPayment()} className={buttonClass}>
+                تأكيد الدفع
+              </button>
+            </div>
+          )}
+        </div>
+      ) : null}
+
+      {info.confirmState || info.deliveryState || info.automationAlert ? (
+        <div className="border-t border-[var(--accent-muted)] pt-3 text-sm">
+          <label className="text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">الأتمتة</label>
+          {info.confirmState ? <p className="mt-1">التأكيد: {CONFIRM_STATE_LABEL[info.confirmState] ?? info.confirmState}</p> : null}
+          {info.deliveryState ? (
+            <p className="mt-1">
+              التوصيل: {DELIVERY_STATE_LABEL[info.deliveryState] ?? info.deliveryState}
+              {info.agentName ? ` — ${info.agentName}` : ""}
+              {info.postponedUntil && info.deliveryState === "postponed" ? ` (حتى ${info.postponedUntil.slice(0, 16).replace("T", " ")})` : ""}
+              {info.cancelReason ? ` (${CANCEL_REASON_LABEL[info.cancelReason] ?? info.cancelReason})` : ""}
+            </p>
+          ) : null}
+          {info.automationAlert ? <p className="mt-1 text-[var(--danger)]">⚠️ {info.automationAlert}</p> : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}

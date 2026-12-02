@@ -16,6 +16,7 @@
  */
 import { pickUpsell, sendUpsell, type BotDeps } from "./engine.ts";
 import type { BotConversation, BotProduct, BotUpsellOffer } from "./types.ts";
+import type { AutomationSettings } from "../automation/logic.ts";
 
 /** WhatsApp's customer service window, with the same 10-minute margin as outbound.ts. */
 export const UPSELL_WINDOW_MS = 24 * 60 * 60 * 1000 - 10 * 60 * 1000;
@@ -64,6 +65,7 @@ export async function sendConfirmedUpsell(
   orderId: string,
   db: Db,
   deps: Pick<BotDeps, "store" | "provider" | "sleep" | "now" | "log" | "imageOk" | "newId">,
+  auto?: AutomationSettings,
 ): Promise<ConfirmedUpsellResult> {
   const ctx = await call<ConfirmedUpsellContext>(db, "wa_upsell_confirmed_context", { p_order: orderId });
   if (!ctx?.order) return { outcome: "not_found" };
@@ -79,7 +81,7 @@ export async function sendConfirmedUpsell(
   const product = (ctx.products ?? []).find((p) => p.id === offer!.offer_product_id)!;
   const conv = ctx.conversation!;
   const language = conv.language === "fr" ? "fr" : "ar";
-  const sent = await sendUpsell(conv, offer!, product, orderId, language, deps.newId(), deps);
+  const sent = await sendUpsell(conv, offer!, product, orderId, language, deps.newId(), deps, auto);
   if (!sent) return { outcome: "not_recorded" };
   deps.log("upsell: sent", { orderId, conversationId, offerId: sent.offerId, error: sent.error });
   return { outcome: "sent", eventId: sent.eventId, offerId: sent.offerId, error: sent.error };

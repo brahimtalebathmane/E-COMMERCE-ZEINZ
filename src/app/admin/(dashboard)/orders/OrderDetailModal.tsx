@@ -20,6 +20,7 @@ import {
   updateOrderDeliveryCostAction,
   updateOrderQuantityAction,
 } from "./actions";
+import { OrderAutomationPanel } from "./OrderAutomationPanel";
 import { AdminBadge } from "@/components/admin/ui";
 
 type Props = {
@@ -690,6 +691,12 @@ function OrderDetailSections({
           <div className="mt-2">
             <DeliveryCostEditor order={order} onOrderUpdated={onOrderUpdated} />
           </div>
+        </div>
+        <div className="mt-3 border-t border-[var(--accent-muted)] pt-3">
+          <OrderAutomationPanel
+            orderId={order.id}
+            onPriceSaved={(total) => onOrderUpdated(order.id, { total_price: total })}
+          />
         </div>
         {canDeleteOrders ? (
         <div className="mt-3 border-t border-[var(--accent-muted)] pt-3">

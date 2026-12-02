@@ -220,6 +220,17 @@ function renderText(type: string, msg: Json): string | null {
   }
 }
 
+/** The id we gave the tapped reply button / list row. */
+function interactiveReplyId(msg: Json): string | null {
+  const obj = isObject(msg.interactive) ? msg.interactive : null;
+  if (!obj) return null;
+  for (const key of ["button_reply", "list_reply"]) {
+    const reply = obj[key];
+    if (isObject(reply)) return str(reply.id);
+  }
+  return null;
+}
+
 function replyTo(msg: Json): string | null {
   const ctx = msg.context;
   if (isObject(ctx)) return str(ctx.id) ?? str(ctx.wamid);
@@ -245,7 +256,7 @@ function customerMessage(kind: "inbound" | "history", msg: Json, fallbackTime: s
     media: parseMedia(type, msg),
     referral: parseReferral(msg.referral),
     replyToWamid: replyTo(msg),
-    buttonPayload: type === "button" && isObject(msg.button) ? str(msg.button.payload) : null,
+    buttonPayload: type === "button" && isObject(msg.button) ? str(msg.button.payload) : type === "interactive" ? interactiveReplyId(msg) : null,
     sentAt: isoTime(msg.sendTime, msg.createTime) ?? fallbackTime,
     raw: msg,
   };
@@ -523,6 +534,33 @@ export function createYCloudProvider(config: YCloudConfig): WhatsAppProvider {
       const template: Json = { name: t.name, language: { code: t.language, policy: "deterministic" } };
       if (components.length) template.components = components;
       return send(to, { type: "template", template }, opts);
+    },
+
+    sendInteractive(to, m, opts) {
+      const body = m.body.trim();
+      if (!body) return Promise.resolve(failure(null, "empty text", false));
+      const interactive: Json =
+        m.type === "buttons"
+          ? {
+              type: "button",
+              body: { text: body },
+              action: { buttons: m.buttons.map((b) => ({ type: "reply", reply: { id: b.id, title: b.title } })) },
+            }
+          : {
+              type: "list",
+              body: { text: body },
+              action: {
+                button: m.button,
+                sections: [
+                  {
+                    ...(m.sectionTitle ? { title: m.sectionTitle } : {}),
+                    rows: m.rows.map((r) => ({ id: r.id, title: r.title, ...(r.description ? { description: r.description } : {}) })),
+                  },
+                ],
+              },
+            };
+      if (m.footer?.trim()) interactive.footer = { text: m.footer.trim() };
+      return send(to, { type: "interactive", interactive }, opts);
     },
 
     async listTemplates(statuses) {

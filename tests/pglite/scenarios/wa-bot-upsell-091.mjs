@@ -41,6 +41,8 @@ export default async function run() {
   });
 
   await r.ok("record_sent: once per order, special price; pending offer in the context", async () => {
+    // 097: the offer is recorded only for a confirmed order (the team confirmed it).
+    await db.query(`update public.orders set status = 'confirmed' where id = $1`, [order]);
     const a = await scalar(db, `select public.wa_upsell_record_sent($1, $2, $3)`, [offer, order, conv]);
     const b = await scalar(db, `select public.wa_upsell_record_sent($1, $2, $3)`, [offer, order, conv]);
     const ctx = await scalar(db, `select public.wa_bot_run_context($1, 20, false)`, [conv]);

@@ -543,7 +543,20 @@ with c(num, file, kind, obj, detail, extra) as (values
   ('097','097_wa_upsell_on_confirm.sql','function','wa_upsell_record_skip',null,null),
   ('097','097_wa_upsell_on_confirm.sql','trigger','trg_orders_wa_upsell_on_confirm',null,null),
   ('097','097_wa_upsell_on_confirm.sql','anon_no_exec','public.wa_upsell_record_skip(uuid, uuid, text, uuid)',null,null),
-  ('097','097_wa_upsell_on_confirm.sql','anon_no_exec','public.wa_upsell_confirmed_context(uuid)',null,null)
+  ('097','097_wa_upsell_on_confirm.sql','anon_no_exec','public.wa_upsell_confirmed_context(uuid)',null,null),
+  -- 098
+  ('098','098_automation_track1_core.sql','table','automation_settings',null,null),
+  ('098','098_automation_track1_core.sql','table','order_price_changes',null,null),
+  ('098','098_automation_track1_core.sql','column','orders','confirm_state',null),
+  ('098','098_automation_track1_core.sql','column','orders','payment_state',null),
+  ('098','098_automation_track1_core.sql','column','orders','station_fee',null),
+  ('098','098_automation_track1_core.sql','constraint','orders','orders_payment_state_check',null),
+  ('098','098_automation_track1_core.sql','function','order_set_price',null,null),
+  ('098','098_automation_track1_core.sql','function','order_confirm_wallet_payment',null,null),
+  ('098','098_automation_track1_core.sql','function','automation_settings_get',null,null),
+  ('098','098_automation_track1_core.sql','function','automation_confirm_due',null,null),
+  ('098','098_automation_track1_core.sql','anon_no_exec','public.order_set_price(uuid, numeric, uuid, uuid, text)',null,null),
+  ('098','098_automation_track1_core.sql','anon_no_exec','public.automation_settings_get()',null,null)
 ),
 notes(file, note) as (values
   ('004_product_whatsapp_e164.sql', 'Was deleted from the repo; restored from git 2026-10-06.'),

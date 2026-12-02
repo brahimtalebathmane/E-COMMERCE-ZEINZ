@@ -1,0 +1,35 @@
+/**
+ * Netlify scheduled function — runs every minute.
+ * Asks the `wa-bot` Supabase Edge Function for the automation tick (track 1:
+ * confirmation reminders and the call list, agent offers and timeouts,
+ * postponed deliveries, the agents' midnight reset, the owner's daily report).
+ * There is no pg_cron on the database. With every automation switch off the
+ * tick only reads automation_settings and returns.
+ */
+export default async function handler() {
+  const base = (process.env.NEXT_PUBLIC_SUPABASE_URL || "").trim().replace(/^['"]|['"]$/g, "").replace(/\/$/, "");
+  const key = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim().replace(/^['"]|['"]$/g, "");
+
+  if (!base || !key) {
+    console.error("[wa-automation-tick] Missing NEXT_PUBLIC_SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY");
+    return { statusCode: 500, body: JSON.stringify({ ok: false, error: "missing_config" }) };
+  }
+
+  try {
+    const res = await fetch(`${base}/functions/v1/wa-bot`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}`, apikey: key, "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "automation_tick" }),
+      signal: AbortSignal.timeout(25_000),
+    });
+    const body = await res.text();
+    if (!res.ok) console.error("[wa-automation-tick]", res.status, body.slice(0, 300));
+    return { statusCode: res.status, body };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error("[wa-automation-tick]", message);
+    return { statusCode: 500, body: JSON.stringify({ ok: false, error: message }) };
+  }
+}
+
+export const schedule = "* * * * *";

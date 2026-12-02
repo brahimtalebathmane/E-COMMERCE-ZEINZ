@@ -159,6 +159,8 @@ export type ToolContext = {
   noReplyRefusal?: () => string | null;
   app: AppClient;
   log: (message: string, fields?: Record<string, unknown>) => void;
+  /** An extra tool of the automation (check_price_offer while negotiation is on). */
+  extraTool?: { name: string; run: (input: Record<string, unknown>) => Promise<{ ok: boolean; result: string }> } | null;
 };
 
 type Outcome = { ok: boolean; result: string };
@@ -233,6 +235,10 @@ export class ToolRunner {
       case "opt_out":
         return this.optOut();
       default:
+        if (this.ctx.extraTool && name === this.ctx.extraTool.name) {
+          if (this.ctx.dryRun) return { ok: true, result: "Test run: no price decision. Hold the catalog price." };
+          return this.ctx.extraTool.run(input);
+        }
         return { ok: false, result: `Unknown tool ${name}.` };
     }
   }
@@ -330,7 +336,16 @@ export class ToolRunner {
     });
     return {
       ok: true,
-      result: JSON.stringify({ created: true, order_ref: r.orderId.slice(0, 8).toUpperCase(), unit_price: r.unitPrice, total: r.total, currency: r.currency, delivery: "free" }),
+      result: JSON.stringify({
+        created: true,
+        order_ref: r.orderId.slice(0, 8).toUpperCase(),
+        unit_price: r.unitPrice,
+        total: r.total,
+        currency: r.currency,
+        delivery: "free",
+        // Automation D: interior station fee, already inside the total.
+        ...(r.stationFee ? { station_fee: r.stationFee, wilaya: r.wilaya ?? undefined } : {}),
+      }),
     };
   }
 

@@ -17,7 +17,17 @@
  *     text), record messages, run row, cost, team notices.
  */
 import type Anthropic from "npm:@anthropic-ai/sdk@1.14.0";
-import type { WhatsAppProvider } from "../provider/types.ts";
+import type { InteractiveMessage, WhatsAppProvider } from "../provider/types.ts";
+import {
+  AUTOMATION_OFF,
+  encodePayload,
+  endsWithConfirmQuestion,
+  mayAutoSend,
+  SAY_BUTTONS,
+  UPSELL_BUTTONS,
+  upsellButtonsBody,
+  type AutomationSettings,
+} from "../automation/logic.ts";
 import { addUsage, callCostUsd, emptyUsage, readUsage, type UsageCounts } from "./cost.ts";
 import { buildFacts, buildHistory, buildSystem, detectLanguage, imagesToShow, isNight, withHistoryBreakpoint, type FactsExtras } from "./prompt.ts";
 import { cleanReply, replyProblem } from "./reply-check.ts";
@@ -65,7 +75,7 @@ export type Log = (message: string, fields?: Record<string, unknown>) => void;
 export type BotDeps = {
   store: BotStore;
   model: ModelClient;
-  provider: Pick<WhatsAppProvider, "sendText" | "sendImage"> & Partial<Pick<WhatsAppProvider, "typing">>;
+  provider: Pick<WhatsAppProvider, "sendText" | "sendImage"> & Partial<Pick<WhatsAppProvider, "typing" | "sendInteractive">>;
   app: AppClient;
   sleep: (ms: number) => Promise<void>;
   now: () => number;
@@ -73,6 +83,22 @@ export type BotDeps = {
   log: Log;
   /** Can WhatsApp download this photo (reachable JPEG/PNG)? Absent = not checked. */
   imageOk?: (url: string) => Promise<boolean>;
+  /** Automation track 1 (switches in automation_settings). Absent or all off = the bot behaves as before. */
+  automation?: EngineAutomation;
+};
+
+export type EngineAutomation = {
+  settings: () => Promise<AutomationSettings>;
+  /** Summary + confirmation buttons for the order the bot just created; the fallback text goes if the buttons cannot. */
+  confirmOrder: (orderId: string, fallbackText: string) => Promise<{ ok: boolean; messageId: string | null; reason?: string }>;
+  /** Extra tools (negotiation) and their runner; null when off. */
+  negotiation?: NegotiationHooks | null;
+};
+
+export type NegotiationHooks = {
+  tool: Anthropic.Tool;
+  run: (conversationId: string, area: string | null, input: Record<string, unknown>) => Promise<{ ok: boolean; result: string }>;
+  rulesPatch: (rules: BotRule[]) => BotRule[];
 };
 
 /** WhatsApp errors worth one more try. */
@@ -248,7 +274,7 @@ export async function converseChecked(
  * handoff ends the loop (nothing more to say).
  */
 export async function converse(
-  params: { settings: BotSettings; system: Anthropic.TextBlockParam[]; messages: Anthropic.MessageParam[] },
+  params: { settings: BotSettings; system: Anthropic.TextBlockParam[]; messages: Anthropic.MessageParam[]; tools?: Anthropic.Tool[] },
   tools: ToolRunner,
   deps: Pick<BotDeps, "model" | "sleep" | "log">,
 ): Promise<Conversation> {
@@ -265,7 +291,7 @@ export async function converse(
       max_tokens: MAX_TOKENS,
       output_config: { effort: params.settings.effort },
       system: params.system,
-      tools: TOOLS,
+      tools: params.tools ?? TOOLS,
       messages,
     };
     let res: Anthropic.Message | null = null;
@@ -346,7 +372,15 @@ function usageFields(c: Conversation) {
  */
 async function deliver(
   conv: BotConversation,
-  parts: { images: ToolEffects["images"]; text: string; separate?: boolean },
+  parts: {
+    images: ToolEffects["images"];
+    text: string;
+    separate?: boolean;
+    /** Send the text as these reply buttons (automation); plain text if WhatsApp refuses them. */
+    buttons?: Omit<Extract<InteractiveMessage, { type: "buttons" }>, "body"> | null;
+    /** The plain text sent when the buttons are refused (default: the text). */
+    fallbackText?: string;
+  },
   runId: string,
   deps: BotDeps,
   onFirstSend?: () => void,
@@ -386,7 +420,7 @@ async function deliver(
       deps.log("bot: sent but could not record the message", { conversationId: conv.id, error: errorText(e) });
     }
   };
-  const text = clip(parts.text, MAX_REPLY_CHARS);
+  let text = clip(parts.text, MAX_REPLY_CHARS);
   const done = async (error: string | null) => {
     await Promise.all(records);
     return { messageIds, error };
@@ -423,6 +457,18 @@ async function deliver(
       if (r.ok) record("image", img.caption, r, img.productId);
       else deps.log("bot: photo not sent", { conversationId: conv.id, error: r.errorMessage });
     }
+  }
+  if (text && parts.buttons && deps.provider.sendInteractive && text.length <= MAX_CAPTION_CHARS) {
+    const interactive = { ...parts.buttons, body: text };
+    const r = await deps.provider.sendInteractive(to, interactive, { externalId: runId });
+    if (r.ok) {
+      sent();
+      records.push(recordOne("text", text, r));
+      return done(null);
+    }
+    // Rule: an interactive message WhatsApp refuses goes again as the same plain text.
+    deps.log("bot: buttons refused, sending plain text", { conversationId: conv.id, error: r.errorMessage });
+    if (parts.fallbackText) text = clip(parts.fallbackText, MAX_REPLY_CHARS);
   }
   if (text) {
     const r = await retrying(() => deps.provider.sendText(to, text, { externalId: runId }));
@@ -556,7 +602,7 @@ async function lockedRun(
       ...background.map((p) => p.catch((e) => deps.log("bot: background step failed", { conversationId: convId, error: errorText(e) }))),
     ]);
   };
-  const send = async (parts: { images: ToolEffects["images"]; text: string }) => {
+  const send = async (parts: Parameters<typeof deliver>[1]) => {
     const r = await deliver(conv, parts, runId, deps, () => {
       if (timings.first_send_ms === undefined) mark("first_send_ms");
     });
@@ -585,6 +631,11 @@ async function lockedRun(
     return { outcome: sent.error ? "failed" : "voice_note", runId, reply: text };
   }
 
+  // Automation switches (all off when unreadable); new behaviour only where test mode allows this number.
+  const auto = deps.automation ? await deps.automation.settings().catch(() => AUTOMATION_OFF) : AUTOMATION_OFF;
+  const autoHere = mayAutoSend(auto, conv.wa_id);
+  const negotiation = auto.bot_negotiation_enabled && autoHere ? (deps.automation?.negotiation ?? null) : null;
+
   const imageUrls = new Map<string, string>();
   if (deps.store.mediaUrl) {
     const mediaUrl = deps.store.mediaUrl.bind(deps.store);
@@ -597,6 +648,7 @@ async function lockedRun(
   }
   const history = withHistoryBreakpoint(buildHistory(ctx.messages, imageUrls));
   const extras = factsExtras(ctx, sentCount, conversationProduct(conv, ctx.rules, ctx.products));
+  extras.automationNotes = automationNotes(auto, autoHere, negotiation !== null);
   const messages: Anthropic.MessageParam[] = [...history, { role: "system", content: buildFacts(conv, language, deps.now(), extras) }];
   const tools = new ToolRunner({
     dryRun: false,
@@ -609,6 +661,7 @@ async function lockedRun(
     app: deps.app,
     log: deps.log,
     noReplyRefusal: () => noReplyRefusal(pending, firstContact, (ctx.orders ?? []).some((o) => o.status !== "cancelled")),
+    extraTool: negotiation ? { name: negotiation.tool.name, run: (input) => negotiation.run(convId, conv.area ?? null, input) } : null,
   });
   let modelMs = 0;
   const model: ModelClient = {
@@ -622,7 +675,12 @@ async function lockedRun(
     },
   };
   const result = await converseChecked(
-    { settings, system: buildSystem(ctx.rules, ctx.products), messages },
+    {
+      settings,
+      system: buildSystem(negotiation ? negotiation.rulesPatch(ctx.rules) : ctx.rules, ctx.products),
+      messages,
+      tools: negotiation ? [...TOOLS, negotiation.tool] : TOOLS,
+    },
     tools,
     { ...deps, model },
     { language, customerName: conv.customer_name, products: ctx.products },
@@ -708,7 +766,38 @@ async function lockedRun(
     return { outcome: "discarded", reason, runId };
   }
 
-  const sent = await send({ images: fx.images, text: result.reply });
+  let sent: { messageIds: string[]; error: string | null };
+  if (fx.orderId && auto.confirm_buttons_enabled && autoHere && deps.automation) {
+    // Automation A: the order summary with "تأكيد الطلب ✅" / "تعديل الطلب" replaces the bot's
+    // confirmation text (which goes instead if the buttons cannot be sent).
+    const photos = fx.images.length ? await send({ images: fx.images, text: "" }) : { messageIds: [], error: null };
+    const c = await deps.automation
+      .confirmOrder(fx.orderId, result.reply)
+      .catch((e) => ({ ok: false, messageId: null, reason: errorText(e) }));
+    stopTyping();
+    if (c.ok) sent = { messageIds: [...photos.messageIds, ...(c.messageId ? [c.messageId] : [])], error: null };
+    else {
+      deps.log("bot: confirmation buttons not sent, plain reply instead", { conversationId: convId, reason: c.reason ?? null });
+      const plain = await send({ images: [], text: result.reply });
+      sent = { messageIds: [...photos.messageIds, ...plain.messageIds], error: plain.error };
+    }
+  } else {
+    // Automation A.4: «هل نؤكد طلبك؟» at the end of a reply → "نعم، أكّد طلبي" / "عندي سؤال".
+    const askButtons = auto.confirm_buttons_enabled && autoHere && !fx.orderId && endsWithConfirmQuestion(result.reply);
+    sent = await send({
+      images: fx.images,
+      text: result.reply,
+      buttons: askButtons
+        ? {
+            type: "buttons",
+            buttons: [
+              { id: encodePayload({ kind: "say", what: "yes" }), title: SAY_BUTTONS.yes },
+              { id: encodePayload({ kind: "say", what: "question" }), title: SAY_BUTTONS.question },
+            ],
+          }
+        : null,
+    });
+  }
   if (sent.error) {
     await finish(
       runRecord({ ...base, ...usageFields(result), outcome: "failed", tool_calls: toolCalls, error: sent.error }),
@@ -770,15 +859,32 @@ export async function sendUpsell(
   language: BotLanguage,
   runId: string,
   deps: Pick<BotDeps, "store" | "provider" | "sleep" | "now" | "log" | "imageOk">,
+  auto: AutomationSettings = AUTOMATION_OFF,
 ): Promise<{ offerId: string; eventId: string; price: number; messageIds: string[]; error: string | null } | null> {
   if (!deps.store.upsellRecordSent) return null;
   const recorded = await deps.store.upsellRecordSent(offer.id, orderId, conv.id);
   if (!recorded) return null;
   const imageUrl = offer.image_url || product.image_url;
   const text = upsellText(offer.message, recorded.unit_price, product.price, language);
+  // Automation A.5: «اكتب "نعم"» becomes two buttons answered through the same wa_upsell_events logic.
+  const withButtons = auto.upsell_buttons_enabled && mayAutoSend(auto, conv.wa_id);
   const sent = await deliver(
     conv,
-    { images: imageUrl ? [{ url: imageUrl, caption: "", productId: product.id }] : [], text, separate: true },
+    {
+      images: imageUrl ? [{ url: imageUrl, caption: "", productId: product.id }] : [],
+      text: withButtons ? upsellButtonsBody(text) : text,
+      fallbackText: text,
+      separate: true,
+      buttons: withButtons
+        ? {
+            type: "buttons",
+            buttons: [
+              { id: encodePayload({ kind: "upsell", eventId: recorded.id, accept: true }), title: UPSELL_BUTTONS.yes },
+              { id: encodePayload({ kind: "upsell", eventId: recorded.id, accept: false }), title: UPSELL_BUTTONS.no },
+            ],
+          }
+        : null,
+    },
     runId,
     deps as BotDeps,
     undefined,
@@ -863,6 +969,24 @@ function factsExtras(
       ? `${ctx.upsell.product_name} for ${ctx.upsell.unit_price} ${ctx.upsell.currency}, free delivery, to add to the order ${ctx.upsell.order_id.slice(0, 8).toUpperCase()} (total now ${ctx.upsell.order_total} ${ctx.upsell.currency})`
       : null,
   };
+}
+
+/** Facts lines for the switches that change what the bot says (none while they are off). */
+export function automationNotes(auto: AutomationSettings, here: boolean, negotiation: boolean): string[] {
+  if (!here) return [];
+  const notes: string[] = [];
+  if (auto.interior_fee_enabled && auto.interior_station_fee > 0) {
+    notes.push(
+      `Orders outside Nouakchott (an interior wilaya or town) pay a station fee of ${auto.interior_station_fee} MRU added to the total (delivery itself stays free). create_order returns it as station_fee: give the total with the fee and say it includes the station fee.`,
+    );
+  }
+  if (auto.confirm_buttons_enabled) {
+    notes.push("After create_order, the shop sends the order summary with a confirmation button itself: keep your own reply to the confirmation text of the shop rules.");
+  }
+  if (negotiation) {
+    notes.push("Price objections and price offers follow the negotiation rule: call check_price_offer and say exactly what it returns. Never quote any other lower price.");
+  }
+  return notes;
 }
 
 /**

@@ -52,6 +52,9 @@ export const ROUTE_PERMISSIONS: Record<string, PermissionKey | PermissionKey[] |
   // First match wins: more specific /admin/whatsapp/* routes must be listed
   // above the general one.
   "/admin/whatsapp/bot": PERMISSIONS.manage_whatsapp_bot,
+  "/admin/whatsapp/automation": PERMISSIONS.manage_whatsapp_bot,
+  "/admin/whatsapp/agents": [PERMISSIONS.manage_whatsapp_bot, PERMISSIONS.manage_treasury],
+  "/admin/whatsapp/report": PERMISSIONS.view_orders,
   "/admin/whatsapp/orders": [PERMISSIONS.confirm_orders, PERMISSIONS.cancel_orders],
   "/admin/whatsapp": PERMISSIONS.view_whatsapp_conversations,
 };

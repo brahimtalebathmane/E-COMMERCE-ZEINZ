@@ -53,13 +53,15 @@ export type NewCustomerMessage = {
   waId?: string | null;
   /** The webhook already showed "typing…" for it: wa-bot only refreshes it. */
   typingSent?: boolean;
+  /** Id of a tapped button / list row: automation buttons are routed apart from the sales bot. */
+  buttonPayload?: string | null;
 };
 
 /** Live inbound messages inserted by these outcomes (not redeliveries, echoes or history). */
 export function newCustomerMessages(outcomes: EventOutcome[], typingSent = false): NewCustomerMessage[] {
   return outcomes.flatMap((o) =>
     o.kind === "message" && o.inserted && o.messageKind === "inbound"
-      ? [{ conversationId: o.conversationId, messageId: o.messageId, sentAt: o.sentAt, waId: o.waId ?? null, typingSent }]
+      ? [{ conversationId: o.conversationId, messageId: o.messageId, sentAt: o.sentAt, waId: o.waId ?? null, typingSent, buttonPayload: o.buttonPayload ?? null }]
       : [],
   );
 }

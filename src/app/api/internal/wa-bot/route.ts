@@ -5,6 +5,7 @@ import { notifyAdminsPush } from "@/lib/onesignal/post-order-notify";
 import { createServiceClient, normalizeEnv } from "@/lib/supabase/service";
 import { getPublicSiteUrl } from "@/lib/site-url";
 import { createBotOrder, parseBotOrderInput } from "@/lib/whatsapp/bot-orders";
+import { applyAutomationOrderAction, sendAutomationAlert, setOrderPrice } from "@/lib/automation/orders";
 
 /**
  * POST /api/internal/wa-bot — what the wa-bot Edge Function asks the app to do:
@@ -76,6 +77,40 @@ export async function POST(request: Request) {
           url: siteUrl ? `${siteUrl}/admin/whatsapp/${id}` : undefined,
           logContext: `wa-handoff:${id}`,
         });
+        return NextResponse.json({ ok: true, sent: result.sent });
+      }
+
+      // Automation track 1: the same status path as the admin panel.
+      case "order_action": {
+        const orderId = typeof body.orderId === "string" ? body.orderId : "";
+        const action = body.order_action;
+        if (!UUID.test(orderId)) return NextResponse.json({ error: "orderId required" }, { status: 400 });
+        if (action !== "confirm" && action !== "ship" && action !== "cancel") {
+          return NextResponse.json({ error: "order_action must be confirm, ship or cancel" }, { status: 400 });
+        }
+        const agentId = typeof body.agentId === "string" && UUID.test(body.agentId) ? body.agentId : null;
+        const cancelReason = typeof body.cancelReason === "string" ? body.cancelReason.slice(0, 60) : null;
+        const result = await applyAutomationOrderAction(createServiceClient(), { action, orderId, agentId, cancelReason });
+        return NextResponse.json(result, { status: result.ok ? 200 : 409 });
+      }
+
+      case "set_price": {
+        const orderId = typeof body.orderId === "string" ? body.orderId : "";
+        if (!UUID.test(orderId)) return NextResponse.json({ error: "orderId required" }, { status: 400 });
+        const total = Number(body.total);
+        const agentId = typeof body.agentId === "string" && UUID.test(body.agentId) ? body.agentId : null;
+        const source = body.source === "agent" ? "agent" : "bot";
+        const result = await setOrderPrice(createServiceClient(), { orderId, total, agentId, source });
+        return NextResponse.json(result, { status: result.ok ? 200 : 422 });
+      }
+
+      case "automation_alert": {
+        const title = typeof body.title === "string" ? body.title.trim().slice(0, 60) : "";
+        const text = typeof body.body === "string" ? body.body.trim().slice(0, 200) : "";
+        if (!title || !text) return NextResponse.json({ error: "title and body required" }, { status: 400 });
+        const orderId = typeof body.orderId === "string" && UUID.test(body.orderId) ? body.orderId : null;
+        const conversationId = typeof body.conversationId === "string" && UUID.test(body.conversationId) ? body.conversationId : null;
+        const result = await sendAutomationAlert({ title, body: text, orderId, conversationId });
         return NextResponse.json({ ok: true, sent: result.sent });
       }
 

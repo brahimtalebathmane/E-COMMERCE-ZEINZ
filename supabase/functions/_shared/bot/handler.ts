@@ -30,6 +30,19 @@ export type BotHandlerDeps = {
   log: BotDeps["log"];
   /** Sends (or records why not) the add-on offer of a confirmed order (097). */
   upsellConfirmed?: (orderId: string) => Promise<ConfirmedUpsellResult>;
+  /** Automation track 1 (see _shared/automation). */
+  automation?: AutomationHandlers | null;
+};
+
+export type AutomationHandlers = {
+  /** A customer tapped one of our buttons (routed by ycloud-webhook). */
+  button: (input: { conversationId: string; waId: string | null; payload: string | null }) => Promise<string>;
+  /** A message from a delivery agent's number (never the sales bot). */
+  agentMessage: (input: { conversationId: string; messageId: string | null; waId: string | null; payload: string | null }) => Promise<string>;
+  /** The minute tick (Netlify scheduled function). */
+  tick: () => Promise<Record<string, unknown>>;
+  /** The app changed an order's price: tell its agent (automation B/F). */
+  priceUpdated: (orderId: string) => Promise<string>;
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -109,6 +122,46 @@ export async function handleBotRequest(req: Request, deps: BotHandlerDeps): Prom
       send(orderId)
         .then((r) => bot.log("upsell: done", { orderId, outcome: r.outcome }))
         .catch((e) => bot.log("upsell: failed", { orderId, error: e instanceof Error ? e.message : String(e) })),
+    );
+    return json(202, { accepted: true });
+  }
+
+  if (body.action === "button" || body.action === "agent_message") {
+    const a = deps.automation;
+    if (!a) return json(503, { error: "not configured" });
+    const conversationId = typeof body.conversation_id === "string" ? body.conversation_id : "";
+    if (!UUID.test(conversationId)) return json(400, { error: "conversation_id required" });
+    const waId = typeof body.wa_id === "string" && /^[0-9]{8,15}$/.test(body.wa_id) ? body.wa_id : null;
+    const payload = typeof body.payload === "string" ? body.payload.slice(0, 200) : null;
+    const messageId = typeof body.message_id === "string" && UUID.test(body.message_id) ? body.message_id : null;
+    const action = body.action;
+    deps.waitUntil(
+      (action === "button" ? a.button({ conversationId, waId, payload }) : a.agentMessage({ conversationId, messageId, waId, payload }))
+        .then((outcome) => bot.log("automation: handled", { action, conversationId, outcome }))
+        .catch((e) => bot.log("automation: handler failed", { action, conversationId, error: e instanceof Error ? e.message : String(e) })),
+    );
+    return json(202, { accepted: true });
+  }
+
+  if (body.action === "automation_tick") {
+    if (!deps.automation) return json(503, { error: "not configured" });
+    try {
+      return json(200, { ok: true, ...(await deps.automation.tick()) });
+    } catch (e) {
+      bot.log("automation: tick failed", { error: e instanceof Error ? e.message : String(e) });
+      return json(500, { error: "tick failed" });
+    }
+  }
+
+  if (body.action === "agent_price_update") {
+    const orderId = typeof body.order_id === "string" ? body.order_id : "";
+    if (!UUID.test(orderId)) return json(400, { error: "order_id required" });
+    if (!deps.automation) return json(503, { error: "not configured" });
+    const a = deps.automation;
+    deps.waitUntil(
+      a.priceUpdated(orderId)
+        .then((outcome) => bot.log("automation: price update", { orderId, outcome }))
+        .catch((e) => bot.log("automation: price update failed", { orderId, error: e instanceof Error ? e.message : String(e) })),
     );
     return json(202, { accepted: true });
   }

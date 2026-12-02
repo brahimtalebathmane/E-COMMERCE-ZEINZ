@@ -15,7 +15,17 @@
  * A customer reply (or a new real message from us) resets the count.
  * The team can override a text by writing the same [label] in the shop rules.
  */
-import type { WhatsAppProvider } from "../provider/types.ts";
+import type { InteractiveMessage, SendResult, WhatsAppProvider } from "../provider/types.ts";
+import {
+  areaListBody,
+  AUTOMATION_OFF,
+  confirmQuestionBody,
+  encodePayload,
+  mayAutoSend,
+  SAY_BUTTONS,
+  type AutomationSettings,
+} from "../automation/logic.ts";
+import { areaRows } from "../automation/customer.ts";
 import { gate } from "./engine.ts";
 import { isNight } from "./prompt.ts";
 import { normalizeForMatch, parseTemplates, productMentioned, productMessageNames } from "./rules-text.ts";
@@ -138,9 +148,42 @@ export function planFollowup(
   return { send: true, stage, count, label: def.label, text };
 }
 
+/**
+ * Automation A.3 / A.4: a stage-A follow-up asking for the district becomes
+ * the "اختر مقاطعتك" list (9 districts + outside Nouakchott); a stage-B
+ * «هل نؤكد طلبك؟» becomes "نعم، أكّد طلبي" / "عندي سؤال". Null = plain text.
+ */
+export function followupInteractive(
+  plan: { stage: FollowupStage; text: string },
+  auto: AutomationSettings,
+  waId: string | null,
+): InteractiveMessage | null {
+  if (!mayAutoSend(auto, waId)) return null;
+  if (plan.stage === "A" && auto.area_list_enabled) {
+    const body = areaListBody(plan.text);
+    if (body) return { type: "list", body, button: "اختر مقاطعتك", sectionTitle: "المقاطعات", rows: areaRows() };
+  }
+  if (plan.stage === "B" && auto.confirm_buttons_enabled) {
+    const body = confirmQuestionBody(plan.text);
+    if (body) {
+      return {
+        type: "buttons",
+        body,
+        buttons: [
+          { id: encodePayload({ kind: "say", what: "yes" }), title: SAY_BUTTONS.yes },
+          { id: encodePayload({ kind: "say", what: "question" }), title: SAY_BUTTONS.question },
+        ],
+      };
+    }
+  }
+  return null;
+}
+
 export type FollowupDeps = {
   store: FollowupStore;
-  provider: Pick<WhatsAppProvider, "sendText">;
+  provider: Pick<WhatsAppProvider, "sendText"> & Partial<Pick<WhatsAppProvider, "sendInteractive">>;
+  /** Automation switches (A.3 district list, A.4 confirm buttons); absent = plain text as before. */
+  automation?: () => Promise<AutomationSettings>;
   now: () => number;
   newId: () => string;
   log: (message: string, fields?: Record<string, unknown>) => void;
@@ -159,6 +202,7 @@ export async function runFollowups(deps: FollowupDeps, limit = FOLLOWUP_LIMIT): 
   };
   const templates = parseTemplates(batch.rules);
   const names = productMessageNames(batch.rules, batch.products);
+  const auto = deps.automation ? await deps.automation().catch(() => AUTOMATION_OFF) : AUTOMATION_OFF;
 
   for (const c of batch.candidates) {
     const now = deps.now();
@@ -186,7 +230,24 @@ export async function runFollowups(deps: FollowupDeps, limit = FOLLOWUP_LIMIT): 
         skip("already_marked");
         continue;
       }
-      const r = await deps.provider.sendText({ phone: c.wa_id, userId: c.wa_user_id }, plan.text, { externalId: `followup-${c.id}-${plan.stage}${plan.count + 1}` });
+      const to = { phone: c.wa_id, userId: c.wa_user_id };
+      const externalId = `followup-${c.id}-${plan.stage}${plan.count + 1}`;
+      const interactive = followupInteractive(plan, auto, c.wa_id);
+      let r: SendResult | null = null;
+      let sentText = plan.text;
+      let sentType = "text";
+      if (interactive && deps.provider.sendInteractive) {
+        r = await deps.provider.sendInteractive(to, interactive, { externalId });
+        if (r.ok) {
+          sentText = interactive.body;
+          sentType = "interactive";
+        } else {
+          // Refused: the same follow-up goes as plain text, exactly as before.
+          deps.log("followup: interactive refused, plain text", { conversationId: c.id, error: r.errorMessage });
+          r = null;
+        }
+      }
+      if (!r) r = await deps.provider.sendText(to, plan.text, { externalId });
       if (!r.ok) {
         summary.failed += 1;
         deps.log("followup: not sent", { conversationId: c.id, stage: plan.stage, error: r.errorMessage });
@@ -201,8 +262,8 @@ export async function runFollowups(deps: FollowupDeps, limit = FOLLOWUP_LIMIT): 
           wa_user_id: c.wa_user_id,
           wamid: r.wamid,
           provider_message_id: r.providerMessageId,
-          type: "text",
-          text: plan.text,
+          type: sentType,
+          text: sentText,
           status: r.status,
           sent_at: new Date(deps.now()).toISOString(),
           raw: { purpose: "followup", stage: plan.stage, count: plan.count + 1, label: plan.label },

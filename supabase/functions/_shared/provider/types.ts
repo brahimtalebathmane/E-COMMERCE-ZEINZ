@@ -77,7 +77,7 @@ export type NormalizedMessage = {
   media: NormalizedMedia | null;
   referral: NormalizedReferral | null;
   replyToWamid: string | null;
-  /** Payload of a tapped template quick-reply button (inbound type "button"), else null. */
+  /** Payload of a tapped template quick-reply button (inbound type "button"), or the id of a tapped interactive reply button / list row (type "interactive"), else null. */
   buttonPayload: string | null;
   /** ISO time WhatsApp says the message was sent. */
   sentAt: string;
@@ -144,6 +144,22 @@ export type TemplateMessage = {
   quickReplyPayloads?: string[];
 };
 
+/** WhatsApp interactive message: up to 3 reply buttons, or a list of up to 10 rows. */
+export type InteractiveMessage =
+  | { type: "buttons"; body: string; buttons: Array<{ id: string; title: string }>; footer?: string | null }
+  | {
+      type: "list";
+      body: string;
+      /** The button that opens the list (≤ 20 characters). */
+      button: string;
+      rows: Array<{ id: string; title: string; description?: string | null }>;
+      sectionTitle?: string | null;
+      footer?: string | null;
+    };
+
+/** An interactive message without its body text (the body is given apart). */
+export type InteractiveSpec = InteractiveMessage extends infer T ? (T extends unknown ? Omit<T, "body"> : never) : never;
+
 /** A template as the provider reports it (only what the admin and the sender need). */
 export type TemplateInfo = {
   name: string;
@@ -202,6 +218,8 @@ export interface WhatsAppProvider {
   sendText(to: Recipient, text: string, opts?: SendOptions): Promise<SendResult>;
   sendImage(to: Recipient, imageUrl: string, caption?: string, opts?: SendOptions): Promise<SendResult>;
   sendTemplate(to: Recipient, template: TemplateMessage, opts?: SendOptions): Promise<SendResult>;
+  /** Reply buttons or a list (only inside the 24 h window). */
+  sendInteractive?(to: Recipient, message: InteractiveMessage, opts?: SendOptions): Promise<SendResult>;
   /** Marks the inbound message read and shows "typing…" (dismissed on our reply or after 25 s). Never throws. */
   typing?(inboundWamid: string): Promise<boolean>;
   /** Downloads inbound media by the reference `parseWebhook` returned. */

@@ -13,6 +13,7 @@ const EXPECTED = new Map([
   ["001_initial.sql", "PARTIAL"], // PGlite has no pgcrypto extension (production does)
   ["005_form_fields_required_backfill.sql", "n/a"],
   ["017_offer_section_fields.sql", "n/a"],
+  ["097_wa_upsell_on_confirm.sql", "PARTIAL"], // PGlite has no pg_net extension (the harness stubs net.http_post)
 ]);
 
 export default async function run() {

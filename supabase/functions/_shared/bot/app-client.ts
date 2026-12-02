@@ -41,6 +41,8 @@ export function createAppClient(opts: { baseUrl: string; serviceKey: string; fet
           unitPrice: Number(data.unitPrice),
           total: Number(data.total),
           currency: String(data.currency ?? "MRU"),
+          stationFee: Number(data.stationFee ?? 0) || 0,
+          wilaya: typeof data.wilaya === "string" ? data.wilaya : null,
         };
       }
       return { ok: false, error: typeof data.error === "string" ? data.error : `app answered ${status}` };
@@ -52,6 +54,20 @@ export function createAppClient(opts: { baseUrl: string; serviceKey: string; fet
     },
     async notifyHandoff(input) {
       const { status } = await post({ action: "notify_handoff", ...input });
+      if (status !== 200) throw new Error(`app answered ${status}`);
+    },
+    async orderAction(input) {
+      const { action, ...rest } = input;
+      const { status, data } = await post({ action: "order_action", order_action: action, ...rest });
+      if (status === 200 && data.ok === true) return { ok: true, status: String(data.status ?? ""), unchanged: data.unchanged === true };
+      return { ok: false, code: typeof data.code === "string" ? data.code : undefined, error: typeof data.error === "string" ? data.error : `app answered ${status}` };
+    },
+    async setPrice(input) {
+      const { status, data } = await post({ action: "set_price", ...input });
+      return status === 200 && data.ok === true ? { ok: true } : { ok: false, error: typeof data.error === "string" ? data.error : `app answered ${status}` };
+    },
+    async alert(input) {
+      const { status } = await post({ action: "automation_alert", ...input });
       if (status !== 200) throw new Error(`app answered ${status}`);
     },
     async ping() {

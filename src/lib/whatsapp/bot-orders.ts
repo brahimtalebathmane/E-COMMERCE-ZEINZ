@@ -5,6 +5,7 @@ import { sendLeadSubmittedSafely } from "@/lib/meta/lead-submitted";
 import { notifyAdminsOfNewOrder } from "@/lib/onesignal/post-order-notify";
 import { createOrderPhoneSchema } from "@/lib/validation/phone";
 import { resolveWhatsAppSaleMetaSignals } from "@/lib/whatsapp/sale-meta-signals";
+import { interiorPlaces, interiorWilaya, mayAutoSend, readSettings } from "@/lib/automation/logic";
 
 /**
  * Orders created by the WhatsApp bot. They are WhatsApp sales like the ones
@@ -36,7 +37,7 @@ export type BotOrderInput = {
 };
 
 export type BotOrderResult =
-  | { ok: true; orderId: string; unitPrice: number; total: number; currency: string; duplicate?: boolean }
+  | { ok: true; orderId: string; unitPrice: number; total: number; currency: string; duplicate?: boolean; stationFee?: number; wilaya?: string | null }
   | { ok: false; error: string };
 
 function clean(v: unknown, max: number): string | null {
@@ -124,9 +125,13 @@ export async function createBotOrder(
     return { ok: false, error: "product not available" };
   }
 
-  const unitPrice = Number(product.discount_price ?? product.price);
-  if (!Number.isFinite(unitPrice) || unitPrice <= 0) return { ok: false, error: "product has no price" };
-  const total = Math.round(unitPrice * input.quantity * 100) / 100;
+  const catalogPrice = Number(product.discount_price ?? product.price);
+  if (!Number.isFinite(catalogPrice) || catalogPrice <= 0) return { ok: false, error: "product has no price" };
+  // Automation C / D (switches in automation_settings; both off = exactly as before).
+  const extras = await automationOrderExtras(supabase, input, catalogPrice);
+  const unitPrice = extras.unitPrice;
+  const stationFee = extras.stationFee;
+  const total = Math.round((unitPrice * input.quantity + stationFee) * 100) / 100;
 
   const recent = recentRes.data;
   if (recent) {
@@ -174,6 +179,9 @@ export async function createBotOrder(
       wa_conversation_id: input.conversationId,
       delivery_area: input.area,
       delivery_address: input.address,
+      ...(stationFee > 0
+        ? { is_interior: true, station_fee: stationFee, payment_state: "awaiting_payment" }
+        : {}),
       ...signals,
     })
     .select("id")
@@ -193,5 +201,59 @@ export async function createBotOrder(
     ),
   ]);
 
-  return { ok: true, orderId, unitPrice, total, currency: product.currency };
+  return {
+    ok: true,
+    orderId,
+    unitPrice,
+    total,
+    currency: product.currency,
+    ...(stationFee > 0 ? { stationFee, wilaya: extras.wilaya } : {}),
+  };
+}
+
+type OrderExtras = { unitPrice: number; stationFee: number; wilaya: string | null };
+
+/**
+ * Automation D: an interior order (the area names an interior wilaya or town
+ * of the shop rule «أسماء المقاطعات والولايات») pays the station fee, inside
+ * total_price. Automation C: a price the bot agreed with check_price_offer
+ * (never below products.bot_last_price) replaces the catalog price.
+ * Any read failure = the catalog price and no fee (the order is never blocked).
+ */
+async function automationOrderExtras(supabase: SupabaseClient, input: BotOrderInput, catalogPrice: number): Promise<OrderExtras> {
+  const plain: OrderExtras = { unitPrice: catalogPrice, stationFee: 0, wilaya: null };
+  try {
+    const { data } = await supabase.rpc("automation_settings_get");
+    const s = readSettings(data);
+    if (!s.interior_fee_enabled && !s.bot_negotiation_enabled) return plain;
+    const out = { ...plain };
+    const { data: conv } = await supabase.from("wa_conversations").select("wa_id").eq("id", input.conversationId).maybeSingle();
+    const allowed = mayAutoSend(s, (conv?.wa_id as string | null) ?? null);
+    if (!allowed) return plain;
+    if (s.interior_fee_enabled && s.interior_station_fee > 0) {
+      const { data: rules } = await supabase
+        .from("bot_rules")
+        .select("title, content")
+        .is("deleted_at", null)
+        .eq("is_active", true)
+        .ilike("title", "%المقاطعات والولايات%");
+      const wilaya = interiorWilaya(input.area, interiorPlaces((rules ?? []) as Array<{ title: string; content: string }>));
+      if (wilaya) {
+        out.stationFee = s.interior_station_fee;
+        out.wilaya = wilaya;
+      }
+    }
+    if (s.bot_negotiation_enabled) {
+      const { data: deal } = await supabase.rpc("wa_negotiation_agreed_price", {
+        p_conversation: input.conversationId,
+        p_product: input.productId,
+      });
+      const agreed = Number(deal);
+      if (Number.isFinite(agreed) && agreed > 0 && agreed < catalogPrice) out.unitPrice = agreed;
+    }
+    return out;
+  } catch (error) {
+    console.warn("[wa-bot] automation extras skipped", { error: error instanceof Error ? error.message : String(error) });
+    return plain;
+  }
 }

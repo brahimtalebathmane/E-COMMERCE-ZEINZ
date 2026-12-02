@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-export type WhatsAppTab = "inbox" | "orders" | "bot" | "rules" | "products" | "upsells" | "test";
+export type WhatsAppTab = "inbox" | "orders" | "bot" | "rules" | "products" | "upsells" | "test" | "automation" | "agents" | "report";
 
 const TABS: Array<{ key: WhatsAppTab; href: string; label: string }> = [
   { key: "inbox", href: "/admin/whatsapp", label: "المحادثات" },
@@ -10,6 +10,9 @@ const TABS: Array<{ key: WhatsAppTab; href: string; label: string }> = [
   { key: "products", href: "/admin/whatsapp/bot/products", label: "منتجات البوت" },
   { key: "upsells", href: "/admin/whatsapp/upsells", label: "العروض التكميلية" },
   { key: "test", href: "/admin/whatsapp/bot/test", label: "تجربة" },
+  { key: "automation", href: "/admin/whatsapp/automation", label: "الأتمتة" },
+  { key: "agents", href: "/admin/whatsapp/agents", label: "المندوبون" },
+  { key: "report", href: "/admin/whatsapp/report", label: "التقرير اليومي" },
 ];
 
 /** The tabs a user without the bot / order permissions cannot open. */
@@ -17,7 +20,9 @@ export function hiddenWhatsAppTabs(access: { isOwner: boolean; permissions: read
   if (access.isOwner) return [];
   const hide: WhatsAppTab[] = [];
   if (!access.permissions.includes("confirm_orders") && !access.permissions.includes("cancel_orders")) hide.push("orders");
-  if (!access.permissions.includes("manage_whatsapp_bot")) hide.push("bot", "rules", "products", "upsells", "test");
+  if (!access.permissions.includes("manage_whatsapp_bot")) hide.push("bot", "rules", "products", "upsells", "test", "automation");
+  if (!access.permissions.includes("manage_whatsapp_bot") && !access.permissions.includes("manage_treasury")) hide.push("agents");
+  if (!access.permissions.includes("view_orders")) hide.push("report");
   return hide;
 }
 

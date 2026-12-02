@@ -15,6 +15,7 @@ import { createBotStore, type BotDb } from "../supabase/functions/_shared/bot/st
 import { clip, gate, isWhitelisted, pickUpsell, runBot, testBot, unanswered, upsellText, wellFormed, type BotDeps } from "../supabase/functions/_shared/bot/engine.ts";
 import { callCostUsd } from "../supabase/functions/_shared/bot/cost.ts";
 import { normalizeMauritanianPhone } from "../supabase/functions/_shared/bot/tools.ts";
+import { sendConfirmedUpsell } from "../supabase/functions/_shared/bot/upsell.ts";
 import { buildHistory, detectLanguage, isNight } from "../supabase/functions/_shared/bot/prompt.ts";
 import { cleanReply, replyProblem } from "../supabase/functions/_shared/bot/reply-check.ts";
 import { handleBotRequest, type BotHandlerDeps } from "../supabase/functions/_shared/bot/handler.ts";
@@ -802,7 +803,7 @@ test("webhook hands only new live customer messages to the bot", () => {
       { ...base, messageId: "old", inserted: true, messageKind: "history" },
       { kind: "status", changed: 1 },
     ]),
-    [{ conversationId: "c", messageId: "m", sentAt: "2026-11-27T10:00:00Z", waId: null, typingSent: false }],
+    [{ conversationId: "c", messageId: "m", sentAt: "2026-11-27T10:00:00Z", waId: null, typingSent: false, buttonPayload: null }],
   );
 });
 
@@ -882,9 +883,16 @@ test("upsell: after the confirmed order one offer (photo, then text with price a
     const m = await inbound("تفرغ زينة");
     modelSteps = [[tool("create_order", { product_id: productId, quantity: 1, area: "تفرغ زينة", summary_confirmed: true })], [text("تم تأكيد طلبك ✅")]];
     assert.equal((await runBot(m, local)).outcome, "replied");
-    assert.deepEqual(sent.map((s) => s.kind), ["text", "image", "text"]);
-    assert.equal(sent[1].body, "https://cdn.example/strap.jpg|undefined");
-    assert.match(sent[2].body, /أضف حزاماً للساعة[\s\S]*400 أوقية[\s\S]*التوصيل مجاني/);
+    // 097: never during the chat — only once the team confirms the order.
+    assert.deepEqual(sent.map((s) => s.kind), ["text"]);
+    const orderId = (await db.query<{ id: string }>(`select id from public.orders where wa_conversation_id = $1`, [m.conversationId])).rows[0].id;
+    await db.query(`update public.orders set status = 'confirmed' where id = $1`, [orderId]);
+    sent = [];
+    const { client } = pgliteSupabase(db);
+    assert.equal((await sendConfirmedUpsell(orderId, client as unknown as BotDb, local)).outcome, "sent");
+    assert.deepEqual(sent.map((s) => s.kind), ["image", "text"]);
+    assert.equal(sent[0].body, "https://cdn.example/strap.jpg|undefined");
+    assert.match(sent[1].body, /أضف حزاماً للساعة[\s\S]*400 أوقية[\s\S]*التوصيل مجاني[\s\S]*اكتب "نعم"/);
     const ev = (await db.query<{ id: string; status: string; offer_id: string }>(`select id, status, offer_id from public.wa_upsell_events`)).rows;
     assert.deepEqual(ev.map((e) => [e.status, e.offer_id]), [["sent", offer]]);
 
@@ -900,7 +908,7 @@ test("upsell: after the confirmed order one offer (photo, then text with price a
       [text("تمت إضافته إلى طلبك، المجموع 1600 أوقية")],
     ];
     assert.equal((await runBot(yes, local)).outcome, "replied");
-    assert.match(facts, /Add-on offer sent after the order/);
+    assert.match(facts, /Add-on offer sent after the team confirmed the order/);
     const order = (await db.query<{ total_price: string; upsell_items: Array<{ product_id: string }> }>(`select total_price, upsell_items from public.orders where wa_conversation_id = $1`, [m.conversationId])).rows;
     assert.deepEqual(order.map((o) => [Number(o.total_price), o.upsell_items.map((i) => i.product_id)]), [[1600, [extra]]]);
     assert.equal((await db.query<{ s: string }>(`select status as s from public.wa_upsell_events`)).rows[0].s, "accepted");

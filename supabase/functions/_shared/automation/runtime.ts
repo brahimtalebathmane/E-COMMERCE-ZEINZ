@@ -1,0 +1,90 @@
+/**
+ * Builds the automation for wa-bot: the engine hooks (A confirmation buttons,
+ * C negotiation), the HTTP handlers (button taps, agent messages, the tick,
+ * price updates) — all reading automation_settings (cached 20 s per isolate).
+ */
+import type { EngineAutomation } from "../bot/engine.ts";
+import type { AutomationHandlers } from "../bot/handler.ts";
+import type { AppClient, BotStore } from "../bot/types.ts";
+import type { WhatsAppProvider } from "../provider/types.ts";
+import { handleCustomerButton, sendOrderConfirmation, type CustomerDeps } from "./customer.ts";
+import { AUTOMATION_OFF, type AutomationSettings } from "./logic.ts";
+import type { AutomationStore } from "./store.ts";
+import { runAutomationTick, type TickDeps } from "./tick.ts";
+
+export const SETTINGS_TTL_MS = 20_000;
+
+export type RuntimeDeps = {
+  store: AutomationStore;
+  botStore: Pick<BotStore, "recordOutbound" | "upsellRespond">;
+  provider: WhatsAppProvider;
+  app: AppClient;
+  now: () => number;
+  log: (message: string, fields?: Record<string, unknown>) => void;
+  /** Phase modules (agents, negotiation, report) plug in here. */
+  extend?: (base: AutomationRuntime) => Partial<AutomationRuntime>;
+};
+
+export type AutomationRuntime = {
+  settings: () => Promise<AutomationSettings>;
+  customer: CustomerDeps;
+  engine: EngineAutomation;
+  handlers: AutomationHandlers;
+  tickPhases: NonNullable<TickDeps["phases"]>;
+};
+
+export function createAutomationRuntime(deps: RuntimeDeps): AutomationRuntime {
+  let cache: { at: number; value: AutomationSettings } | null = null;
+  const settings = async (): Promise<AutomationSettings> => {
+    if (cache && deps.now() - cache.at < SETTINGS_TTL_MS) return cache.value;
+    try {
+      const value = await deps.store.settings();
+      cache = { at: deps.now(), value };
+      return value;
+    } catch (e) {
+      deps.log("automation: settings unreadable, everything off", { error: e instanceof Error ? e.message : String(e) });
+      return cache?.value ?? AUTOMATION_OFF;
+    }
+  };
+
+  const customer: CustomerDeps = {
+    store: deps.store,
+    app: deps.app,
+    provider: deps.provider,
+    recordOutbound: (p) => deps.botStore.recordOutbound(p),
+    now: deps.now,
+    log: deps.log,
+    upsellRespond: deps.botStore.upsellRespond?.bind(deps.botStore),
+  };
+
+  const runtime: AutomationRuntime = {
+    settings,
+    customer,
+    tickPhases: [],
+    engine: {
+      settings,
+      async confirmOrder(orderId, fallbackText) {
+        const r = await sendOrderConfirmation(orderId, await settings(), customer, { fallbackText });
+        return r.ok ? { ok: true, messageId: "messageId" in r ? r.messageId : null } : { ok: false, messageId: null, reason: r.reason };
+      },
+      negotiation: null,
+    },
+    handlers: {
+      button: async (input) => handleCustomerButton(input, await settings(), customer),
+      agentMessage: async () => "agents_off",
+      tick: async () => {
+        // Fresh settings on every tick (the switches act within a minute).
+        cache = null;
+        return runAutomationTick({ ...customer, phases: runtime.tickPhases });
+      },
+      priceUpdated: async () => "agents_off",
+    },
+  };
+  if (deps.extend) {
+    const more = deps.extend(runtime);
+    if (more.engine) runtime.engine = { ...runtime.engine, ...more.engine };
+    if (more.handlers) runtime.handlers = { ...runtime.handlers, ...more.handlers };
+    if (more.tickPhases) runtime.tickPhases.push(...more.tickPhases);
+  }
+  return runtime;
+}

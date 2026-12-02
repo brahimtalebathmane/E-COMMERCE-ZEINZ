@@ -45,6 +45,19 @@ export async function freshDb({ before, beforeEach } = {}) {
     let sql = readMigration(file);
     // PGlite has no pgcrypto; gen_random_uuid() is built in since PG 13.
     if (file === "001_initial.sql") sql = sql.replace(/create extension[^;]*;/i, "");
+    if (file === "097_wa_upsell_on_confirm.sql") {
+      // PGlite has no pg_net / Vault: stand-ins with the same names (the trigger only queues a request).
+      sql = sql.replace(/create extension if not exists pg_net[^;]*;/i, "");
+      await db.exec(`
+        create schema if not exists net;
+        create table if not exists net.requests (id bigserial primary key, url text, body jsonb, headers jsonb);
+        create or replace function net.http_post(url text, body jsonb default '{}'::jsonb, params jsonb default '{}'::jsonb,
+          headers jsonb default '{}'::jsonb, timeout_milliseconds integer default 5000)
+          returns bigint language sql as $$ insert into net.requests (url, body, headers) values (url, body, headers) returning id $$;
+        create schema if not exists vault;
+        create table if not exists vault.decrypted_secrets (name text, decrypted_secret text);
+      `);
+    }
     if (file === "058_revoke_definer_execute.sql") {
       // Created outside the repo on production; 058 revokes it.
       await db.exec(`create or replace function public.is_admin(uuid) returns boolean language sql as $$ select false $$;`);

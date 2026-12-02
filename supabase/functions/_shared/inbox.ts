@@ -49,6 +49,8 @@ export type EventOutcome =
       messageId: string;
       sentAt: string;
       media?: MediaPatch["media_status"];
+      /** Id of a tapped button / list row (automation routing), else null. */
+      buttonPayload?: string | null;
     }
   | { kind: "status"; changed: number }
   | { kind: "ignored"; reason: string };
@@ -142,6 +144,7 @@ export async function processEvent(event: NormalizedEvent, deps: InboxDeps): Pro
     conversationId: ids.conversationId,
     messageId: ids.messageId,
     sentAt: m.sentAt,
+    buttonPayload: m.buttonPayload,
   };
   // History media is not copied (migration 085 marks it skipped); a
   // redelivered message already had its media handled the first time.

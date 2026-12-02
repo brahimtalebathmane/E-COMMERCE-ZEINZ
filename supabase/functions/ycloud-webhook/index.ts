@@ -21,6 +21,7 @@ import { createEventStore, createHistoryStore, createInboxStore, type SupabaseLi
 import { createTypingGate, type TypingSettings } from "../_shared/typing-gate.ts";
 import type { EventOutcome } from "../_shared/inbox.ts";
 import { cachedValue, createWebhookGuard, handleWebhookRequest, type NewCustomerMessage } from "../_shared/webhook.ts";
+import { agentPhoneSet, routeMessage, type Route } from "../_shared/automation/route.ts";
 
 const env = (name: string) => Deno.env.get(name);
 const supabaseUrl = env("SUPABASE_URL") ?? "";
@@ -118,10 +119,57 @@ function learnFromOutcomes(outcomes: EventOutcome[]) {
   }
 }
 
+/**
+ * Automation (track 1): numbers of active delivery agents while agent dispatch
+ * is on — at most one read per 60 s per isolate, in the background (never in
+ * the request). A failed read keeps the previous set.
+ */
+const agentPhones = cachedValue(async () => {
+  const { data, error } = await db.rpc("automation_agent_phones");
+  if (error) throw new Error(error.message);
+  const set = agentPhoneSet(data);
+  for (const phone of set) typingGate.block(phone, null);
+  return set;
+}, 60_000, new Set<string>());
+
+/** Agent and automation-button messages go to their own wa-bot actions; a failure here never stops the bot. */
+async function routeOf(m: NewCustomerMessage): Promise<Route> {
+  try {
+    return routeMessage(m, await agentPhones());
+  } catch (error) {
+    log("automation: routing failed, sales bot runs", { error: error instanceof Error ? error.message : String(error) });
+    return "run";
+  }
+}
+
+async function startAutomation(m: NewCustomerMessage, route: Exclude<Route, "run">): Promise<void> {
+  try {
+    const res = await fetch(`${supabaseUrl}/functions/v1/wa-bot`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${serviceKey}`, apikey: serviceKey },
+      body: JSON.stringify({
+        action: route === "agent" ? "agent_message" : "button",
+        conversation_id: m.conversationId,
+        message_id: m.messageId,
+        sent_at: m.sentAt,
+        wa_id: m.waId ?? null,
+        payload: m.buttonPayload ?? null,
+      }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (res.status !== 202) log("automation: wa-bot did not accept", { route, conversationId: m.conversationId, status: res.status });
+    await res.body?.cancel();
+  } catch (error) {
+    log("automation: wa-bot unreachable", { route, conversationId: m.conversationId, error: error instanceof Error ? error.message : String(error) });
+  }
+}
+
 /** One wa-bot call per new customer message; wa-bot answers 202 at once (with its gate) and debounces. */
 async function startBot(messages: NewCustomerMessage[]): Promise<void> {
   await Promise.all(
     messages.map(async (m) => {
+      const route = await routeOf(m);
+      if (route !== "run") return startAutomation(m, route);
       try {
         const res = await fetch(`${supabaseUrl}/functions/v1/wa-bot`, {
           method: "POST",

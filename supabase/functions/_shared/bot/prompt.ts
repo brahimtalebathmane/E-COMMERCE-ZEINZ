@@ -67,6 +67,8 @@ export type FactsExtras = {
   upsell?: string | null;
   /** "<name> (id …)": the product this chat is about (recorded, or read from the ad by the engine). */
   product?: string | null;
+  /** Lines for automation switches that are on (automation track 1); none while they are off. */
+  automationNotes?: string[];
 };
 
 /**
@@ -102,6 +104,7 @@ export function buildFacts(
       `- Add-on offer sent after the team confirmed the order, waiting for the answer: ${extras.upsell}. If the customer accepts it, call accept_upsell, then confirm the new total. If they refuse it, call decline_upsell. If they write about something else, ignore the offer.`,
     );
   }
+  for (const note of extras.automationNotes ?? []) lines.push(`- ${note}`);
   lines.push(`- Reply in: ${language === "fr" ? "French" : "Arabic"}`);
   lines.push(`- Time in Nouakchott: ${nouakchottTime(nowMs)}`);
   if (test) lines.push("- This is a test conversation in the admin panel: nothing is sent and no order is really created.");

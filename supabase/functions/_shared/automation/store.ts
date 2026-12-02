@@ -1,0 +1,155 @@
+/**
+ * Automation storage: one RPC per call (migrations 098–101), service role
+ * only. Typed structurally so Node tests can use a fake.
+ */
+import { readSettings, type AgentOrder, type AutomationSettings, type OrderBrief } from "./logic.ts";
+
+type DbError = { message: string } | null;
+export type AutomationDb = { rpc(fn: string, args?: Record<string, unknown>): PromiseLike<{ data: unknown; error: DbError }> };
+
+export type ConfirmDue = { id: string; status: string; confirm_state: string | null; confirm_sent_at: string | null; confirm_reminders: number };
+
+export type Agent = {
+  id: string;
+  name: string;
+  whatsapp_phone: string | null;
+  default_delivery_fee: number | null;
+  is_available: boolean;
+  dispatch_enabled: boolean;
+  is_active: boolean;
+};
+
+export type AgentSession = { order_id: string; kind: "amount" | "date"; failures: number } | null;
+
+export type DispatchDue = {
+  /** Confirmed orders nobody was offered yet. */
+  to_offer: string[];
+  /** Offered orders nobody took within the timeout (not alerted yet). */
+  timed_out: string[];
+  /** Postponed orders whose time came (not re-sent yet). */
+  postponed_due: string[];
+};
+
+export type ClaimResult = "won" | "taken" | "not_open";
+
+export interface AutomationStore {
+  settings(): Promise<AutomationSettings>;
+  orderBrief(orderId: string): Promise<OrderBrief | null>;
+  setConfirmState(orderId: string, from: string[] | null, to: string, countReminder?: boolean): Promise<boolean>;
+  confirmDue(limit: number): Promise<ConfirmDue[]>;
+  flagOrder(orderId: string, reason: string): Promise<void>;
+  // phase 2 (099)
+  agentByPhone?(phone: string): Promise<Agent | null>;
+  setAgentAvailable?(agentId: string, available: boolean): Promise<void>;
+  resetAvailability?(): Promise<number>;
+  availableAgents?(): Promise<Agent[]>;
+  agentOrder?(orderId: string): Promise<AgentOrder | null>;
+  dispatchDue?(limit: number): Promise<DispatchDue>;
+  recordOffer?(orderId: string, agentId: string | null, wamid: string | null, error: string | null): Promise<void>;
+  markOffered?(orderId: string): Promise<boolean>;
+  markDispatchAlerted?(orderId: string): Promise<boolean>;
+  claim?(orderId: string, agentId: string): Promise<ClaimResult>;
+  rejectOffer?(orderId: string, agentId: string): Promise<void>;
+  setDeliveryState?(orderId: string, agentId: string, from: string[], to: string, extra?: Record<string, unknown>): Promise<boolean>;
+  markPostponedNotified?(orderId: string): Promise<boolean>;
+  session?(agentId: string): Promise<AgentSession>;
+  setSession?(agentId: string, session: AgentSession): Promise<void>;
+  /** The agents whose offers for this order are still unanswered (to tell them it is gone). */
+  // phase 4 (101)
+  dailyReport?(day: string): Promise<Record<string, unknown>>;
+  markReportSent?(day: string): Promise<boolean>;
+}
+
+async function call<T>(db: AutomationDb, fn: string, args: Record<string, unknown> = {}): Promise<T | null> {
+  const { data, error } = await db.rpc(fn, args);
+  if (error) throw new Error(`${fn}: ${error.message}`);
+  return (data ?? null) as T | null;
+}
+
+function num(v: unknown): number {
+  return Number(v ?? 0);
+}
+
+export function createAutomationStore(db: AutomationDb): AutomationStore {
+  return {
+    async settings() {
+      return readSettings(await call(db, "automation_settings_get"));
+    },
+    async orderBrief(orderId) {
+      const r = await call<OrderBrief>(db, "automation_order_brief", { p_order: orderId });
+      if (!r?.id) return null;
+      return { ...r, total_price: num(r.total_price), quantity: num(r.quantity) || 1, station_fee: r.station_fee === null ? null : num(r.station_fee) };
+    },
+    async setConfirmState(orderId, from, to, countReminder = false) {
+      return (await call<boolean>(db, "automation_set_confirm_state", { p_order: orderId, p_from: from, p_to: to, p_count_reminder: countReminder })) === true;
+    },
+    async confirmDue(limit) {
+      return (await call<ConfirmDue[]>(db, "automation_confirm_due", { p_limit: limit })) ?? [];
+    },
+    async flagOrder(orderId, reason) {
+      await call(db, "automation_flag_order", { p_order: orderId, p_reason: reason });
+    },
+    async agentByPhone(phone) {
+      const r = await call<Agent>(db, "automation_agent_by_phone", { p_phone: phone });
+      return r?.id ? r : null;
+    },
+    async setAgentAvailable(agentId, available) {
+      await call(db, "automation_agent_set_available", { p_agent: agentId, p_available: available });
+    },
+    async resetAvailability() {
+      return num(await call(db, "automation_agents_reset_availability"));
+    },
+    async availableAgents() {
+      return (await call<Agent[]>(db, "automation_available_agents")) ?? [];
+    },
+    async agentOrder(orderId) {
+      const r = await call<AgentOrder>(db, "automation_agent_order", { p_order: orderId });
+      if (!r?.id) return null;
+      return { ...r, total_price: num(r.total_price), quantity: num(r.quantity) || 1, call_attempts: num(r.call_attempts), station_fee: r.station_fee === null ? null : num(r.station_fee) };
+    },
+    async dispatchDue(limit) {
+      const r = await call<DispatchDue>(db, "automation_dispatch_due", { p_limit: limit });
+      return { to_offer: r?.to_offer ?? [], timed_out: r?.timed_out ?? [], postponed_due: r?.postponed_due ?? [] };
+    },
+    async recordOffer(orderId, agentId, wamid, error) {
+      await call(db, "automation_record_offer", { p_order: orderId, p_agent: agentId, p_wamid: wamid, p_error: error });
+    },
+    async markOffered(orderId) {
+      return (await call<boolean>(db, "automation_mark_offered", { p_order: orderId })) === true;
+    },
+    async markDispatchAlerted(orderId) {
+      return (await call<boolean>(db, "automation_mark_dispatch_alerted", { p_order: orderId })) === true;
+    },
+    async claim(orderId, agentId) {
+      const r = await call<string>(db, "dispatch_claim_order", { p_order: orderId, p_agent: agentId });
+      return r === "won" || r === "taken" ? r : "not_open";
+    },
+    async rejectOffer(orderId, agentId) {
+      await call(db, "automation_reject_offer", { p_order: orderId, p_agent: agentId });
+    },
+    async setDeliveryState(orderId, agentId, from, to, extra = {}) {
+      return (await call<boolean>(db, "automation_set_delivery_state", { p_order: orderId, p_agent: agentId, p_from: from, p_to: to, p_extra: extra })) === true;
+    },
+    async markPostponedNotified(orderId) {
+      return (await call<boolean>(db, "automation_mark_postponed_notified", { p_order: orderId })) === true;
+    },
+    async session(agentId) {
+      const r = await call<{ order_id: string; kind: "amount" | "date"; failures: number }>(db, "automation_agent_session_get", { p_agent: agentId });
+      return r?.order_id ? { order_id: r.order_id, kind: r.kind, failures: num(r.failures) } : null;
+    },
+    async setSession(agentId, session) {
+      await call(db, "automation_agent_session_set", {
+        p_agent: agentId,
+        p_order: session?.order_id ?? null,
+        p_kind: session?.kind ?? null,
+        p_failures: session?.failures ?? 0,
+      });
+    },
+    async dailyReport(day) {
+      return (await call<Record<string, unknown>>(db, "automation_daily_report", { p_day: day })) ?? {};
+    },
+    async markReportSent(day) {
+      return (await call<boolean>(db, "automation_mark_report_sent", { p_day: day })) === true;
+    },
+  };
+}

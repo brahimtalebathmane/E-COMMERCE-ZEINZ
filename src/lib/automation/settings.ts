@@ -1,0 +1,92 @@
+/**
+ * automation_settings (098) as the admin form edits it. Pure validation, so
+ * it is unit-tested; the server action writes the row with the service role.
+ */
+
+export const AUTOMATION_SWITCHES = [
+  { key: "confirm_buttons_enabled", label: "A — أزرار تأكيد الطلب", hint: "ملخص الطلب مع «تأكيد الطلب ✅» و«تعديل الطلب» بعد أن يسجّل البوت الطلب، و«هل نؤكد طلبك؟» بزرين." },
+  { key: "confirm_reminders_enabled", label: "A — تذكير التأكيد", hint: "تذكير بعد 5 دقائق ثم بعد 30 دقيقة، ثم قائمة الاتصال." },
+  { key: "area_list_enabled", label: "A — قائمة المقاطعات في المتابعات", hint: "«اختر مقاطعتك» بدل «أرسل اسم مقاطعتك» في رسائل المتابعة." },
+  { key: "upsell_buttons_enabled", label: "A — أزرار العرض التكميلي", hint: "«نعم، أضفه لطلبي» و«لا شكراً» بدل «اكتب نعم»." },
+  { key: "interior_fee_enabled", label: "D — رسوم محطة الداخل", hint: "تُضاف لكل طلب خارج نواكشوط، والدفع للمحفظة (بانتظار الدفع)." },
+  { key: "agents_dispatch_enabled", label: "E/F — إرسال الطلبات للمندوبين", hint: "عرض كل طلب مؤكد على المندوبين المتاحين على واتساب." },
+  { key: "bot_negotiation_enabled", label: "C — تفاوض البوت على السعر", hint: "حتى «آخر سعر» المحدد لكل منتج في صفحة منتجات البوت." },
+  { key: "daily_report_enabled", label: "G — رسالة التقرير اليومي للمالك", hint: "ملخص اليوم على واتساب في الساعة المحددة." },
+] as const;
+
+export type AutomationSwitch = (typeof AUTOMATION_SWITCHES)[number]["key"];
+
+export type AutomationSettingsRow = {
+  test_mode: boolean;
+  confirm_reminder_1_minutes: number;
+  confirm_reminder_2_minutes: number;
+  confirm_call_list_minutes: number;
+  confirm_voice_clip_id: string | null;
+  interior_station_fee: number;
+  dispatch_timeout_minutes: number;
+  no_answer_voice_clip_id: string | null;
+  daily_report_hour: number;
+  owner_report_phone: string | null;
+  agents_dispatch_enabled_at: string | null;
+  updated_at?: string;
+} & Record<AutomationSwitch, boolean>;
+
+export type AutomationSettingsInput = Partial<Record<AutomationSwitch | "test_mode", boolean>> & {
+  confirm_reminder_1_minutes?: number;
+  confirm_reminder_2_minutes?: number;
+  confirm_call_list_minutes?: number;
+  interior_station_fee?: number;
+  dispatch_timeout_minutes?: number;
+  daily_report_hour?: number;
+  owner_report_phone?: string | null;
+  confirm_voice_clip_id?: string | null;
+  no_answer_voice_clip_id?: string | null;
+};
+
+function int(v: unknown, min: number, max: number, name: string): number | string {
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < min || n > max) return `${name}: رقم صحيح من ${min} إلى ${max}.`;
+  return n;
+}
+
+/** The row to write, or an error in Arabic. Only known keys pass. */
+export function validateAutomationSettings(input: AutomationSettingsInput, current: Pick<AutomationSettingsRow, "agents_dispatch_enabled" | "agents_dispatch_enabled_at">, now = new Date()): Record<string, unknown> | string {
+  const row: Record<string, unknown> = {};
+  for (const s of AUTOMATION_SWITCHES) if (typeof input[s.key] === "boolean") row[s.key] = input[s.key];
+  if (typeof input.test_mode === "boolean") row.test_mode = input.test_mode;
+
+  const ints: Array<[keyof AutomationSettingsInput, number, number, string]> = [
+    ["confirm_reminder_1_minutes", 1, 720, "التذكير الأول"],
+    ["confirm_reminder_2_minutes", 2, 1440, "التذكير الثاني"],
+    ["confirm_call_list_minutes", 3, 2880, "قائمة الاتصال"],
+    ["dispatch_timeout_minutes", 1, 240, "مهلة قبول المندوب"],
+    ["daily_report_hour", 0, 23, "ساعة التقرير"],
+  ];
+  for (const [key, min, max, name] of ints) {
+    if (input[key] === undefined) continue;
+    const v = int(input[key], min, max, name);
+    if (typeof v === "string") return v;
+    row[key] = v;
+  }
+  const r1 = Number(row.confirm_reminder_1_minutes ?? input.confirm_reminder_1_minutes ?? 5);
+  const r2 = Number(row.confirm_reminder_2_minutes ?? input.confirm_reminder_2_minutes ?? 30);
+  if (row.confirm_reminder_1_minutes !== undefined && row.confirm_reminder_2_minutes !== undefined && r2 <= r1) {
+    return "التذكير الثاني يجب أن يكون بعد الأول.";
+  }
+  if (input.interior_station_fee !== undefined) {
+    const fee = Number(input.interior_station_fee);
+    if (!Number.isFinite(fee) || fee < 0 || fee > 100_000) return "رسوم المحطة: رقم من 0 فما فوق.";
+    row.interior_station_fee = Math.round(fee * 100) / 100;
+  }
+  if (input.owner_report_phone !== undefined) {
+    const raw = (input.owner_report_phone ?? "").replace(/\D/g, "");
+    if (raw && !/^[0-9]{8,15}$/.test(raw)) return "رقم المالك غير صالح.";
+    row.owner_report_phone = raw ? (raw.length === 8 ? `222${raw}` : raw) : null;
+  }
+  for (const key of ["confirm_voice_clip_id", "no_answer_voice_clip_id"] as const) {
+    if (input[key] !== undefined) row[key] = (input[key] ?? "").trim().slice(0, 200) || null;
+  }
+  // Agents dispatch starts from the moment it is switched on: older confirmed orders are never offered.
+  if (row.agents_dispatch_enabled === true && !current.agents_dispatch_enabled) row.agents_dispatch_enabled_at = now.toISOString();
+  return row;
+}

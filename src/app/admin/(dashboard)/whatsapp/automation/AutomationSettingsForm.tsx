@@ -1,0 +1,110 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useState, useTransition } from "react";
+import { AdminBadge, AdminButton, AdminCard, AdminInput } from "@/components/admin/ui";
+import { AUTOMATION_SWITCHES, type AutomationSettingsRow, type AutomationSwitch } from "@/lib/automation/settings";
+import { saveAutomationSettingsAction } from "./actions";
+
+export function AutomationSettingsForm({ settings, whitelist }: { settings: AutomationSettingsRow; whitelist: string[] }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const [switches, setSwitches] = useState<Record<AutomationSwitch, boolean>>(
+    Object.fromEntries(AUTOMATION_SWITCHES.map((s) => [s.key, settings[s.key] === true])) as Record<AutomationSwitch, boolean>,
+  );
+  const [testMode, setTestMode] = useState(settings.test_mode);
+  const [nums, setNums] = useState({
+    confirm_reminder_1_minutes: String(settings.confirm_reminder_1_minutes),
+    confirm_reminder_2_minutes: String(settings.confirm_reminder_2_minutes),
+    confirm_call_list_minutes: String(settings.confirm_call_list_minutes),
+    interior_station_fee: String(settings.interior_station_fee),
+    dispatch_timeout_minutes: String(settings.dispatch_timeout_minutes),
+    daily_report_hour: String(settings.daily_report_hour),
+    owner_report_phone: settings.owner_report_phone ?? "",
+  });
+
+  const save = () =>
+    start(async () => {
+      const r = await saveAutomationSettingsAction({
+        ...switches,
+        test_mode: testMode,
+        confirm_reminder_1_minutes: Number(nums.confirm_reminder_1_minutes),
+        confirm_reminder_2_minutes: Number(nums.confirm_reminder_2_minutes),
+        confirm_call_list_minutes: Number(nums.confirm_call_list_minutes),
+        interior_station_fee: Number(nums.interior_station_fee),
+        dispatch_timeout_minutes: Number(nums.dispatch_timeout_minutes),
+        daily_report_hour: Number(nums.daily_report_hour),
+        owner_report_phone: nums.owner_report_phone,
+      });
+      setMessage(r.ok ? { ok: true, text: "تم الحفظ." } : { ok: false, text: r.error });
+      if (r.ok) router.refresh();
+    });
+
+  const num = (key: keyof typeof nums, label: string, hint?: string) => (
+    <AdminInput
+      label={label}
+      hint={hint}
+      inputMode="numeric"
+      value={nums[key]}
+      onChange={(e) => setNums((n) => ({ ...n, [key]: e.target.value }))}
+    />
+  );
+
+  return (
+    <div className="space-y-4">
+      <AdminCard>
+        <label className="flex items-start gap-3">
+          <input type="checkbox" className="mt-1 h-5 w-5" checked={testMode} onChange={(e) => setTestMode(e.target.checked)} />
+          <span>
+            <span className="font-semibold">وضع الاختبار</span>{" "}
+            <AdminBadge hue={testMode ? "amber" : "emerald"}>{testMode ? "مفعّل" : "متوقف"}</AdminBadge>
+            <span className="mt-1 block text-sm text-[var(--muted)]">
+              لا يُرسل أي سلوك جديد إلا لأرقام القائمة البيضاء للبوت: {whitelist.length ? whitelist.join("، ") : "لا يوجد رقم بعد"}. أوقفه فقط بعد التجربة.
+            </span>
+          </span>
+        </label>
+      </AdminCard>
+
+      <AdminCard>
+        <h2 className="mb-3 font-semibold">المفاتيح (فعّلها واحداً واحداً: A ثم D ثم E/F ثم C ثم G)</h2>
+        <div className="space-y-3">
+          {AUTOMATION_SWITCHES.map((s) => (
+            <label key={s.key} className="flex items-start gap-3">
+              <input
+                type="checkbox"
+                className="mt-1 h-5 w-5"
+                checked={switches[s.key]}
+                onChange={(e) => setSwitches((x) => ({ ...x, [s.key]: e.target.checked }))}
+              />
+              <span>
+                <span className="font-semibold">{s.label}</span>
+                <span className="block text-sm text-[var(--muted)]">{s.hint}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+      </AdminCard>
+
+      <AdminCard>
+        <h2 className="mb-3 font-semibold">الأرقام</h2>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {num("confirm_reminder_1_minutes", "التذكير الأول (دقائق)")}
+          {num("confirm_reminder_2_minutes", "التذكير الثاني (دقائق)")}
+          {num("confirm_call_list_minutes", "قائمة الاتصال بعد (دقائق)")}
+          {num("interior_station_fee", "رسوم المحطة (أوقية)")}
+          {num("dispatch_timeout_minutes", "مهلة قبول المندوب (دقائق)")}
+          {num("daily_report_hour", "ساعة التقرير اليومي (0–23)")}
+          {num("owner_report_phone", "رقم واتساب المالك للتقرير", "8 أرقام أو بالمفتاح الدولي")}
+        </div>
+      </AdminCard>
+
+      <div className="flex items-center gap-3">
+        <AdminButton onClick={save} disabled={pending}>
+          {pending ? "جارٍ الحفظ…" : "حفظ"}
+        </AdminButton>
+        {message ? <span className={`text-sm ${message.ok ? "text-[var(--success)]" : "text-[var(--danger)]"}`}>{message.text}</span> : null}
+      </div>
+    </div>
+  );
+}

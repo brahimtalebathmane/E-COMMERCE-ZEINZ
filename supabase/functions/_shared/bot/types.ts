@@ -223,7 +223,7 @@ export type CreateOrderInput = {
 };
 
 export type CreateOrderResult =
-  | { ok: true; orderId: string; unitPrice: number; total: number; currency: string; duplicate?: boolean }
+  | { ok: true; orderId: string; unitPrice: number; total: number; currency: string; duplicate?: boolean; stationFee?: number; wilaya?: string | null }
   | { ok: false; error: string };
 
 /** The Next.js side (/api/internal/wa-bot): orders, Meta events, admin push. */
@@ -232,4 +232,23 @@ export interface AppClient {
   leadSubmitted(conversationId: string): Promise<{ state: string; reason?: string }>;
   /** kind "handoff": the chat went to a person; "notice": the team should know, the bot keeps going. */
   notifyHandoff(input: { conversationId: string; customerName: string | null; reason: string; kind?: "handoff" | "notice" }): Promise<void>;
+  /**
+   * Automation: an order status change through the SAME path as the admin
+   * panel (updateOrderStatusWithEffects: stock, treasury hooks, Meta events).
+   */
+  orderAction?(input: OrderActionInput): Promise<OrderActionResult>;
+  /** Automation: the sale price through the same logic as the admin panel (B). */
+  setPrice?(input: { orderId: string; total: number; agentId?: string | null; source: "agent" | "bot" }): Promise<{ ok: boolean; error?: string }>;
+  /** Automation: a push to the team (OneSignal, like every admin push). */
+  alert?(input: { title: string; body: string; orderId?: string | null; conversationId?: string | null }): Promise<void>;
 }
+
+export type OrderActionInput = {
+  action: "confirm" | "ship" | "cancel";
+  orderId: string;
+  /** The delivery agent who did it (order_status_history + delivery events). */
+  agentId?: string | null;
+  cancelReason?: string | null;
+};
+
+export type OrderActionResult = { ok: true; status: string; unchanged?: boolean } | { ok: false; code?: string; error: string };

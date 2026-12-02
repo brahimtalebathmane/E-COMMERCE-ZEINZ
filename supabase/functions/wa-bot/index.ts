@@ -23,6 +23,10 @@ import { createBotStore, type BotDb } from "../_shared/bot/store.ts";
 import { createProviderFromEnv, ProviderConfigError } from "../_shared/provider/index.ts";
 import { createServiceAuth } from "../_shared/service-auth.ts";
 import { sendConfirmedUpsell } from "../_shared/bot/upsell.ts";
+import type { WhatsAppProvider } from "../_shared/provider/types.ts";
+import { createAutomationRuntime, type AutomationRuntime } from "../_shared/automation/runtime.ts";
+import { createAutomationStore, type AutomationDb } from "../_shared/automation/store.ts";
+import { extendAutomation } from "../_shared/automation/extend.ts";
 
 const env = (name: string) => (Deno.env.get(name) ?? "").trim();
 const REQUIRED = ["ANTHROPIC_API_KEY", "YCLOUD_API_KEY", "WA_BUSINESS_PHONE"];
@@ -66,6 +70,23 @@ async function imageOk(url: string): Promise<boolean> {
   return ok;
 }
 
+const automationStore = createAutomationStore(db as unknown as AutomationDb);
+let automation: AutomationRuntime | null = null;
+
+/** One runtime per isolate (its settings cache lives with it). */
+function automationFor(provider: WhatsAppProvider): AutomationRuntime {
+  automation ??= createAutomationRuntime({
+    store: automationStore,
+    botStore: store,
+    provider,
+    app,
+    now: () => Date.now(),
+    log,
+    extend: extendAutomation,
+  });
+  return automation;
+}
+
 function buildDeps(): { bot: BotDeps | null; missing: string[] } {
   const missing = REQUIRED.filter((name) => !env(name));
   if (missing.length) return { bot: null, missing };
@@ -89,6 +110,7 @@ function buildDeps(): { bot: BotDeps | null; missing: string[] } {
       newId: () => crypto.randomUUID(),
       log,
       imageOk,
+      automation: automationFor(provider).engine,
     },
   };
 }
@@ -98,11 +120,16 @@ Deno.serve((req) => {
   return handleBotRequest(req, {
     authorize,
     bot,
-    followups: bot ? { store, provider: bot.provider, now: bot.now, newId: bot.newId, log } : null,
+    followups: bot
+      ? { store, provider: bot.provider, now: bot.now, newId: bot.newId, log, automation: bot.automation?.settings }
+      : null,
     missing,
     waitUntil: (p) => EdgeRuntime.waitUntil(p),
     pingApp: () => app.ping(),
-    upsellConfirmed: bot ? (orderId) => sendConfirmedUpsell(orderId, db, bot) : undefined,
+    upsellConfirmed: bot
+      ? async (orderId) => sendConfirmedUpsell(orderId, db, bot, await (bot.automation?.settings() ?? Promise.resolve(undefined)))
+      : undefined,
+    automation: bot ? automationFor(bot.provider as WhatsAppProvider).handlers : null,
     log,
   });
 });

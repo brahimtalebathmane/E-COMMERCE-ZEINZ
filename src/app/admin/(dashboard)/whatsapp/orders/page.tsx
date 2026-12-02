@@ -31,6 +31,17 @@ export default async function BotOrdersPage() {
       .order("created_at", { ascending: false })
       .limit(20),
   ]);
+  // Automation A: orders whose confirmation buttons got no answer (call list), shown first.
+  const callListRes = await supabase
+    .from("orders")
+    .select("id")
+    .eq("confirm_state", "call_list")
+    .eq("status", "pending")
+    .is("deleted_at", null);
+  const callIds = new Set(((callListRes.data ?? []) as Array<{ id: string }>).map((r) => r.id));
+  const pendingRows = (pending.data ?? []) as unknown as BotOrderRow[];
+  const callList = pendingRows.filter((o) => callIds.has(o.id));
+  const others = pendingRows.filter((o) => !callIds.has(o.id));
   const access = session.access;
   const can = (key: (typeof PERMISSIONS)[keyof typeof PERMISSIONS]) => access.isOwner || access.permissions.includes(key);
 
@@ -46,12 +57,25 @@ export default async function BotOrdersPage() {
           <p className="text-sm text-[var(--danger)]">تعذّر تحميل الطلبات.</p>
         </AdminCard>
       ) : (
-        <BotOrdersView
-          pending={(pending.data ?? []) as unknown as BotOrderRow[]}
-          recent={(recent.data ?? []) as unknown as BotOrderRow[]}
-          canConfirm={can(PERMISSIONS.confirm_orders)}
-          canCancel={can(PERMISSIONS.cancel_orders)}
-        />
+        <>
+          {callList.length ? (
+            <section className="space-y-2">
+              <h2 className="font-semibold">📞 قائمة الاتصال ({callList.length}) — لم يضغط الزبون زر التأكيد بعد التذكيرين</h2>
+              <BotOrdersView
+                pending={callList}
+                recent={[]}
+                canConfirm={can(PERMISSIONS.confirm_orders)}
+                canCancel={can(PERMISSIONS.cancel_orders)}
+              />
+            </section>
+          ) : null}
+          <BotOrdersView
+            pending={others}
+            recent={(recent.data ?? []) as unknown as BotOrderRow[]}
+            canConfirm={can(PERMISSIONS.confirm_orders)}
+            canCancel={can(PERMISSIONS.cancel_orders)}
+          />
+        </>
       )}
     </div>
   );
