@@ -568,7 +568,19 @@ with c(num, file, kind, obj, detail, extra) as (values
   ('099','099_automation_agents_dispatch.sql','function','dispatch_claim_order',null,null),
   ('099','099_automation_agents_dispatch.sql','function','automation_dispatch_due',null,null),
   ('099','099_automation_agents_dispatch.sql','anon_no_exec','public.dispatch_claim_order(uuid, uuid)',null,null),
-  ('099','099_automation_agents_dispatch.sql','anon_no_exec','public.automation_agent_phones()',null,null)
+  ('099','099_automation_agents_dispatch.sql','anon_no_exec','public.automation_agent_phones()',null,null),
+  -- 100
+  ('100','100_automation_bot_negotiation.sql','column','products','bot_last_price',null),
+  ('100','100_automation_bot_negotiation.sql','column','automation_settings','negotiation_rule_text',null),
+  ('100','100_automation_bot_negotiation.sql','table','wa_negotiations',null,null),
+  ('100','100_automation_bot_negotiation.sql','function','wa_negotiation_quote',null,null),
+  ('100','100_automation_bot_negotiation.sql','function','wa_negotiation_save',null,null),
+  ('100','100_automation_bot_negotiation.sql','function','wa_negotiation_agreed_price',null,null),
+  ('100','100_automation_bot_negotiation.sql','anon_no_exec','public.wa_negotiation_save(uuid, uuid, integer, boolean, numeric)',null,null),
+  -- 101
+  ('101','101_automation_daily_report.sql','function','automation_daily_report',null,null),
+  ('101','101_automation_daily_report.sql','function','automation_mark_report_sent',null,null),
+  ('101','101_automation_daily_report.sql','anon_no_exec','public.automation_daily_report(date)',null,null)
 ),
 notes(file, note) as (values
   ('004_product_whatsapp_e164.sql', 'Was deleted from the repo; restored from git 2026-10-06.'),

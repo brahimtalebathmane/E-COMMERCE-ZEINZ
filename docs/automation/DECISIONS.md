@@ -174,4 +174,29 @@ behaviour the least), and why. Brief of 2026-12-02.
 40. **The offered price is per piece in new ouguiya**; the model converts old
     ouguiya (÷10) as the Hassaniya dictionary rule already says.
 
-(Phase G is recorded below.)
+## G — daily report
+
+41. **The page is always available** («التقرير اليومي», `view_orders`); only
+    the owner's WhatsApp summary is behind `daily_report_enabled` (and needs
+    `owner_report_phone`). It goes once per day (`last_report_on`
+    compare-and-set) at `daily_report_hour` (22 by default) on the minute tick;
+    a closed window uses template `zeinz_daily_report`, else nothing.
+42. **Definitions** (one Nouakchott day = UTC day, by `ordered_at`):
+    confirmation rate = (confirmed + shipped + internal_return) ÷ orders of the
+    day; delivery rate = (shipped + internal_return) ÷ the confirmed ones;
+    cancellations by reason = orders cancelled that day (history), by
+    `cancel_reason`; postponed / not accepted = current counts; discounted
+    orders = the day's orders whose unit price is below the quoted catalog
+    price, average discount per product; agent cash due =
+    `treasury_agent_holdings.cash_held` (unsettled sales); delivery fees = sum
+    of `delivery_cost` of his unsettled lines.
+
+## Deployment
+
+43. **Migrations applied through the Supabase MCP after a pg_dump** (house
+    rule: dump first, saved outside the repo). If the dump cannot be taken
+    (no `SUPABASE_DB_URL`), the migrations are NOT applied and the step is
+    listed under «يحتاج تدخلاً يدوياً».
+44. **Edge Functions deployed with the jsDelivr import of the pushed commit**
+    (house practice since 2026-11-28): `wa-bot` and `ycloud-webhook` keep JWT
+    verification OFF as today.

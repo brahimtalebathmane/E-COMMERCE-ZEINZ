@@ -407,6 +407,26 @@ test("test mode: a number not on the whitelist gets exactly the old reply; switc
   assert.equal(await agentSays(PHONE_A, "بدء"), "agents_off", "agents are not handled while dispatch is off");
 });
 
+test("G — daily report: sent to the owner once, at the hour, only while the switch is on", async () => {
+  const hour = new Date().getUTCHours();
+  await db.query(`update public.automation_settings set daily_report_enabled = false, owner_report_phone = $1, daily_report_hour = $2, last_report_on = null`, [CUSTOMER, hour]);
+  await runtime.handlers.tick();
+  assert.equal(sent.filter((s) => s.body.includes("ملخص اليوم")).length, 0, "off");
+  await db.query(`update public.automation_settings set daily_report_enabled = true, daily_report_hour = $1`, [Math.min(hour + 1, 23)]);
+  if (hour < 23) {
+    await runtime.handlers.tick();
+    assert.equal(sent.filter((s) => s.body.includes("ملخص اليوم")).length, 0, "not yet");
+  }
+  await db.query(`update public.automation_settings set daily_report_hour = $1`, [hour]);
+  const r1 = await runtime.handlers.tick();
+  await runtime.handlers.tick();
+  const reports = sent.filter((s) => s.body.includes("ملخص اليوم"));
+  assert.equal(reports.length, 1, JSON.stringify(r1));
+  assert.equal(reports[0].to, CUSTOMER);
+  assert.match(reports[0].body, /الطلبات: \d+ — مؤكدة \d+/);
+  await db.query(`update public.automation_settings set daily_report_enabled = false, owner_report_phone = null, last_report_on = null`);
+});
+
 test("C — negotiation: the tool decides from the database, the rules are patched, the agreed price is saved (never below the last price)", async () => {
   await db.query(`update public.products set bot_last_price = 1100 where id = $1`, [productId]);
   await db.query(`update public.automation_settings set bot_negotiation_enabled = false`);

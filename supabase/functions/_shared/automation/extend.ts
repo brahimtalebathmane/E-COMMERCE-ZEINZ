@@ -4,6 +4,7 @@
  */
 import { handleAgentMessage, notifyPriceUpdate, runDispatchTick, type AgentDeps } from "./agents.ts";
 import { createNegotiation } from "./negotiation.ts";
+import { runReportTick } from "./report.ts";
 import type { AutomationRuntime } from "./runtime.ts";
 
 export function extendAutomation(base: AutomationRuntime): Partial<AutomationRuntime> {
@@ -25,6 +26,9 @@ export function extendAutomation(base: AutomationRuntime): Partial<AutomationRun
       },
       priceUpdated: async (orderId) => notifyPriceUpdate(orderId, await base.settings(), agentDeps),
     },
-    tickPhases: [{ name: "dispatch", run: (settings) => runDispatchTick(settings, agentDeps) }],
+    tickPhases: [
+      { name: "dispatch", run: (settings) => runDispatchTick(settings, agentDeps) },
+      { name: "report", run: (settings) => runReportTick(settings, base.customer) },
+    ],
   };
 }
