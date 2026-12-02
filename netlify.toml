@@ -33,6 +33,11 @@
 [functions."wa-bot-followups-scheduled"]
   schedule = "*/10 * * * *"
 
+# Automation track 1: reminders, agent offers, postponed orders, midnight reset, daily report
+# (wa-bot automation_tick; with every automation switch off it only reads the settings).
+[functions."wa-automation-tick-scheduled"]
+  schedule = "* * * * *"
+
 # Stamps x-visitor-country-code on "/" only, for the homepage catalog's
 # geo-filter (see netlify/edge-functions/geo-country.ts). Deliberately not
 # applied to /[slug] landing pages — ad traffic/shared links must always load.
