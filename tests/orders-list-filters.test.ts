@@ -31,9 +31,24 @@ test("parse: valid values kept in canonical order, junk ignored", () => {
     olderThanDays: 30,
     productId: PRODUCT,
     source: "manual",
+    delivery: null,
     q: "ahmed",
   });
-  assert.deepEqual(parseOrderListFilters({ older: "45", product: "x", source: "web", from: "2026-13-45" }), EMPTY_ORDER_FILTERS);
+  assert.deepEqual(parseOrderListFilters({ older: "45", product: "x", source: "web", from: "2026-13-45", delivery: "lost" }), EMPTY_ORDER_FILTERS);
+});
+
+test("delivery filter (automation F): parsed, serialized, a server filter, and matched like the query", () => {
+  const f = parseOrderListFilters(new URLSearchParams("delivery=unaccepted"));
+  assert.equal(f.delivery, "unaccepted");
+  assert.equal(serializeOrderListFilters(f), "delivery=unaccepted");
+  assert.equal(hasServerFilters(f), true);
+  const bounds = { gte: null, lt: null };
+  const row = { status: "confirmed" as const, ordered_at: "2026-12-02T10:00:00Z", product_id: PRODUCT, source: "manual" };
+  assert.equal(matchesOrderListFilters({ ...row, delivery_state: "offered", delivery_agent_id: null }, f, bounds), true);
+  assert.equal(matchesOrderListFilters({ ...row, delivery_state: "offered", delivery_agent_id: "a" }, f, bounds), false);
+  assert.equal(matchesOrderListFilters({ ...row, delivery_state: "postponed" }, { ...f, delivery: "postponed" }, bounds), true);
+  assert.equal(matchesOrderListFilters({ ...row, delivery_state: null }, { ...f, delivery: "no_answer" }, bounds), false);
+  assert.equal(matchesOrderListFilters({ ...row }, { ...f, delivery: null }, bounds), true);
 });
 
 test("serialize ↔ parse round-trip, and the text search is not a server filter", () => {

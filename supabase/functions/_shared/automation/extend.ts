@@ -2,8 +2,29 @@
  * The automation phases that plug into the runtime: agents (E/F),
  * negotiation (C) and the daily report (G).
  */
+import { handleAgentMessage, notifyPriceUpdate, runDispatchTick, type AgentDeps } from "./agents.ts";
+import { createNegotiation } from "./negotiation.ts";
 import type { AutomationRuntime } from "./runtime.ts";
 
-export function extendAutomation(_base: AutomationRuntime): Partial<AutomationRuntime> {
-  return {};
+export function extendAutomation(base: AutomationRuntime): Partial<AutomationRuntime> {
+  const agentDeps: AgentDeps = {
+    ...base.customer,
+    messageText: async (id) => (await base.customer.store.messageText?.(id)) ?? null,
+  };
+  return {
+    engine: {
+      ...base.engine,
+      negotiation: base.db ? createNegotiation(base.db, base.settings, base.customer.log) : null,
+    },
+    handlers: {
+      ...base.handlers,
+      agentMessage: async (input) => {
+        const settings = await base.settings();
+        if (!settings.agents_dispatch_enabled) return "agents_off";
+        return handleAgentMessage(input, settings, agentDeps);
+      },
+      priceUpdated: async (orderId) => notifyPriceUpdate(orderId, await base.settings(), agentDeps),
+    },
+    tickPhases: [{ name: "dispatch", run: (settings) => runDispatchTick(settings, agentDeps) }],
+  };
 }

@@ -30,6 +30,9 @@ export const ADMIN_ORDER_SELECT = `
   affiliate_commission_type_at_order,
   affiliate_fixed_commission_at_order,
   affiliate_sell_price_at_order,
+  delivery_state,
+  delivery_agent_id,
+  treasury_parties!orders_delivery_agent_id_fkey ( name ),
   products (
     name_ar,
     slug,

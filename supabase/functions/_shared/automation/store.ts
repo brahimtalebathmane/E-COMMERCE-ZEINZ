@@ -40,6 +40,9 @@ export interface AutomationStore {
   flagOrder(orderId: string, reason: string): Promise<void>;
   // phase 2 (099)
   agentByPhone?(phone: string): Promise<Agent | null>;
+  agentById?(agentId: string): Promise<Agent | null>;
+  openOffers?(): Promise<string[]>;
+  messageText?(messageId: string): Promise<string | null>;
   setAgentAvailable?(agentId: string, available: boolean): Promise<void>;
   resetAvailability?(): Promise<number>;
   availableAgents?(): Promise<Agent[]>;
@@ -92,6 +95,16 @@ export function createAutomationStore(db: AutomationDb): AutomationStore {
     async agentByPhone(phone) {
       const r = await call<Agent>(db, "automation_agent_by_phone", { p_phone: phone });
       return r?.id ? r : null;
+    },
+    async agentById(agentId) {
+      const r = await call<Agent>(db, "automation_agent_by_id", { p_agent: agentId });
+      return r?.id ? r : null;
+    },
+    async openOffers() {
+      return (await call<string[]>(db, "automation_open_offers")) ?? [];
+    },
+    async messageText(messageId) {
+      return await call<string>(db, "automation_message_text", { p_message: messageId });
     },
     async setAgentAvailable(agentId, available) {
       await call(db, "automation_agent_set_available", { p_agent: agentId, p_available: available });

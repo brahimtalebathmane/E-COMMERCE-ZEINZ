@@ -32,6 +32,7 @@ import {
 } from "@/lib/orders/list-filters";
 import { OrderFiltersBar } from "./OrderFiltersBar";
 import { ChatIcon, PhoneIcon, SearchIcon } from "@/components/admin/AdminIcons";
+import { DELIVERY_STATE_LABEL } from "./OrderAutomationPanel";
 import {
   AdminBadge,
   AdminButton,
@@ -189,6 +190,19 @@ const OrderStatusBadge = memo(function OrderStatusBadge({
   return (
     <AdminBadge hue={orderStatusHue(status)}>
       {a.orderStatus[status]}
+    </AdminBadge>
+  );
+});
+
+/** Automation F: the delivery agent progress, with the agent who holds the order. */
+const DeliveryBadge = memo(function DeliveryBadge({ state, agent }: { state?: string | null; agent: string | null }) {
+  if (!state) return null;
+  const label = DELIVERY_STATE_LABEL[state] ?? state;
+  const hue = state === "delivered" ? "emerald" : state === "cancelled" ? "red" : state === "offered" ? "amber" : "sky";
+  return (
+    <AdminBadge hue={hue} size="sm">
+      🛵 {label}
+      {agent ? ` — ${agent}` : ""}
     </AdminBadge>
   );
 });
@@ -1084,6 +1098,7 @@ export function OrdersAdminView({
                         <div className="flex flex-wrap items-center gap-2">
                           <OrderStatusBadge status={o.status} />
                           {o.source === "manual" ? <ManualSaleBadge /> : null}
+                          <DeliveryBadge state={o.delivery_state} agent={o.treasury_parties?.name ?? null} />
                         </div>
                         <div className="flex items-center gap-3">
                           <span className="text-xs font-medium text-[var(--accent)]">
@@ -1167,6 +1182,7 @@ export function OrdersAdminView({
                         <div className="flex flex-wrap items-center gap-2">
                           <OrderStatusBadge status={o.status} />
                           {o.source === "manual" ? <ManualSaleBadge /> : null}
+                          <DeliveryBadge state={o.delivery_state} agent={o.treasury_parties?.name ?? null} />
                           <span className="text-xs text-[var(--muted)]">
                             {a.orders.openDetailHint}
                           </span>

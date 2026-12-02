@@ -9,13 +9,15 @@ import type { AppClient, BotStore } from "../bot/types.ts";
 import type { WhatsAppProvider } from "../provider/types.ts";
 import { handleCustomerButton, sendOrderConfirmation, type CustomerDeps } from "./customer.ts";
 import { AUTOMATION_OFF, type AutomationSettings } from "./logic.ts";
-import type { AutomationStore } from "./store.ts";
+import type { AutomationDb, AutomationStore } from "./store.ts";
 import { runAutomationTick, type TickDeps } from "./tick.ts";
 
 export const SETTINGS_TTL_MS = 20_000;
 
 export type RuntimeDeps = {
   store: AutomationStore;
+  /** The same database for phase modules that call their own RPCs. */
+  db?: AutomationDb;
   botStore: Pick<BotStore, "recordOutbound" | "upsellRespond">;
   provider: WhatsAppProvider;
   app: AppClient;
@@ -27,6 +29,8 @@ export type RuntimeDeps = {
 
 export type AutomationRuntime = {
   settings: () => Promise<AutomationSettings>;
+  /** Raw RPC access for phase modules (negotiation, report). */
+  db?: AutomationDb;
   customer: CustomerDeps;
   engine: EngineAutomation;
   handlers: AutomationHandlers;
@@ -59,6 +63,7 @@ export function createAutomationRuntime(deps: RuntimeDeps): AutomationRuntime {
 
   const runtime: AutomationRuntime = {
     settings,
+    db: deps.db,
     customer,
     tickPhases: [],
     engine: {

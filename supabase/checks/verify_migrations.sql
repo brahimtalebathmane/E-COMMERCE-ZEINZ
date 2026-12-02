@@ -556,7 +556,19 @@ with c(num, file, kind, obj, detail, extra) as (values
   ('098','098_automation_track1_core.sql','function','automation_settings_get',null,null),
   ('098','098_automation_track1_core.sql','function','automation_confirm_due',null,null),
   ('098','098_automation_track1_core.sql','anon_no_exec','public.order_set_price(uuid, numeric, uuid, uuid, text)',null,null),
-  ('098','098_automation_track1_core.sql','anon_no_exec','public.automation_settings_get()',null,null)
+  ('098','098_automation_track1_core.sql','anon_no_exec','public.automation_settings_get()',null,null),
+  -- 099
+  ('099','099_automation_agents_dispatch.sql','column','treasury_parties','whatsapp_phone',null),
+  ('099','099_automation_agents_dispatch.sql','column','treasury_parties','is_available',null),
+  ('099','099_automation_agents_dispatch.sql','column','orders','delivery_state',null),
+  ('099','099_automation_agents_dispatch.sql','column','order_status_history','changed_by_agent_id',null),
+  ('099','099_automation_agents_dispatch.sql','table','order_dispatch_offers',null,null),
+  ('099','099_automation_agents_dispatch.sql','table','order_delivery_events',null,null),
+  ('099','099_automation_agents_dispatch.sql','table','agent_sessions',null,null),
+  ('099','099_automation_agents_dispatch.sql','function','dispatch_claim_order',null,null),
+  ('099','099_automation_agents_dispatch.sql','function','automation_dispatch_due',null,null),
+  ('099','099_automation_agents_dispatch.sql','anon_no_exec','public.dispatch_claim_order(uuid, uuid)',null,null),
+  ('099','099_automation_agents_dispatch.sql','anon_no_exec','public.automation_agent_phones()',null,null)
 ),
 notes(file, note) as (values
   ('004_product_whatsapp_e164.sql', 'Was deleted from the repo; restored from git 2026-10-06.'),

@@ -68,6 +68,8 @@ export default async function AdminOrdersPage({
       if (filters.statuses.length > 0) query = query.in("status", filters.statuses);
       if (filters.productId) query = query.eq("product_id", filters.productId);
       if (filters.source) query = query.eq("source", filters.source);
+      if (filters.delivery === "unaccepted") query = query.eq("delivery_state", "offered").is("delivery_agent_id", null);
+      else if (filters.delivery) query = query.eq("delivery_state", filters.delivery);
       if (bounds.gte) query = query.gte("ordered_at", bounds.gte);
       if (bounds.lt) query = query.lt("ordered_at", bounds.lt);
       return query as never;

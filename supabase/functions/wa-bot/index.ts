@@ -77,6 +77,7 @@ let automation: AutomationRuntime | null = null;
 function automationFor(provider: WhatsAppProvider): AutomationRuntime {
   automation ??= createAutomationRuntime({
     store: automationStore,
+    db: db as unknown as AutomationDb,
     botStore: store,
     provider,
     app,

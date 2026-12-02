@@ -102,4 +102,50 @@ behaviour the least), and why. Brief of 2026-12-02.
     `normal`, `order_role = sale`) in the chosen account and sets
     `payment_state = paid`; requires `manage_treasury`.
 
-(Phases E/F, C and G are recorded below as they are built.)
+## E/F — delivery agents
+
+23. **Agents are `treasury_parties` rows** (type `delivery_agent`) with the new
+    columns `whatsapp_phone`, `default_delivery_fee`, `is_available`,
+    `available_since`, `dispatch_enabled`. An agent receives offers only when
+    `dispatch_enabled` (set on «المندوبون») AND he wrote «بدء» today.
+24. **Only orders confirmed after the switch was turned on are offered**
+    (`agents_dispatch_enabled_at`, written by the settings form): switching it
+    on never sends old confirmed orders to agents.
+25. **Offers leave on the minute tick** (at most ~1 min after `confirmed`),
+    whatever confirmed the order (customer button or staff). One path, no
+    extra trigger.
+26. **An agent who starts work later** gets the orders still offered and
+    unclaimed (an order confirmed before anyone started is not lost). The team
+    is alerted once per order (no agent / nobody accepted in time).
+27. **Availability resets at midnight Nouakchott** (`available_since` before
+    today's 00:00 UTC) — checked every minute, same effect as 23:59.
+28. **Agent numbers never reach the sales bot**: while dispatch is on, the
+    webhook routes them to the agents handler; no lead / LeadSubmitted (those
+    come only from the bot's tools). While dispatch is off, nothing changes.
+29. **Agent on `order_status_history`**: new column `changed_by_agent_id`,
+    written on the row the status change itself created (`changed_by` stays
+    null = automated, as the column comment says). Every delivery step is also
+    in the append-only `order_delivery_events`.
+30. **Delivered → `shipped`** (its existing meaning: delivered, cash with the
+    agent). `delivery_cost` = the agent's default fee only when none is set (the
+    panel can still change it; profit follows).
+31. **Delivery-state filters** (غير مقبول، مؤجل، لم يرد) are in the orders list
+    (new «التوصيل» select) and on «المندوبون»; each order row shows the
+    delivery state and the agent.
+32. **«لم يرد» to the customer** goes in the open window; when it is closed the
+    template `zeinz_delivery_calling` (Utility, not yet approved) is tried, and
+    if refused the team is alerted. After two attempts the team is alerted.
+    Postponed orders whose agent's window is closed: template
+    `zeinz_agent_postponed_due`, else an alert.
+33. **"Other date"** accepts dd/mm[/yyyy] [hh[:mm]], اليوم / غداً / بعد غد +
+    hour, or an hour alone; no time = 09:00; must be in the future and ≤ 60
+    days. Two failures → the team is alerted (same for the amount).
+34. **The amount typed by the agent** (Arabic or Latin digits, «أوقية»
+    optional, thousands separators) is confirmed with a button, applied through
+    the panel's price logic (B: `order_set_price`, source `agent`), then the
+    order is shipped.
+35. **A staff price change while an agent holds the order** sends him «تحديث
+    المبلغ» (only while dispatch is on and the order is accepted / no answer /
+    postponed).
+
+(Phases C and G are recorded below as they are built.)

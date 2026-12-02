@@ -1,0 +1,43 @@
+{
+  "_comment": "Utility templates for automation track 1, used ONLY when WhatsApp's 24 h window is closed. NOT submitted for review: the owner submits them (admin > WhatsApp > templates, or YCloud). Names match supabase/functions/_shared/automation/agents.ts (TEMPLATES). Until a template is APPROVED, a closed window means nothing is sent and the team is alerted (needs_attention + push).",
+  "language": "ar",
+  "templates": [
+    {
+      "name": "zeinz_delivery_calling",
+      "category": "UTILITY",
+      "used_for": "F — «لم يرد»: tell the customer the delivery agent is calling, when the customer's 24 h window is closed.",
+      "body": "مرحباً، مندوب متجر زينة يحاول الاتصال بك لتوصيل طلبك ({{1}}). رد عليه من فضلك 📞",
+      "body_examples": ["ساعة ذكية"],
+      "quick_replies": []
+    },
+    {
+      "name": "zeinz_agent_postponed_due",
+      "category": "UTILITY",
+      "used_for": "F — a postponed order is due and the agent's window is closed (he has not written «بدء» today).",
+      "body": "تذكير: حان موعد الطلب المؤجل ({{1}}) إلى {{2}}. أرسل «بدء» لتصلك التفاصيل.",
+      "body_examples": ["ساعة ذكية", "عرفات"],
+      "quick_replies": ["بدء"]
+    },
+    {
+      "name": "zeinz_agent_new_order",
+      "category": "UTILITY",
+      "used_for": "Reserved (not sent yet): an offer to an agent whose window is closed. Offers only go to agents who wrote «بدء» today, so their window is open.",
+      "body": "طلب توصيل جديد: {{1}} إلى {{2}}. أرسل «بدء» لاستلامه.",
+      "body_examples": ["ساعة ذكية", "عرفات"],
+      "quick_replies": ["بدء"]
+    },
+    {
+      "name": "zeinz_daily_report",
+      "category": "UTILITY",
+      "used_for": "G — the owner's 22:00 summary when the owner's window is closed.",
+      "body": "ملخص اليوم {{1}}: طلبات {{2}}، مؤكدة {{3}}، مسلّمة {{4}}، ملغاة {{5}}. التفاصيل في لوحة التحكم.",
+      "body_examples": ["2026-12-02", "20", "15", "10", "2"],
+      "quick_replies": []
+    }
+  ],
+  "limits": {
+    "reply_buttons": "at most 3, title at most 20 characters",
+    "list": "at most 10 rows, row title at most 24 characters",
+    "note": "A sent message cannot be deleted."
+  }
+}

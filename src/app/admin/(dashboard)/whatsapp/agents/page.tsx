@@ -1,0 +1,129 @@
+import Link from "next/link";
+import { assertAnyPermission } from "@/lib/auth/admin";
+import { PERMISSIONS } from "@/lib/auth/permissions";
+import { createServiceClient } from "@/lib/supabase/service";
+import { AdminCard, AdminPageHeader } from "@/components/admin/ui";
+import type { AgentRow } from "@/lib/automation/agents";
+import { WhatsAppTabs } from "../WhatsAppTabs";
+import { AgentsEditor } from "./AgentsEditor";
+import { DELIVERY_STATE_LABEL } from "../../orders/OrderAutomationPanel";
+
+export const dynamic = "force-dynamic";
+
+type BoardRow = {
+  id: string;
+  customer_name: string | null;
+  delivery_area: string | null;
+  delivery_state: string;
+  postponed_until: string | null;
+  call_attempts: number;
+  total_price: number;
+  offered_at: string | null;
+  automation_alert: string | null;
+  products: { name_ar: string } | null;
+  treasury_parties: { name: string } | null;
+};
+
+const FILTERS: Array<{ key: string; label: string }> = [
+  { key: "", label: "كل الجارية" },
+  { key: "unaccepted", label: "غير مقبول" },
+  { key: "postponed", label: "مؤجل" },
+  { key: "no_answer", label: "لم يرد" },
+];
+
+export default async function AgentsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  await assertAnyPermission([PERMISSIONS.manage_whatsapp_bot, PERMISSIONS.manage_treasury]);
+  const sp = await searchParams;
+  const filter = typeof sp.f === "string" ? sp.f : "";
+  const supabase = createServiceClient();
+  let board = supabase
+    .from("orders")
+    .select(
+      "id, customer_name, delivery_area, delivery_state, postponed_until, call_attempts, total_price, offered_at, automation_alert, products(name_ar), treasury_parties!orders_delivery_agent_id_fkey(name)",
+    )
+    .is("deleted_at", null)
+    .order("offered_at", { ascending: true })
+    .limit(200);
+  if (filter === "unaccepted") board = board.eq("delivery_state", "offered").is("delivery_agent_id", null);
+  else if (filter === "postponed" || filter === "no_answer") board = board.eq("delivery_state", filter);
+  else board = board.in("delivery_state", ["offered", "accepted", "no_answer", "postponed"]);
+
+  const [agentsRes, boardRes] = await Promise.all([
+    supabase
+      .from("treasury_parties")
+      .select("id, name, phone, whatsapp_phone, default_delivery_fee, is_available, available_since, dispatch_enabled, is_active, is_default_delivery_agent")
+      .eq("type", "delivery_agent")
+      .order("name"),
+    board,
+  ]);
+  const agents = (agentsRes.data ?? []) as AgentRow[];
+  const rows = (boardRes.data ?? []) as unknown as BoardRow[];
+
+  return (
+    <div className="space-y-6">
+      <AdminPageHeader
+        title="المندوبون"
+        subtitle="رقم واتساب كل مندوب وسعر توصيله. المندوب يرسل «بدء» ليصير متاحاً (حتى منتصف الليل)، فتصله الطلبات المؤكدة ويحدّث حالتها من واتساب. يعمل فقط عند تفعيل مفتاح «إرسال الطلبات للمندوبين»."
+      />
+      <WhatsAppTabs active="agents" />
+      {agentsRes.error ? (
+        <AdminCard>
+          <p className="text-sm text-[var(--danger)]">تعذّر تحميل المندوبين: {agentsRes.error.message}</p>
+        </AdminCard>
+      ) : (
+        <AgentsEditor agents={agents.map((a) => ({ ...a, default_delivery_fee: a.default_delivery_fee === null ? null : Number(a.default_delivery_fee) }))} />
+      )}
+
+      <AdminCard>
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <h2 className="font-semibold">الطلبات عند المندوبين</h2>
+          {FILTERS.map((f) => (
+            <Link
+              key={f.key}
+              href={f.key ? `/admin/whatsapp/agents?f=${f.key}` : "/admin/whatsapp/agents"}
+              aria-current={filter === f.key ? "page" : undefined}
+              className={`rounded-xl px-3 py-1.5 text-xs font-semibold ${filter === f.key ? "bg-[var(--foreground)] text-[var(--background)]" : "bg-[var(--fill)]"}`}
+            >
+              {f.label}
+            </Link>
+          ))}
+        </div>
+        {rows.length === 0 ? (
+          <p className="text-sm text-[var(--muted)]">لا توجد طلبات.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="text-xs text-[var(--muted)]">
+                <tr>
+                  <th className="p-2 text-start">المنتج</th>
+                  <th className="p-2 text-start">الزبون / المنطقة</th>
+                  <th className="p-2 text-start">الحالة</th>
+                  <th className="p-2 text-start">المندوب</th>
+                  <th className="p-2 text-start">المبلغ</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((o) => (
+                  <tr key={o.id} className="border-t border-[var(--accent-muted)]">
+                    <td className="p-2">{o.products?.name_ar ?? "—"}</td>
+                    <td className="p-2">
+                      {o.customer_name ?? "—"} · {o.delivery_area ?? "—"}
+                    </td>
+                    <td className="p-2">
+                      {o.delivery_state === "offered" && !o.treasury_parties ? "غير مقبول" : (DELIVERY_STATE_LABEL[o.delivery_state] ?? o.delivery_state)}
+                      {o.delivery_state === "postponed" && o.postponed_until ? ` — ${o.postponed_until.slice(0, 16).replace("T", " ")}` : ""}
+                      {o.call_attempts ? ` · ${o.call_attempts} محاولة` : ""}
+                      {o.automation_alert ? <span className="block text-xs text-[var(--danger)]">⚠️ {o.automation_alert}</span> : null}
+                    </td>
+                    <td className="p-2">{o.treasury_parties?.name ?? "—"}</td>
+                    <td className="p-2 tabular-nums">{Number(o.total_price)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </AdminCard>
+    </div>
+  );
+}

@@ -23,6 +23,9 @@ export type AutomationSettings = {
   dispatch_timeout_minutes: number;
   no_answer_voice_clip_id: string | null;
   bot_negotiation_enabled: boolean;
+  /** C: the alternative rule text and the replacements applied to the shop rules while negotiation is on (100). */
+  negotiation_rule_text: string | null;
+  negotiation_rule_patches: Array<{ find: string; replace: string }>;
   daily_report_enabled: boolean;
   daily_report_hour: number;
   owner_report_phone: string | null;
@@ -50,6 +53,8 @@ export const AUTOMATION_OFF: AutomationSettings = {
   dispatch_timeout_minutes: 10,
   no_answer_voice_clip_id: null,
   bot_negotiation_enabled: false,
+  negotiation_rule_text: null,
+  negotiation_rule_patches: [],
   daily_report_enabled: false,
   daily_report_hour: 22,
   owner_report_phone: null,
@@ -82,6 +87,13 @@ export function readSettings(raw: unknown): AutomationSettings {
     dispatch_timeout_minutes: num("dispatch_timeout_minutes", 10),
     no_answer_voice_clip_id: str("no_answer_voice_clip_id"),
     bot_negotiation_enabled: bool("bot_negotiation_enabled", false),
+    negotiation_rule_text: str("negotiation_rule_text"),
+    negotiation_rule_patches: Array.isArray(r.negotiation_rule_patches)
+      ? (r.negotiation_rule_patches as unknown[]).filter(
+          (x): x is { find: string; replace: string } =>
+            !!x && typeof x === "object" && typeof (x as { find?: unknown }).find === "string" && typeof (x as { replace?: unknown }).replace === "string",
+        )
+      : [],
     daily_report_enabled: bool("daily_report_enabled", false),
     daily_report_hour: num("daily_report_hour", 22),
     owner_report_phone: str("owner_report_phone"),

@@ -123,6 +123,20 @@ export function OrderFiltersBar({
             <option value="storefront">{f.sourceStorefront}</option>
           </select>
         </label>
+        <label className="block space-y-1.5">
+          <span className="text-xs font-semibold">التوصيل</span>
+          <select
+            className="admin-input"
+            value={filters.delivery ?? ""}
+            disabled={pending}
+            onChange={(e) => apply({ delivery: (e.target.value || null) as OrderListFilters["delivery"] })}
+          >
+            <option value="">الكل</option>
+            <option value="unaccepted">غير مقبول</option>
+            <option value="postponed">مؤجل</option>
+            <option value="no_answer">لم يرد</option>
+          </select>
+        </label>
       </div>
 
       <div className="flex flex-wrap items-center gap-2">

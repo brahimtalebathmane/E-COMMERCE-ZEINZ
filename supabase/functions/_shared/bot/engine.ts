@@ -98,7 +98,7 @@ export type EngineAutomation = {
 export type NegotiationHooks = {
   tool: Anthropic.Tool;
   run: (conversationId: string, area: string | null, input: Record<string, unknown>) => Promise<{ ok: boolean; result: string }>;
-  rulesPatch: (rules: BotRule[]) => BotRule[];
+  rulesPatch: (rules: BotRule[], settings: AutomationSettings) => BotRule[];
 };
 
 /** WhatsApp errors worth one more try. */
@@ -677,7 +677,7 @@ async function lockedRun(
   const result = await converseChecked(
     {
       settings,
-      system: buildSystem(negotiation ? negotiation.rulesPatch(ctx.rules) : ctx.rules, ctx.products),
+      system: buildSystem(negotiation ? negotiation.rulesPatch(ctx.rules, auto) : ctx.rules, ctx.products),
       messages,
       tools: negotiation ? [...TOOLS, negotiation.tool] : TOOLS,
     },

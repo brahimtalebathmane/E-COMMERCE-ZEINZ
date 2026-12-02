@@ -46,5 +46,9 @@ export type AdminOrderRow = {
   affiliate_commission_type_at_order: AffiliateCommissionType | null;
   affiliate_fixed_commission_at_order: number | null;
   affiliate_sell_price_at_order: number | null;
+  /** Automation F (099): delivery agent progress and the agent holding the order. */
+  delivery_state?: string | null;
+  delivery_agent_id?: string | null;
+  treasury_parties?: { name: string } | null;
   products: AdminOrderProduct;
 };

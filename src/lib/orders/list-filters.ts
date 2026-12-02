@@ -23,6 +23,10 @@ export type OlderThanDays = (typeof OLDER_THAN_PRESETS)[number];
 
 export type OrderSourceFilter = "manual" | "storefront";
 
+/** Automation F: delivery progress filters (orders.delivery_state, migration 099). */
+export type OrderDeliveryFilter = "unaccepted" | "postponed" | "no_answer";
+const DELIVERY_FILTERS: OrderDeliveryFilter[] = ["unaccepted", "postponed", "no_answer"];
+
 export type OrderListFilters = {
   statuses: OrderStatus[];
   /** Inclusive business-date bounds (ordered_at), YYYY-MM-DD in Africa/Nouakchott (= UTC). */
@@ -32,6 +36,8 @@ export type OrderListFilters = {
   olderThanDays: OlderThanDays | null;
   productId: string | null;
   source: OrderSourceFilter | null;
+  /** Delivery agent progress: offered and not taken, postponed, customer did not answer. */
+  delivery: OrderDeliveryFilter | null;
   /** Free-text search (name / phone), applied on top of the filters. */
   q: string;
 };
@@ -43,6 +49,7 @@ export const EMPTY_ORDER_FILTERS: OrderListFilters = {
   olderThanDays: null,
   productId: null,
   source: null,
+  delivery: null,
   q: "",
 };
 
@@ -72,6 +79,7 @@ export function parseOrderListFilters(params: RawParams): OrderListFilters {
   const older = Number(get(params, "older"));
   const product = get(params, "product");
   const source = get(params, "source");
+  const delivery = get(params, "delivery");
   let from = validDate(get(params, "from"));
   let to = validDate(get(params, "to"));
   if (from && to && from > to) [from, to] = [to, from];
@@ -82,6 +90,7 @@ export function parseOrderListFilters(params: RawParams): OrderListFilters {
     olderThanDays: (OLDER_THAN_PRESETS as readonly number[]).includes(older) ? (older as OlderThanDays) : null,
     productId: product && UUID_RE.test(product) ? product : null,
     source: source === "manual" || source === "storefront" ? source : null,
+    delivery: (DELIVERY_FILTERS as string[]).includes(delivery ?? "") ? (delivery as OrderDeliveryFilter) : null,
     q: (get(params, "q") ?? "").slice(0, 100),
   };
 }
@@ -94,13 +103,14 @@ export function serializeOrderListFilters(f: OrderListFilters): string {
   if (f.olderThanDays) p.set("older", String(f.olderThanDays));
   if (f.productId) p.set("product", f.productId);
   if (f.source) p.set("source", f.source);
+  if (f.delivery) p.set("delivery", f.delivery);
   if (f.q.trim()) p.set("q", f.q.trim());
   return p.toString();
 }
 
 /** True when a filter narrows the server query (the text search does not). */
 export function hasServerFilters(f: OrderListFilters): boolean {
-  return Boolean(f.statuses.length || f.from || f.to || f.olderThanDays || f.productId || f.source);
+  return Boolean(f.statuses.length || f.from || f.to || f.olderThanDays || f.productId || f.source || f.delivery);
 }
 
 /** Half-open ISO bounds on ordered_at: gte ≤ ordered_at < lt. */
@@ -124,13 +134,28 @@ export function orderDateBounds(f: OrderListFilters, now: Date): OrderDateBounds
   return { gte, lt };
 }
 
-export type FilterableOrder = { status: OrderStatus; ordered_at: string; product_id: string; source: string };
+export type FilterableOrder = {
+  status: OrderStatus;
+  ordered_at: string;
+  product_id: string;
+  source: string;
+  delivery_state?: string | null;
+  delivery_agent_id?: string | null;
+};
+
+/** Does an order match a delivery filter (same rule as the server query)? */
+export function matchesDeliveryFilter(row: Pick<FilterableOrder, "delivery_state" | "delivery_agent_id">, d: OrderDeliveryFilter | null): boolean {
+  if (!d) return true;
+  if (d === "unaccepted") return row.delivery_state === "offered" && !row.delivery_agent_id;
+  return row.delivery_state === d;
+}
 
 /** Same rules as the server query, for rows that change or arrive through Realtime. */
 export function matchesOrderListFilters(row: FilterableOrder, f: OrderListFilters, bounds: OrderDateBounds): boolean {
   if (f.statuses.length > 0 && !f.statuses.includes(row.status)) return false;
   if (f.productId && row.product_id !== f.productId) return false;
   if (f.source && row.source !== f.source) return false;
+  if (!matchesDeliveryFilter(row, f.delivery)) return false;
   if (bounds.gte || bounds.lt) {
     const t = new Date(row.ordered_at).getTime();
     if (Number.isNaN(t)) return false;
