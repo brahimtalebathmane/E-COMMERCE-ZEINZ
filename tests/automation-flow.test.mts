@@ -262,7 +262,9 @@ test("scenario 1 — Nouakchott: reminder, confirm, two agents race, no answer, 
   // 5 minutes without an answer → the first reminder, same buttons.
   await db.query(`update public.orders set confirm_sent_at = now() - interval '6 minutes' where id = $1`, [o.orderId]);
   sent = [];
-  await runtime.handlers.tick();
+  // Netlify may fire the minute tick more than once at the same time: the reminder still goes once.
+  await Promise.all([runtime.handlers.tick(), runtime.handlers.tick()]);
+  assert.equal(sent.filter((s) => s.to === CUSTOMER).length, 1, "one reminder despite two overlapping ticks");
   const reminder = sent.find((s) => s.to === CUSTOMER);
   assert.ok(reminder && reminder.kind === "interactive" && reminder.body.includes("تذكير"), "reminder 1");
   assert.equal((await one<{ s: string }>(`select confirm_state as s from public.orders where id = $1`, [o.orderId])).s, "reminded_1");

@@ -55,6 +55,16 @@ export async function sendOrderConfirmation(
   const c = o.conversation;
   if (!c || c.opted_out) return { ok: false, reason: "no_conversation" };
   if (reminder > 0 && !windowOpen(o, deps.now())) return { ok: false, reason: "window_closed" };
+  // Reminders: claim the step first (compare-and-set) so two overlapping ticks never both send it.
+  if (reminder > 0) {
+    const claimed = await deps.store.setConfirmState(
+      orderId,
+      reminder === 1 ? ["awaiting"] : ["awaiting", "reminded_1"],
+      reminder === 1 ? "reminded_1" : "reminded_2",
+      true,
+    );
+    if (!claimed) return { ok: false, reason: "already_sent" };
+  }
   const r = await autoSend(
     {
       to: { phone: c.wa_id, userId: c.wa_user_id },
@@ -77,7 +87,6 @@ export async function sendOrderConfirmation(
   );
   if (!r.ok) return r;
   if (reminder === 0) await deps.store.setConfirmState(orderId, null, "awaiting");
-  else await deps.store.setConfirmState(orderId, reminder === 1 ? ["awaiting"] : ["awaiting", "reminded_1"], reminder === 1 ? "reminded_1" : "reminded_2", true);
   return r;
 }
 
@@ -100,7 +109,9 @@ export async function runConfirmReminders(settings: AutomationSettings, deps: Cu
       else {
         out.skipped += 1;
         // No reminder possible (window closed, opted out, test mode): straight to the call list.
-        if (r.reason !== "not_pending") await deps.store.setConfirmState(o.id, ["awaiting", "reminded_1", "reminded_2"], "call_list");
+        if (r.reason !== "not_pending" && r.reason !== "already_sent") {
+          await deps.store.setConfirmState(o.id, ["awaiting", "reminded_1", "reminded_2"], "call_list");
+        }
       }
     } catch (e) {
       out.skipped += 1;
