@@ -108,16 +108,19 @@ const app: AppClient = {
     const places = interiorPlaces([]);
     const wilaya = interiorWilaya(input.area, places);
     const fee = wilaya ? 100 : 0;
+    // As createBotOrder: the price agreed by check_price_offer (never for the interior, 104).
+    const deal = wilaya ? null : (await one<{ p: string | null }>(`select public.wa_negotiation_agreed_price($1, $2) as p`, [input.conversationId, productId])).p;
+    const unit = deal !== null && Number(deal) > 0 && Number(deal) < 1200 ? Number(deal) : 1200;
     // 102: the customer pays the product only; the station fee is our cost (delivery_cost).
-    const total = 1200 * input.quantity;
+    const total = unit * input.quantity;
     const { id } = await one<{ id: string }>(
       `insert into public.orders (product_id, country_id, currency, customer_name, phone, total_price, unit_price, quantity, status, source,
          manual_sale_channel, wa_conversation_id, delivery_area, delivery_address, is_interior, station_fee, payment_state, delivery_cost)
-       values ($1, $2, 'MRU', $3, $4, $5, 1200, $6, 'pending', 'manual', 'whatsapp', $7, $8, $9, $10, $11, $12, $11) returning id`,
+       values ($1, $2, 'MRU', $3, $4, $5, $13, $6, 'pending', 'manual', 'whatsapp', $7, $8, $9, $10, $11, $12, $11) returning id`,
       [productId, country, input.customerName, input.phone, total, input.quantity, input.conversationId, input.area, input.address,
-        wilaya ? true : null, wilaya ? fee : null, wilaya ? "awaiting_payment" : null],
+        wilaya ? true : null, wilaya ? fee : null, wilaya ? "awaiting_payment" : null, unit],
     );
-    return { ok: true, orderId: id, unitPrice: 1200, total, currency: "MRU", ...(fee ? { stationFee: fee, wilaya } : {}) };
+    return { ok: true, orderId: id, unitPrice: unit, total, currency: "MRU", ...(fee ? { stationFee: fee, wilaya } : {}) };
   },
   async leadSubmitted() {
     return { state: "sent" };
@@ -470,45 +473,105 @@ test("G — daily report: sent to the owner once, at the hour, only while the sw
   await db.query(`update public.automation_settings set daily_report_enabled = false, owner_report_phone = null, last_report_on = null`);
 });
 
-test("C — negotiation: the tool decides from the database, the rules are patched, the agreed price is saved (never below the last price)", async () => {
+/** A clean chat with no place, no language and no negotiation for this number. */
+async function cleanNegotiationChat(wa: string, body: string, language: string | null = null) {
+  await db.query(`delete from public.wa_messages where conversation_id in (select id from public.wa_conversations where wa_id = $1)`, [wa]);
+  await db.query(`delete from public.wa_negotiations where conversation_id in (select id from public.wa_conversations where wa_id = $1)`, [wa]);
+  await db.query(`update public.wa_conversations set bot_last_input_at = null, area = null, language = $2 where wa_id = $1`, [wa, language]);
+  const m = await ingest(wa, body);
+  await db.query(`update public.wa_conversations set language = $2 where id = $1`, [m.conversationId, language]);
+  return m;
+}
+
+/** The next customer turn in the same chat (the previous answer is older). */
+async function nextTurn(wa: string, body: string) {
+  await db.query(`update public.wa_messages set sent_at = sent_at - interval '1 minute' where conversation_id in (select id from public.wa_conversations where wa_id = $1)`, [wa]);
+  return ingest(wa, body);
+}
+
+const lastToolResult = () => JSON.stringify(modelRequests.at(-1)?.messages.at(-1));
+
+test("C — negotiation (104): asked where first, a discount with its reason recorded on the order, interior none, once per chat, French", async () => {
   await db.query(`update public.products set bot_last_price = 1100 where id = $1`, [productId]);
   await db.query(`update public.automation_settings set bot_negotiation_enabled = false`);
   await runtime.handlers.tick();
   // Switch off: no tool, rules untouched.
-  let m = await freshChat("غالي");
+  let m = await cleanNegotiationChat(CUSTOMER, "واعر");
   modelSteps = [[text("السعر 1200 أوقية مع ضمان")]];
-  const first = await runBot(m, bot);
-  assert.equal(first.outcome, "replied", JSON.stringify(first));
-  assert.equal(modelRequests[0].tools?.some((t) => t.name === "check_price_offer"), false);
+  assert.equal((await runBot(m, bot)).outcome, "replied");
+  assert.equal(modelRequests.at(-1)?.tools?.some((t) => t.name === "check_price_offer"), false);
 
   await db.query(`update public.automation_settings set bot_negotiation_enabled = true`);
   await runtime.handlers.tick();
-  modelRequests = [];
-  m = await freshChat("نعطيك 1000");
-  modelSteps = [[tool("check_price_offer", { product_id: productId, offered_price: 1000 })], [text("آخر سعر لدينا 1100 أوقية")]];
-  assert.equal((await runBot(m, bot)).outcome, "replied");
-  const req = modelRequests[0];
-  assert.ok(req.tools?.some((t) => t.name === "check_price_offer"), "tool offered while on");
-  const system = JSON.stringify(req.system);
-  assert.ok(system.includes("التفاوض على السعر") && system.includes("إلا ما تعيده الأداة check_price_offer"), "rules patched");
-  const toolResult = JSON.stringify(modelRequests[1].messages.at(-1));
-  assert.match(toolResult, /say_last_price/);
-  assert.match(toolResult, /1100/);
+  try {
+    // Arabic, Nouakchott: «واعر» → asked where → «عرفات» → the reason, the order at 1100, the summary at 1100.
+    modelRequests = [];
+    m = await cleanNegotiationChat(CUSTOMER, "واعر");
+    modelSteps = [[tool("check_price_offer", { product_id: productId })], [text("أين أنت؟ في نواكشوط أم في الداخل؟ حتى أعرف هل أستطيع أن أخفض لك السعر")]];
+    await runBot(m, bot);
+    const system = JSON.stringify(modelRequests[0].system);
+    assert.ok(system.includes("ask_location") && system.includes("اسم المكان يعني التأكيد"), "the 104 rule text");
+    assert.match(lastToolResult(), /ask_location/);
+    assert.match(lastToolResult(), /أين أنت؟ في نواكشوط أم في الداخل؟ حتى أعرف هل أستطيع أن أخفض لك السعر/);
 
-  m = await freshChat("طيب 1150");
-  modelSteps = [[tool("check_price_offer", { product_id: productId, offered_price: 1150 })], [text("تم، السعر 1150 أوقية")]];
-  await runBot(m, bot);
-  const conv = (await one<{ id: string }>(`select id from public.wa_conversations where wa_id = $1`, [CUSTOMER])).id;
-  const agreed = await one<{ p: string }>(`select public.wa_negotiation_agreed_price($1, $2) as p`, [conv, productId]);
-  assert.equal(Number(agreed.p), 1150);
-  m = await freshChat("500");
-  modelSteps = [[tool("check_price_offer", { product_id: productId, offered_price: 500 })], [text("السعر 1200")]];
-  await runBot(m, bot);
-  assert.match(JSON.stringify(modelRequests.at(-1)?.messages.at(-1)), /hold_price/);
-  const after = await one<{ p: string }>(`select public.wa_negotiation_agreed_price($1, $2) as p`, [conv, productId]);
-  assert.equal(Number(after.p), 1150, "a low offer never lowers the agreed price");
-  await db.query(`update public.automation_settings set bot_negotiation_enabled = false`);
-  await db.query(`update public.products set bot_last_price = null where id = $1`, [productId]);
+    sent = [];
+    m = await nextTurn(CUSTOMER, "عرفات");
+    modelSteps = [
+      [tool("check_price_offer", { product_id: productId, area: "عرفات" })],
+      [tool("create_order", { product_id: productId, quantity: 1, area: "عرفات", summary_confirmed: true })],
+      [text("بما أنك في عرفات، سنخفض لك السعر إلى 1100 أوقية")],
+    ];
+    await runBot(m, bot);
+    const discount = JSON.stringify(modelRequests.at(-2)?.messages.at(-1));
+    assert.match(discount, /give_discount_with_reason/);
+    assert.match(discount, /بما أنك في عرفات، سنخفض لك السعر إلى 1100 أوقية، لأننا أصلاً ندفع هذا المبلغ لمحطات الشحن عند التوصيل للداخل/);
+    assert.match(discount, /create_order now/);
+    const order = await one<{ t: number; u: number }>(
+      `select total_price::float as t, unit_price::float as u from public.orders where wa_conversation_id = $1 and deleted_at is null order by created_at desc limit 1`,
+      [m.conversationId],
+    );
+    assert.deepEqual(order, { t: 1100, u: 1100 }, "the order at the discounted price");
+    const summary = sent.find((s) => s.to === CUSTOMER && s.kind === "interactive");
+    assert.match(summary?.body ?? "", /\*1100 أوقية\*/);
+
+    // A second request in the same chat → «هذا آخر سعر», no second discount.
+    m = await nextTurn(CUSTOMER, "نقص شوية");
+    modelSteps = [[tool("check_price_offer", { product_id: productId, offered_price: 1000 })], [text("هذا آخر سعر")]];
+    await runBot(m, bot);
+    assert.match(lastToolResult(), /already_discounted/);
+    assert.match(lastToolResult(), /هذا آخر سعر: 1100 أوقية/);
+
+    // An offer at or above the last price, district known: the customer's number, with the reason.
+    m = await cleanNegotiationChat(CUSTOMERS[2], "نعطيك 1150");
+    await db.query(`update public.wa_conversations set area = 'تفرغ زينة' where id = $1`, [m.conversationId]);
+    modelSteps = [[tool("check_price_offer", { product_id: productId, offered_price: 1150 })], [text("تم")]];
+    await runBot(m, bot);
+    assert.match(lastToolResult(), /accept_offer_with_reason/);
+    assert.match(lastToolResult(), /بما أنك في تفرغ زينة، سنخفض لك السعر إلى 1150 أوقية/);
+    const agreed = await one<{ p: string }>(`select public.wa_negotiation_agreed_price($1, $2) as p`, [m.conversationId, productId]);
+    assert.equal(Number(agreed.p), 1150);
+
+    // Interior: no discount, the station fee is ours; the order at the product price.
+    m = await cleanNegotiationChat(CUSTOMERS[0], "غالي");
+    modelSteps = [[tool("check_price_offer", { product_id: productId, area: "كيفة", offered_price: 1100 })], [text("التوصيل مجاني")]];
+    await runBot(m, bot);
+    assert.match(lastToolResult(), /interior_no_discount/);
+    assert.match(lastToolResult(), /التوصيل إليك مجاني، ونحن من يدفع رسوم محطة النقل عنك، لذلك 1200 أوقية هو السعر النهائي/);
+    assert.equal((await one<{ p: string | null }>(`select public.wa_negotiation_agreed_price($1, $2) as p`, [m.conversationId, productId])).p, null);
+
+    // French chat: the French sentences.
+    m = await cleanNegotiationChat(CUSTOMERS[1], "c'est cher", "fr");
+    modelSteps = [[tool("check_price_offer", { product_id: productId })], [text("Où êtes-vous ?")]];
+    await runBot(m, bot);
+    assert.match(lastToolResult(), /Où êtes-vous \? À Nouakchott ou à l'intérieur du pays \?/);
+    m = await nextTurn(CUSTOMERS[1], "Tevragh Zeina");
+    modelSteps = [[tool("check_price_offer", { product_id: productId, area: "Tevragh Zeina" })], [text("ok")]];
+    await runBot(m, bot);
+    assert.match(lastToolResult(), /Comme vous êtes à Tevragh Zeina, nous vous baissons le prix à 1100 MRU, car nous payons déjà ce montant/);
+  } finally {
+    await db.query(`update public.automation_settings set bot_negotiation_enabled = false`);
+    await db.query(`update public.products set bot_last_price = null where id = $1`, [productId]);
+  }
 });
 
 test("agents (103): three interleaved orders — a reply ties the amount to its order, a date goes to the asked order, «ليس هذا الطلب» records nothing", async () => {

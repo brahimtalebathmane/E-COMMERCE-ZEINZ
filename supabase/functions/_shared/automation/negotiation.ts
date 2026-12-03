@@ -7,13 +7,14 @@
 import type Anthropic from "npm:@anthropic-ai/sdk@1.14.0";
 import type { NegotiationHooks } from "../bot/engine.ts";
 import type { BotRule } from "../bot/types.ts";
-import { interiorPlaces, interiorWilaya, negotiate, type AutomationSettings } from "./logic.ts";
+import { langOf, negotiate, negotiationPlace, type AutomationSettings } from "./logic.ts";
+import { t } from "./texts.ts";
 import type { AutomationDb } from "./store.ts";
 
 export const NEGOTIATION_TOOL: Anthropic.Tool = {
   name: "check_price_offer",
   description:
-    "Call it whenever the customer objects to the price (غالي، واعر، انكص…) or proposes a price. It decides what you may say (the shop's negotiation rule); say exactly the price it returns, never a lower one.",
+    "Call it whenever the customer asks for a discount or says the price is high (واعر، غالي، نقص، خفض، آخر سعر، cher, réduction…) or proposes a price, and again when they answer «where are you?» with their place. It decides what you may say; say its sentence word for word, never another price.",
   input_schema: {
     type: "object",
     properties: {
@@ -21,6 +22,10 @@ export const NEGOTIATION_TOOL: Anthropic.Tool = {
       offered_price: {
         type: "number",
         description: "The price per piece the customer proposed, in new ouguiya (convert old ouguiya by dividing by 10). Omit when the customer objects without a number.",
+      },
+      area: {
+        type: "string",
+        description: "Where the customer is, if they said it (a Nouakchott district, «نواكشوط», an interior town or «الداخل»). Omit when unknown.",
       },
     },
     required: ["product_id"],
@@ -38,6 +43,7 @@ type Quote = {
   last_price_said: boolean;
   agreed_price: number | string | null;
   area: string | null;
+  language?: string | null;
 };
 
 async function rpc<T>(db: AutomationDb, fn: string, args: Record<string, unknown>): Promise<T | null> {
@@ -69,39 +75,60 @@ export function createNegotiation(db: AutomationDb, settings: () => Promise<Auto
       if (offeredRaw !== null && (!Number.isFinite(offeredRaw) || offeredRaw <= 0)) return { ok: false, result: "offered_price must be a positive number (or omit it)." };
       const q = await rpc<Quote>(db, "wa_negotiation_quote", { p_conversation: conversationId, p_product: productId });
       if (!q?.product_id) return { ok: false, result: "No product with this id in the catalog." };
-      const s = await settings();
-      const fee = s.interior_fee_enabled && interiorWilaya(area ?? q.area, interiorPlaces([])) ? s.interior_station_fee : 0;
+      await settings();
+      const said = typeof input.area === "string" && input.area.trim() ? input.area.trim() : null;
+      const place = negotiationPlace(said) ?? negotiationPlace(area ?? q.area);
+      const agreed = q.agreed_price === null || q.agreed_price === undefined ? null : Number(q.agreed_price);
       const decision = negotiate({
         price: Number(q.price),
         lastPrice: q.last_price === null ? null : Number(q.last_price),
-        fee,
+        place,
         offered: offeredRaw,
-        objections: Number(q.objections) || 0,
-        lastPriceSaid: q.last_price_said === true,
+        agreedPrice: Number.isFinite(agreed) && (agreed as number) > 0 ? agreed : null,
       });
-      const objections = offeredRaw === null ? (Number(q.objections) || 0) + 1 : Number(q.objections) || 0;
-      const lastSaid = q.last_price_said === true || decision.action === "say_last_price" || decision.action === "offer_last_price";
-      const agreed = decision.action === "accept" && decision.agreed_price < Number(q.price) ? decision.agreed_price : null;
+      const discount = decision.action === "give_discount_with_reason" || decision.action === "accept_offer_with_reason";
       if (decision.action !== "no_negotiation") {
         await rpc(db, "wa_negotiation_save", {
           p_conversation: conversationId,
           p_product: productId,
-          p_objections: objections,
-          p_last_price_said: lastSaid,
-          p_agreed_price: agreed,
+          p_objections: (Number(q.objections) || 0) + 1,
+          p_last_price_said: q.last_price_said === true || discount || decision.action === "already_discounted",
+          p_agreed_price: discount ? decision.price : null,
         });
       }
       log("bot: negotiation", { conversationId, productId, offered: offeredRaw, action: decision.action });
-      const fmt = (n: number) => `${n} ${q.currency === "MRU" ? "أوقية" : q.currency}`;
-      const say: Record<string, string> = {
-        no_negotiation: `No negotiation on this product: the price stays ${fmt(Number(q.price) + fee)}. Persuade with the value.`,
-        accept: decision.action === "accept" ? `Accept: the price is ${fmt(decision.total_shown)}${fee ? " (station fee included)" : ""}. Confirm it and ask for the district to record the order.` : "",
-        say_last_price: decision.action === "say_last_price" ? `Say once: «آخر سعر لدينا ${decision.last_price}» (${fmt(decision.last_price)}).` : "",
-        hold_price: decision.action === "hold_price" ? `Hold the price ${fmt(decision.price)} and persuade with the value. Do not offer anything lower.` : "",
-        persuade: `Persuade with the value (original, guarantee, pay on delivery) at ${fmt(Number(q.price) + fee)}. Do not mention a lower price yet.`,
-        offer_last_price: decision.action === "offer_last_price" ? `Offer: «آخر سعر لدينا ${decision.last_price}» (${fmt(decision.last_price)}).` : "",
+      const lang = langOf(q.language);
+      const x = t(lang);
+      const fmt = (n: number) => `${n} ${q.currency === "MRU" ? (lang === "fr" ? "MRU" : "أوقية") : q.currency}`;
+      // The district in the chat's language (French chats: Tevragh Zeina, not تفرغ زينة).
+      const placeName = (d: string) => {
+        if (lang !== "fr") return d;
+        const i = t("ar").districts.indexOf(d);
+        return i >= 0 ? x.districts[i] : d === "نواكشوط" ? "Nouakchott" : d;
       };
-      return { ok: true, result: JSON.stringify({ decision: decision.action, ...decision, instruction: say[decision.action] }) };
+      const persuade = "Then persuade with the value (original product, guarantee, pay on delivery, free delivery) in one or two short sentences.";
+      let say: string;
+      switch (decision.action) {
+        case "no_negotiation":
+          say = `No discount on this product: the price stays ${fmt(decision.price)}. Never mention a lower price. ${persuade}`;
+          break;
+        case "ask_location":
+          say = `Ask exactly: «${x.negAskLocation}». No price, no discount yet.`;
+          break;
+        case "interior_no_discount":
+          say = `Say kindly: «${x.negInteriorFinal(fmt(decision.price))}». No discount for the interior. ${persuade}`;
+          break;
+        case "already_discounted":
+          say = `Say: «${x.negLastPrice(fmt(decision.price))}». No second discount in this chat. ${persuade}`;
+          break;
+        default:
+          say =
+            `Say exactly: «${x.negDiscount(placeName(decision.district), fmt(decision.price))}». ` +
+            (said
+              ? "The customer just gave their place in answer to your question: that place is the confirmation (اسم المكان يعني التأكيد). Call create_order now with this area; the discounted price is applied by the shop."
+              : "Then ask for their district to record the order at this price.");
+      }
+      return { ok: true, result: JSON.stringify({ decision: decision.action, ...decision, instruction: say }) };
     },
   };
 }

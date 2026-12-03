@@ -233,20 +233,19 @@ async function automationOrderExtras(supabase: SupabaseClient, input: BotOrderIn
     const { data: conv } = await supabase.from("wa_conversations").select("wa_id").eq("id", input.conversationId).maybeSingle();
     const allowed = mayAutoSend(s, (conv?.wa_id as string | null) ?? null);
     if (!allowed) return plain;
-    if (s.interior_fee_enabled && s.interior_station_fee > 0) {
-      const { data: rules } = await supabase
-        .from("bot_rules")
-        .select("title, content")
-        .is("deleted_at", null)
-        .eq("is_active", true)
-        .ilike("title", "%المقاطعات والولايات%");
-      const wilaya = interiorWilaya(input.area, interiorPlaces((rules ?? []) as Array<{ title: string; content: string }>));
-      if (wilaya) {
-        out.stationFee = s.interior_station_fee;
-        out.wilaya = wilaya;
-      }
+    // The interior wilaya (if any): the station fee (D) and no discount for the interior (C, brief 2026-12-03 §3).
+    const { data: rules } = await supabase
+      .from("bot_rules")
+      .select("title, content")
+      .is("deleted_at", null)
+      .eq("is_active", true)
+      .ilike("title", "%المقاطعات والولايات%");
+    const wilaya = interiorWilaya(input.area, interiorPlaces((rules ?? []) as Array<{ title: string; content: string }>));
+    if (wilaya && s.interior_fee_enabled && s.interior_station_fee > 0) {
+      out.stationFee = s.interior_station_fee;
+      out.wilaya = wilaya;
     }
-    if (s.bot_negotiation_enabled) {
+    if (s.bot_negotiation_enabled && !wilaya) {
       const { data: deal } = await supabase.rpc("wa_negotiation_agreed_price", {
         p_conversation: input.conversationId,
         p_product: input.productId,

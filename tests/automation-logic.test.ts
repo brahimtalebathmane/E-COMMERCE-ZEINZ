@@ -16,6 +16,7 @@ import {
   interiorWilaya,
   mayAutoSend,
   negotiate,
+  negotiationPlace,
   parseAgentDate,
   parseAmount,
   parsePayload,
@@ -108,33 +109,42 @@ test("routing: agents never reach the sales bot; buttons go to the handler; dist
   assert.equal(customerRoute(encodePayload({ kind: "agent", orderId: ORDER, action: "acc" })), null, "an agent button from a customer number does nothing special");
 });
 
-test("negotiation: the owner's table, never below the last price, station fee on every number", () => {
-  const base = { price: 1500, lastPrice: 1300, fee: 0, offered: null as number | null, objections: 0, lastPriceSaid: false };
-  // gap = 200 → zone [1100, 1300)
-  assert.deepEqual(negotiate({ ...base, offered: 1500 }), { action: "accept", agreed_price: 1500, total_shown: 1500 });
-  assert.deepEqual(negotiate({ ...base, offered: 1400 }), { action: "accept", agreed_price: 1400, total_shown: 1400 });
-  assert.deepEqual(negotiate({ ...base, offered: 1300 }), { action: "accept", agreed_price: 1300, total_shown: 1300 });
-  assert.deepEqual(negotiate({ ...base, offered: 1200 }), { action: "say_last_price", last_price: 1300 });
-  assert.deepEqual(negotiate({ ...base, offered: 1100 }), { action: "say_last_price", last_price: 1300 });
-  assert.deepEqual(negotiate({ ...base, offered: 1200, lastPriceSaid: true }), { action: "hold_price", price: 1300 }, "only once");
-  assert.deepEqual(negotiate({ ...base, offered: 1099 }), { action: "hold_price", price: 1500 });
-  assert.deepEqual(negotiate({ ...base, offered: 500 }), { action: "hold_price", price: 1500 });
-  assert.deepEqual(negotiate(base), { action: "persuade" }, "first objection without a number");
-  assert.deepEqual(negotiate({ ...base, objections: 1 }), { action: "offer_last_price", last_price: 1300 });
-  // interior: +100 on every number; agreed price stays per unit without the fee
-  const interior = { ...base, fee: 100 };
-  assert.deepEqual(negotiate({ ...interior, offered: 1400 }), { action: "accept", agreed_price: 1300, total_shown: 1400 });
-  assert.deepEqual(negotiate({ ...interior, offered: 1350 }), { action: "say_last_price", last_price: 1400 });
-  assert.deepEqual(negotiate({ ...interior, offered: 1150 }), { action: "hold_price", price: 1600 });
-  assert.deepEqual(negotiate({ ...interior, objections: 2 }), { action: "offer_last_price", last_price: 1400 });
-  // no last price (or not lower) = no negotiation
-  assert.deepEqual(negotiate({ ...base, lastPrice: null, offered: 1000 }), { action: "no_negotiation", reply_price: 1500 });
-  assert.deepEqual(negotiate({ ...base, lastPrice: 1500, offered: 1000 }), { action: "no_negotiation", reply_price: 1500 });
-  // property: an accepted price is never below the last price
+test("negotiation (brief §3): ask where first, a discount with its reason in Nouakchott, none for the interior, only once", () => {
+  const nkc = negotiationPlace("عرفات");
+  const base = { price: 1500, lastPrice: 1300, place: null as ReturnType<typeof negotiationPlace>, offered: null as number | null, agreedPrice: null as number | null };
+  // «واعر» with no place known → ask where.
+  assert.deepEqual(negotiate(base), { action: "ask_location" });
+  assert.deepEqual(negotiate({ ...base, offered: 1000 }), { action: "ask_location" }, "a number, still asked where first");
+  // Known Nouakchott district → the last price with the reason.
+  assert.deepEqual(negotiate({ ...base, place: nkc }), { action: "give_discount_with_reason", price: 1300, district: "عرفات" });
+  // An offer at or above the last price → the customer's number, with the same reason; below → the last price.
+  assert.deepEqual(negotiate({ ...base, place: nkc, offered: 1400 }), { action: "accept_offer_with_reason", price: 1400, district: "عرفات" });
+  assert.deepEqual(negotiate({ ...base, place: nkc, offered: 1300 }), { action: "accept_offer_with_reason", price: 1300, district: "عرفات" });
+  assert.deepEqual(negotiate({ ...base, place: nkc, offered: 1000 }), { action: "give_discount_with_reason", price: 1300, district: "عرفات" });
+  // Interior → never a discount.
+  assert.deepEqual(negotiate({ ...base, place: negotiationPlace("كيفة"), offered: 1300 }), { action: "interior_no_discount", price: 1500 });
+  assert.deepEqual(negotiate({ ...base, place: negotiationPlace("في الداخل") }), { action: "interior_no_discount", price: 1500 });
+  // A second request in the same chat → «هذا آخر سعر».
+  assert.deepEqual(negotiate({ ...base, place: nkc, agreedPrice: 1300, offered: 1200 }), { action: "already_discounted", price: 1300 });
+  // No last price / an offer at the catalog price → no discount.
+  assert.deepEqual(negotiate({ ...base, lastPrice: null, place: nkc }), { action: "no_negotiation", price: 1500 });
+  assert.deepEqual(negotiate({ ...base, place: nkc, offered: 1600 }), { action: "no_negotiation", price: 1500 });
+  // Property: never below the last price.
   for (let offer = 0; offer <= 2000; offer += 7) {
-    const d = negotiate({ ...base, offered: offer });
-    if (d.action === "accept") assert.ok(d.agreed_price >= 1300, `offer ${offer}`);
+    const d = negotiate({ ...base, place: nkc, offered: offer });
+    if ("price" in d) assert.ok(d.price >= 1300, `offer ${offer}`);
   }
+});
+
+test("negotiation place: districts in Arabic, Hassaniya and French; Nouakchott; interior towns; unknown", () => {
+  assert.deepEqual(negotiationPlace("انا في تفرغ زينه"), { kind: "nouakchott", district: "تفرغ زينة" });
+  assert.deepEqual(negotiationPlace("Tevragh Zeina"), { kind: "nouakchott", district: "تفرغ زينة" });
+  assert.deepEqual(negotiationPlace("Arafat"), { kind: "nouakchott", district: "عرفات" });
+  assert.deepEqual(negotiationPlace("نواكشوط"), { kind: "nouakchott", district: "نواكشوط" });
+  assert.equal(negotiationPlace("روصو")?.kind, "interior");
+  assert.deepEqual(negotiationPlace("à l'intérieur"), { kind: "interior", wilaya: null });
+  assert.equal(negotiationPlace("مرحبا"), null);
+  assert.equal(negotiationPlace(null), null);
 });
 
 test("agent amount: Arabic or Latin digits, with or without أوقية, separators; ambiguous refused", () => {

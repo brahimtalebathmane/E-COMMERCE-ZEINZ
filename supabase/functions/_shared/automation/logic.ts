@@ -487,53 +487,90 @@ export function interiorWilaya(area: string | null | undefined, places: Interior
 
 // ------------------------------------------------------------- negotiation
 
+/** Where the customer is, for the negotiation (section 3 of the brief, 2026-12-03). */
+export type NegotiationPlace = { kind: "nouakchott"; district: string } | { kind: "interior"; wilaya: string | null } | null;
+
+/** Extra spellings of the Nouakchott districts (Hassaniya, French, short forms). */
+const DISTRICT_ALIASES: Array<[string, string]> = [
+  ["تفرغ زينه", "تفرغ زينة"], ["تفرغ", "تفرغ زينة"], ["tevragh zeina", "تفرغ زينة"], ["tevragh", "تفرغ زينة"],
+  ["لكصر", "لكصر"], ["الكصر", "لكصر"], ["ksar", "لكصر"],
+  ["السبخه", "السبخة"], ["سبخه", "السبخة"], ["sebkha", "السبخة"],
+  ["الميناء", "الميناء"], ["ميناء", "الميناء"], ["el mina", "الميناء"], ["mina", "الميناء"],
+  ["عرفات", "عرفات"], ["arafat", "عرفات"],
+  ["دار النعيم", "دار النعيم"], ["dar naim", "دار النعيم"],
+  ["توجنين", "توجنين"], ["toujounine", "توجنين"],
+  ["الرياض", "الرياض"], ["riyad", "الرياض"], ["riadh", "الرياض"],
+  ["تيارت", "تيارت"], ["teyarett", "تيارت"], ["teyaret", "تيارت"],
+];
+
+/**
+ * The customer's place from what they said: a Nouakchott district (or
+ * «نواكشوط»), an interior wilaya / town (or «الداخل»), else null (unknown:
+ * the bot asks).
+ */
+export function negotiationPlace(area: string | null | undefined, places: InteriorPlaces = interiorPlaces([])): NegotiationPlace {
+  const a = ` ${normalizeArabic(area)} `;
+  if (!a.trim()) return null;
+  let district: string | null = null;
+  let len = 0;
+  for (const [alias, name] of DISTRICT_ALIASES) {
+    const k = normalizeArabic(alias);
+    if (k && a.includes(` ${k} `) && k.length > len) {
+      district = name;
+      len = k.length;
+    }
+  }
+  if (district) return { kind: "nouakchott", district };
+  if (a.includes(` ${normalizeArabic("نواكشوط")} `) || a.includes(" nouakchott ") || a.includes(" انواكشوط ")) return { kind: "nouakchott", district: "نواكشوط" };
+  const wilaya = interiorWilaya(area, places);
+  if (wilaya) return { kind: "interior", wilaya };
+  if (/ (ال)?داخل |interieur|intérieur/.test(a)) return { kind: "interior", wilaya: null };
+  return null;
+}
+
 export type NegotiationInput = {
   /** Catalog price (per unit). */
   price: number;
   /** products.bot_last_price; null = no negotiation for this product. */
   lastPrice: number | null;
-  /** Interior station fee added to every number (0 in Nouakchott). */
-  fee: number;
-  /** The customer's offer for one unit (station fee included when the customer quotes it so); null = objection without a number. */
+  /** Where the customer is (null = unknown). */
+  place: NegotiationPlace;
+  /** The customer's offer for one unit; null = an objection without a number. */
   offered: number | null;
-  /** Objections without a number already answered in this chat. */
-  objections: number;
-  /** "آخر سعر لدينا" was already said once in this chat. */
-  lastPriceSaid: boolean;
+  /** The discount this chat already got (agreed price), or null. One discount per chat. */
+  agreedPrice: number | null;
 };
 
 export type NegotiationDecision =
-  | { action: "no_negotiation"; reply_price: number }
-  | { action: "accept"; agreed_price: number; total_shown: number }
-  | { action: "say_last_price"; last_price: number }
-  | { action: "hold_price"; price: number }
-  | { action: "persuade" }
-  | { action: "offer_last_price"; last_price: number };
+  | { action: "no_negotiation"; price: number }
+  | { action: "ask_location" }
+  | { action: "interior_no_discount"; price: number }
+  | { action: "give_discount_with_reason"; price: number; district: string }
+  | { action: "accept_offer_with_reason"; price: number; district: string }
+  | { action: "already_discounted"; price: number };
 
 /**
- * The owner's rule (C). original = price, last = bot_last_price, gap =
- * original − last; interior orders add the station fee to every number.
- *   offer ≥ last                        → accept at the offer
- *   last − gap ≤ offer < last           → once: "our last price is {last}" (then hold)
- *   offer < last − gap                  → hold the original price, persuade
- *   objection without a number, 1st     → persuade
- *   objection without a number, 2nd+    → offer the last price
- * Never below last. The agreed price returned is per unit WITHOUT the fee.
+ * The owner's rule (brief 2026-12-03, section 3). Never a sudden discount,
+ * never below bot_last_price, never more than one discount per chat:
+ *   no last price / offer ≥ catalog price → the catalog price, no discount
+ *   interior                              → no discount (delivery is free, we pay the station)
+ *   a discount already given              → «هذا آخر سعر» at that price
+ *   place unknown                         → ask «نواكشوط أم الداخل؟»
+ *   Nouakchott, offer ≥ last              → the customer's number, with the reason
+ *   Nouakchott, otherwise                 → the last price, with the reason
  */
 export function negotiate(i: NegotiationInput): NegotiationDecision {
-  const fee = Math.max(0, i.fee || 0);
-  const original = i.price + fee;
-  if (i.lastPrice === null || !(i.lastPrice > 0) || i.lastPrice >= i.price) return { action: "no_negotiation", reply_price: original };
-  const last = i.lastPrice + fee;
-  const gap = i.price - i.lastPrice;
-  if (i.offered === null || !Number.isFinite(i.offered)) {
-    return i.objections >= 1 ? { action: "offer_last_price", last_price: last } : { action: "persuade" };
+  const price = i.price;
+  const last = i.lastPrice;
+  if (last === null || !(last > 0) || last >= price) return { action: "no_negotiation", price };
+  if (i.offered !== null && Number.isFinite(i.offered) && i.offered >= price) return { action: "no_negotiation", price };
+  if (i.place?.kind === "interior") return { action: "interior_no_discount", price };
+  if (i.agreedPrice !== null && i.agreedPrice >= last) return { action: "already_discounted", price: i.agreedPrice };
+  if (!i.place) return { action: "ask_location" };
+  if (i.offered !== null && Number.isFinite(i.offered) && i.offered >= last) {
+    return { action: "accept_offer_with_reason", price: Math.round(i.offered), district: i.place.district };
   }
-  const offer = i.offered;
-  if (offer >= original) return { action: "accept", agreed_price: i.price, total_shown: original };
-  if (offer >= last) return { action: "accept", agreed_price: Math.round((offer - fee) * 100) / 100, total_shown: offer };
-  if (offer >= last - gap) return i.lastPriceSaid ? { action: "hold_price", price: last } : { action: "say_last_price", last_price: last };
-  return { action: "hold_price", price: original };
+  return { action: "give_discount_with_reason", price: last, district: i.place.district };
 }
 
 // ------------------------------------------------------ confirmation (A)
