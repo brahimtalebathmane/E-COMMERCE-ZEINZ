@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import {
   confirmWalletPaymentAction,
   loadOrderAutomationAction,
+  postponeOrderAction,
   setOrderFinalPriceAction,
   type OrderAutomationInfo,
 } from "./automation-actions";
@@ -38,6 +39,10 @@ const CANCEL_REASON_LABEL: Record<string, string> = {
 
 const SOURCE_LABEL: Record<string, string> = { admin: "موظف", agent: "مندوب", bot: "البوت" };
 
+const CANCEL_SOURCE_LABEL: Record<string, string> = { customer: "الزبون عبر واتساب", agent: "المندوب" };
+
+const OPEN_STATUSES = ["pending", "confirmed", "requires_human_intervention"];
+
 /**
  * Final sale price (B, always on), interior wallet payment (D), and the
  * automation state of the order (A, F). Loads its own data when opened.
@@ -53,6 +58,7 @@ export function OrderAutomationPanel({
   const [draft, setDraft] = useState("");
   const [account, setAccount] = useState("");
   const [busy, setBusy] = useState(false);
+  const [when, setWhen] = useState("");
 
   useEffect(() => {
     let live = true;
@@ -106,6 +112,24 @@ export function OrderAutomationPanel({
     if (again.ok) setInfo(again.data);
   }
 
+  async function postpone() {
+    if (!when) {
+      toast.error("اختر التاريخ والوقت.");
+      return;
+    }
+    setBusy(true);
+    const r = await postponeOrderAction(orderId, when);
+    setBusy(false);
+    if (!r.ok) {
+      toast.error(r.error);
+      return;
+    }
+    toast.success("تم التأجيل، سيصلك تنبيه في موعده.");
+    setWhen("");
+    const again = await loadOrderAutomationAction(orderId);
+    if (again.ok) setInfo(again.data);
+  }
+
   const inputClass =
     "min-h-[40px] w-full max-w-[10rem] rounded-xl border border-[var(--accent-muted)] bg-[var(--background)] px-3 py-2 text-sm tabular-nums disabled:opacity-60";
   const buttonClass =
@@ -113,6 +137,7 @@ export function OrderAutomationPanel({
 
   return (
     <div className="space-y-3">
+      {info.shortCode ? <p className="text-sm font-semibold">رمز الطلب: #{info.shortCode}</p> : null}
       <div>
         <label className="text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">السعر النهائي (المجموع)</label>
         <div className="mt-2 flex items-center gap-2">
@@ -191,6 +216,38 @@ export function OrderAutomationPanel({
             </p>
           ) : null}
           {info.automationAlert ? <p className="mt-1 text-[var(--danger)]">⚠️ {info.automationAlert}</p> : null}
+        </div>
+      ) : null}
+
+      {info.status === "cancelled" && (info.cancelSource || info.cancelNote || info.cancelReason) ? (
+        <div className="border-t border-[var(--accent-muted)] pt-3 text-sm">
+          <label className="text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">الإلغاء</label>
+          {info.cancelSource ? <p className="mt-1">ألغاه: {CANCEL_SOURCE_LABEL[info.cancelSource] ?? info.cancelSource}</p> : null}
+          {info.cancelReason ? <p className="mt-1">السبب: {CANCEL_REASON_LABEL[info.cancelReason] ?? info.cancelReason}</p> : null}
+          <p className="mt-1">الملاحظة: {info.cancelNote ?? <span className="text-[var(--danger)]">بلا ملاحظة</span>}</p>
+        </div>
+      ) : null}
+
+      {OPEN_STATUSES.includes(info.status) ? (
+        <div className="border-t border-[var(--accent-muted)] pt-3">
+          <label className="text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">تأجيل الطلب</label>
+          {info.postponedUntil ? (
+            <p className="mt-1 text-xs text-[var(--muted)]">مؤجل حالياً إلى {info.postponedUntil.slice(0, 16).replace("T", " ")}</p>
+          ) : null}
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <input
+              type="datetime-local"
+              dir="ltr"
+              value={when}
+              disabled={busy}
+              onChange={(e) => setWhen(e.target.value)}
+              className="admin-input min-h-[40px] rounded-xl border border-[var(--accent-muted)] bg-[var(--background)] px-3 py-2"
+            />
+            <button type="button" disabled={busy} onClick={() => void postpone()} className={buttonClass}>
+              تأجيل
+            </button>
+          </div>
+          <p className="mt-1 text-xs text-[var(--muted)]">بتوقيت نواكشوط. يصلك تنبيه «حان موعد الطلب المؤجل» مرة واحدة في موعده.</p>
         </div>
       ) : null}
     </div>

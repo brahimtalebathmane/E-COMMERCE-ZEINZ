@@ -37,6 +37,8 @@ const CUSTOMER = "22236000001";
 const STRANGER = "22236000077";
 const PHONE_A = "22236000101";
 const PHONE_B = "22236000102";
+/** More customers (one open order per chat): whitelisted in beforeEach. */
+const CUSTOMERS = ["22236000003", "22236000004", "22236000005"];
 let seq = 0;
 
 type Sent = { kind: "text" | "image" | "interactive" | "template"; to: string; body: string; interactive?: InteractiveMessage; template?: TemplateMessage };
@@ -213,7 +215,7 @@ beforeEach(async () => {
   metaEvents = [];
   alerts = [];
   modelRequests = [];
-  await db.query(`update public.bot_settings set enabled = true, whitelist_mode = true, whitelist_numbers = $1, debounce_seconds = 0`, [[CUSTOMER, STRANGER, PHONE_A, PHONE_B]]);
+  await db.query(`update public.bot_settings set enabled = true, whitelist_mode = true, whitelist_numbers = $1, debounce_seconds = 0`, [[CUSTOMER, STRANGER, PHONE_A, PHONE_B, ...CUSTOMERS]]);
   await db.query(`update public.automation_settings set test_mode = true, confirm_buttons_enabled = true, confirm_reminders_enabled = true,
                     interior_fee_enabled = true, agents_dispatch_enabled = true, agents_dispatch_enabled_at = now() - interval '1 hour'`);
   await db.query(`update public.treasury_parties set is_available = false where type = 'delivery_agent'`);
@@ -242,6 +244,25 @@ async function orderFrom(wa: string, area: string) {
     [m.conversationId],
   );
   return { ...m, run: r, orderId: order.id, order };
+}
+
+/** The body, button titles and ids of the last buttons message sent to this number. */
+function lastButtons(phone: string): { body: string; titles: string[]; ids: string[] } {
+  const m = [...sent].reverse().find((s) => s.to === phone && s.kind === "interactive" && s.interactive?.type === "buttons");
+  assert.ok(m, `buttons to ${phone}`);
+  const b = m.interactive?.type === "buttons" ? m.interactive.buttons : [];
+  return { body: m.body, titles: b.map((x) => x.title), ids: b.map((x) => x.id) };
+}
+
+/** The wamid of the last message about this order sent to this agent (to reply to it). */
+async function agentWamid(phone: string, orderId: string): Promise<string> {
+  const r = await one<{ w: string }>(
+    `select l.wamid as w from public.agent_message_links l join public.treasury_parties p on p.id = l.agent_id
+      where p.whatsapp_phone = $1 and l.order_id = $2 order by l.created_at desc limit 1`,
+    [phone, orderId],
+  );
+  assert.ok(r?.w, "linked message");
+  return r.w;
 }
 
 async function bothAgentsStart() {
@@ -302,16 +323,25 @@ test("scenario 1 — Nouakchott: reminder, confirm, two agents race, no answer, 
   assert.ok(sent.some((s) => s.to === CUSTOMER && s.body.includes("المندوب يحاول الاتصال بك")));
   assert.equal(Number((await one<{ n: number }>(`select call_attempts as n from public.orders where id = $1`, [o.orderId])).n), 1);
 
-  // «مؤجل» → tomorrow 09:00; when it is due, the details go again to the same agent.
-  assert.equal(await agentSays(winnerPhone, "مؤجل", encodePayload({ kind: "agent", orderId: o.orderId, action: "pp" })), "postpone_menu");
-  assert.equal(await agentSays(winnerPhone, "غداً صباحاً", encodePayload({ kind: "agent_postpone", orderId: o.orderId, option: 2 })), "postponed");
+  // «مؤجل» → the agent types the day and time (103); confirmed by a button naming the order.
+  sent = [];
+  assert.equal(await agentSays(winnerPhone, "مؤجل", encodePayload({ kind: "agent", orderId: o.orderId, action: "pp" })), "ask_date");
+  assert.ok(sent.some((s) => s.to === winnerPhone && s.body.includes("متى؟ اكتب اليوم والوقت")));
+  sent = [];
+  assert.equal(await agentSays(winnerPhone, "غدوه 9 الصبح"), "confirm_date");
+  const ask = lastButtons(winnerPhone);
+  assert.match(ask.body, /^تأجيل #A\d+، /);
+  assert.deepEqual(ask.titles, ["تأكيد", "تعديل", "ليس هذا الطلب"]);
+  assert.equal(await agentSays(winnerPhone, "تأكيد", ask.ids[0]), "postponed");
   const pp = await one<{ s: string; u: Date }>(`select delivery_state as s, postponed_until as u from public.orders where id = $1`, [o.orderId]);
   assert.equal(pp.s, "postponed");
   assert.equal(new Date(pp.u).getUTCHours(), 9);
   await db.query(`update public.orders set postponed_until = now() - interval '1 minute' where id = $1`, [o.orderId]);
   sent = [];
-  await runtime.handlers.tick();
-  assert.ok(sent.some((s) => s.to === winnerPhone && s.body.includes("موعد الطلب المؤجل")));
+  alerts = [];
+  await Promise.all([runtime.handlers.tick(), runtime.handlers.tick()]);
+  assert.equal(sent.filter((s) => s.to === winnerPhone && s.body.includes("موعد الطلب المؤجل")).length, 1, "re-sent once despite two ticks");
+  assert.equal(alerts.filter((a) => a.includes("حان موعد الطلب المؤجل")).length, 1, "the team is told once");
 
   // «تم التسليم» with a different amount typed in Arabic digits.
   sent = [];
@@ -320,7 +350,9 @@ test("scenario 1 — Nouakchott: reminder, confirm, two agents race, no answer, 
   assert.equal(await agentSays(winnerPhone, "مبلغ مختلف", encodePayload({ kind: "agent", orderId: o.orderId, action: "amt_diff" })), "ask_amount");
   assert.equal(await agentSays(winnerPhone, "كذا"), "retry", "not a number: asked again");
   assert.equal(await agentSays(winnerPhone, "١٣٠٠ أوقية"), "confirm_amount");
+  alerts = [];
   assert.equal(await agentSays(winnerPhone, "تأكيد", encodePayload({ kind: "agent_amount", orderId: o.orderId, amount: 1300 })), "delivered");
+  assert.ok(alerts.some((a) => /^✅ تم تسليم #A\d+، .*، 1300 أوقية، (Ali|Sidi)$/.test(a)), alerts.join(" | "));
   assert.equal(await agentSays(winnerPhone, "تأكيد", encodePayload({ kind: "agent_amount", orderId: o.orderId, amount: 1300 })), "stale", "repeated tap");
 
   const row = await one<Record<string, unknown>>(`select status, delivery_state, total_price::float, unit_price::float, delivery_cost::float, delivery_agent_id from public.orders where id = $1`, [o.orderId]);
@@ -377,10 +409,13 @@ test("scenario 3 — cancelled by the agent with a reason (CancelledLead), a lat
   assert.equal(await agentSays(PHONE_A, "أقبل", encodePayload({ kind: "agent", orderId: o.orderId, action: "acc" })), "taken");
   assert.equal(await agentSays(PHONE_A, "ملغي", encodePayload({ kind: "agent", orderId: o.orderId, action: "cx" })), "not_yours");
   assert.equal(await agentSays(PHONE_B, "ملغي", encodePayload({ kind: "agent", orderId: o.orderId, action: "cx" })), "cancel_menu");
+  sent = [];
   assert.equal(await agentSays(PHONE_B, "السعر", encodePayload({ kind: "agent_cancel", orderId: o.orderId, reason: "price" })), "cancelled");
+  assert.ok(sent.some((s) => s.to === PHONE_B && s.body.includes("اكتب ملاحظة قصيرة عن سبب الإلغاء")));
+  assert.equal(await agentSays(PHONE_B, "قال إن السعر أغلى من السوق"), "note_saved");
   assert.equal(await agentSays(PHONE_B, "تم التسليم", encodePayload({ kind: "agent", orderId: o.orderId, action: "dl" })), "stale");
-  const row = await one<Record<string, unknown>>(`select status, delivery_state, cancel_reason from public.orders where id = $1`, [o.orderId]);
-  assert.deepEqual(row, { status: "cancelled", delivery_state: "cancelled", cancel_reason: "price" });
+  const row = await one<Record<string, unknown>>(`select status, delivery_state, cancel_reason, cancel_source, cancel_note from public.orders where id = $1`, [o.orderId]);
+  assert.deepEqual(row, { status: "cancelled", delivery_state: "cancelled", cancel_reason: "price", cancel_source: "agent", cancel_note: "قال إن السعر أغلى من السوق" });
   assert.deepEqual(metaEvents.map((e) => e.event), ["purchase", "cancel"]);
 });
 
@@ -474,4 +509,148 @@ test("C — negotiation: the tool decides from the database, the rules are patch
   assert.equal(Number(after.p), 1150, "a low offer never lowers the agreed price");
   await db.query(`update public.automation_settings set bot_negotiation_enabled = false`);
   await db.query(`update public.products set bot_last_price = null where id = $1`, [productId]);
+});
+
+test("agents (103): three interleaved orders — a reply ties the amount to its order, a date goes to the asked order, «ليس هذا الطلب» records nothing", async () => {
+  await bothAgentsStart();
+  await db.query(`update public.treasury_parties set is_available = false where id = $1`, [agentB]);
+  const ids: string[] = [];
+  for (const [i, area] of ["عرفات", "تفرغ زينة", "السبخة"].entries()) {
+    const o = await orderFrom(CUSTOMERS[i], area);
+    await runtime.handlers.button({ conversationId: o.conversationId, waId: CUSTOMERS[i], payload: encodePayload({ kind: "confirm", orderId: o.orderId, choice: "ok" }) });
+    await runtime.handlers.tick();
+    assert.equal(await agentSays(PHONE_A, "أقبل", encodePayload({ kind: "agent", orderId: o.orderId, action: "acc" })), "won");
+    ids.push(o.orderId);
+  }
+  const [o1, o2, o3] = ids;
+  const codes = (await q<{ id: string; c: string }>(`select id, short_code as c from public.orders where id = any($1)`, [ids])).reduce<Record<string, string>>((m, r) => ({ ...m, [r.id]: r.c }), {});
+  // Every agent message about an order starts with its code.
+  assert.ok(sent.some((s) => s.to === PHONE_A && s.body.startsWith(`#${codes[o2]}، `)));
+
+  // «طلباتي»: the three, one row each.
+  sent = [];
+  assert.equal(await agentSays(PHONE_A, "طلباتي"), "mine");
+  const mine = [...sent].reverse().find((s) => s.to === PHONE_A && s.interactive?.type === "list");
+  assert.equal(mine?.interactive?.type === "list" ? mine.interactive.rows.length : 0, 3);
+
+  // He asks to postpone order 3 (a date session on o3)…
+  assert.equal(await agentSays(PHONE_A, "مؤجل", encodePayload({ kind: "agent", orderId: o3, action: "pp" })), "ask_date");
+  // …then, at the same time, replies «1300» to order 1's message: the amount goes to order 1, not order 3.
+  sent = [];
+  const w1 = await agentWamid(PHONE_A, o1);
+  const m = await ingest(PHONE_A, "1300", { reply_to_wamid: w1 });
+  assert.equal(await runtime.handlers.agentMessage({ conversationId: m.conversationId, messageId: m.messageId, waId: PHONE_A, payload: null }), "confirm_amount");
+  const amt = lastButtons(PHONE_A);
+  assert.match(amt.body, new RegExp(`^1300 أوقية لطلب #${codes[o1]}، `));
+  assert.deepEqual(amt.titles, ["تأكيد", "ليس هذا الطلب", "إعادة الكتابة"]);
+  // Then he types the date with no reply: it goes to order 3 (the open question).
+  sent = [];
+  assert.equal(await agentSays(PHONE_A, "الخميس 7 مساءً"), "confirm_date");
+  const date = lastButtons(PHONE_A);
+  assert.match(date.body, new RegExp(`^تأجيل #${codes[o3]}، .* إلى \\*الخميس \\d+ \\S+، 19:00\\*؟$`));
+  // «ليس هذا الطلب» on the amount: nothing recorded, the list comes back.
+  sent = [];
+  assert.equal(await agentSays(PHONE_A, "ليس هذا الطلب", amt.ids[1]), "mine");
+  assert.equal(Number((await one<{ t: number }>(`select total_price::float as t from public.orders where id = $1`, [o1])).t), 1200);
+  // Confirm both, each on its own order.
+  assert.equal(await agentSays(PHONE_A, "تأكيد", date.ids[0]), "postponed");
+  assert.equal(await agentSays(PHONE_A, "تم التسليم", encodePayload({ kind: "agent", orderId: o1, action: "dl" })), "amount_question");
+  assert.equal(await agentSays(PHONE_A, "تأكيد", amt.ids[0]), "delivered");
+  const rows = await q<{ id: string; status: string; d: string; t: number }>(`select id, status, delivery_state as d, total_price::float as t from public.orders where id = any($1)`, [ids]);
+  const by = Object.fromEntries(rows.map((r) => [r.id, r]));
+  assert.deepEqual([by[o1].status, by[o1].d, by[o1].t], ["shipped", "delivered", 1300]);
+  assert.deepEqual([by[o2].status, by[o2].d, by[o2].t], ["confirmed", "accepted", 1200], "untouched");
+  assert.deepEqual([by[o3].status, by[o3].d, by[o3].t], ["confirmed", "postponed", 1200]);
+  // Twice not understood → the team is told (parse_failed), the session is dropped.
+  alerts = [];
+  assert.equal(await agentSays(PHONE_A, "مؤجل", encodePayload({ kind: "agent", orderId: o2, action: "pp" })), "ask_date");
+  assert.equal(await agentSays(PHONE_A, "بعد 200 ساعة"), "retry", "too far: asked again with the limit");
+  assert.ok(sent.some((s) => s.to === PHONE_A && s.body.includes("بعد 7 أيام")));
+  assert.equal(await agentSays(PHONE_A, "مممم"), "gave_up");
+  assert.ok(alerts.some((a) => a.includes("موعد التأجيل") && a.includes(`#${codes[o2]}`)));
+});
+
+test("agents (103): open-order limit — an agent at the limit gets no new offer", async () => {
+  await db.query(`update public.automation_settings set max_open_orders_per_agent = 1`);
+  await runtime.handlers.tick();
+  try {
+    await bothAgentsStart();
+    const a = await orderFrom(CUSTOMER, "عرفات");
+    await runtime.handlers.button({ conversationId: a.conversationId, waId: CUSTOMER, payload: encodePayload({ kind: "confirm", orderId: a.orderId, choice: "ok" }) });
+    await runtime.handlers.tick();
+    assert.equal(await agentSays(PHONE_A, "أقبل", encodePayload({ kind: "agent", orderId: a.orderId, action: "acc" })), "won");
+    const b = await orderFrom(CUSTOMERS[0], "عرفات");
+    await runtime.handlers.button({ conversationId: b.conversationId, waId: CUSTOMERS[0], payload: encodePayload({ kind: "confirm", orderId: b.orderId, choice: "ok" }) });
+    sent = [];
+    await runtime.handlers.tick();
+    const offers = sent.filter((s) => s.body.includes("طلب جديد")).map((s) => s.to);
+    assert.deepEqual(offers, [PHONE_B], "only the agent under the limit");
+  } finally {
+    await db.query(`update public.automation_settings set max_open_orders_per_agent = 5`);
+    await runtime.handlers.tick();
+  }
+});
+
+test("customer cancel (103): two buttons, cancelled through the status path, the agent who accepted is told; off = old handoff", async () => {
+  // Off: the bot is not offered the tool, the rule texts are not patched.
+  const o = await orderFrom(CUSTOMER, "عرفات");
+  await bothAgentsStart();
+  await runtime.handlers.button({ conversationId: o.conversationId, waId: CUSTOMER, payload: encodePayload({ kind: "confirm", orderId: o.orderId, choice: "ok" }) });
+  await runtime.handlers.tick();
+  assert.equal(await agentSays(PHONE_A, "أقبل", encodePayload({ kind: "agent", orderId: o.orderId, action: "acc" })), "won");
+  modelRequests = [];
+  const m0 = await freshChat("أريد إلغاء طلبي");
+  modelSteps = [[text("حسناً")]];
+  await runBot(m0, bot);
+  assert.ok(modelRequests.length > 0, "the bot ran");
+  assert.ok(!modelRequests.at(-1)?.tools?.some((t) => t.name === "request_order_cancellation"), "no tool while off");
+
+  await db.query(`update public.automation_settings set customer_cancel_enabled = true`);
+  await runtime.handlers.tick();
+  try {
+    sent = [];
+    modelRequests = [];
+    const m = await freshChat("ألغوا الطلب من فضلكم");
+    modelSteps = [[tool("request_order_cancellation", { reason: "غيّر رأيه" })], [text("حسناً 🌷")]];
+    await runBot(m, bot);
+    assert.ok(modelRequests[0]?.tools?.some((t) => t.name === "request_order_cancellation"));
+    const q1 = lastButtons(CUSTOMER);
+    assert.deepEqual(q1.titles, ["نعم، ألغِ طلبي", "لا، أريده"]);
+    assert.match(q1.body, /هل تريد إلغاء طلبك #A\d+/);
+    // «لا، أريده»: nothing changes.
+    assert.equal(await runtime.handlers.button({ conversationId: o.conversationId, waId: CUSTOMER, payload: q1.ids[1] }), "cancel_kept");
+    assert.equal((await one<{ s: string }>(`select status as s from public.orders where id = $1`, [o.orderId])).s, "confirmed");
+    // «نعم»: cancelled (CancelledLead), the agent told, the team told; a second tap changes nothing.
+    sent = [];
+    alerts = [];
+    metaEvents = [];
+    assert.equal(await runtime.handlers.button({ conversationId: o.conversationId, waId: CUSTOMER, payload: q1.ids[0] }), "cancelled");
+    assert.equal(await runtime.handlers.button({ conversationId: o.conversationId, waId: CUSTOMER, payload: q1.ids[0] }), "cancel_already");
+    assert.deepEqual(metaEvents.map((e) => e.event), ["cancel"]);
+    const row = await one<Record<string, unknown>>(`select status, delivery_state, cancel_source, cancel_note from public.orders where id = $1`, [o.orderId]);
+    assert.deepEqual(row, { status: "cancelled", delivery_state: "cancelled", cancel_source: "customer", cancel_note: "ألغاه الزبون عبر واتساب" });
+    assert.ok(sent.some((s) => s.to === PHONE_A && /^❌ أُلغي الطلب #A\d+: .*، /.test(s.body)), "the agent is told");
+    assert.ok(alerts.some((a) => a.includes("الزبون ألغى") && a.includes("بعد قبول المندوب")));
+    // A late status tap by the agent: refused, told it is cancelled.
+    sent = [];
+    assert.equal(await agentSays(PHONE_A, "تم التسليم", encodePayload({ kind: "agent", orderId: o.orderId, action: "dl" })), "stale");
+    assert.ok(sent.some((s) => s.to === PHONE_A && s.body.startsWith("❌ أُلغي الطلب")));
+  } finally {
+    await db.query(`update public.automation_settings set customer_cancel_enabled = false`);
+    await runtime.handlers.tick();
+  }
+});
+
+test("staff postponement (103): the push goes once at its time, with or without an agent", async () => {
+  const o = await orderFrom(CUSTOMER, "عرفات");
+  const r = await one<{ r: { ok: boolean } }>(`select public.order_staff_postpone($1, now() + interval '3 hours', null) as r`, [o.orderId]);
+  assert.equal(r.r.ok, true);
+  alerts = [];
+  await runtime.handlers.tick();
+  assert.equal(alerts.length, 0, "not yet");
+  await db.query(`update public.orders set postponed_until = now() - interval '1 minute' where id = $1`, [o.orderId]);
+  await Promise.all([runtime.handlers.tick(), runtime.handlers.tick(), runtime.handlers.tick()]);
+  assert.equal(alerts.filter((a) => a.startsWith("حان موعد الطلب المؤجل #A")).length, 1);
+  await runtime.handlers.tick();
+  assert.equal(alerts.filter((a) => a.startsWith("حان موعد الطلب المؤجل")).length, 1, "never again");
 });

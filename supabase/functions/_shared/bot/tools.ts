@@ -161,6 +161,16 @@ export type ToolContext = {
   log: (message: string, fields?: Record<string, unknown>) => void;
   /** An extra tool of the automation (check_price_offer while negotiation is on). */
   extraTool?: { name: string; run: (input: Record<string, unknown>) => Promise<{ ok: boolean; result: string }> } | null;
+  /** More automation tools (request_order_cancellation while customer cancel is on, 103). */
+  extraTools?: Array<{ name: string; run: (input: Record<string, unknown>) => Promise<{ ok: boolean; result: string }> }>;
+};
+
+/** Section 5 (customer_cancel_enabled): the customer wants to cancel an order not yet delivered. */
+export const CANCEL_TOOL: Anthropic.Tool = {
+  name: "request_order_cancellation",
+  description:
+    "The customer clearly asks to cancel their order (not delivered yet). The shop then sends the customer a question with two buttons «نعم، ألغِ طلبي» / «لا، أريده»; the cancellation happens only on their tap. Do not cancel or promise anything yourself.",
+  input_schema: { type: "object", properties: { reason: { type: "string", description: "The customer's reason in a few words, if they gave one." } } },
 };
 
 type Outcome = { ok: boolean; result: string };
@@ -238,6 +248,11 @@ export class ToolRunner {
         if (this.ctx.extraTool && name === this.ctx.extraTool.name) {
           if (this.ctx.dryRun) return { ok: true, result: "Test run: no price decision. Hold the catalog price." };
           return this.ctx.extraTool.run(input);
+        }
+        for (const extra of this.ctx.extraTools ?? []) {
+          if (extra.name !== name) continue;
+          if (this.ctx.dryRun) return { ok: true, result: "Test run: nothing done." };
+          return extra.run(input);
         }
         return { ok: false, result: `Unknown tool ${name}.` };
     }

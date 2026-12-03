@@ -32,6 +32,27 @@ export type DispatchDue = {
 
 export type ClaimResult = "won" | "taken" | "not_open";
 
+export type AgentOpenOrder = {
+  id: string;
+  short_code: string | null;
+  product_name: string;
+  customer_name: string | null;
+  delivery_area: string | null;
+  delivery_state: string | null;
+  postponed_until: string | null;
+};
+
+export type CustomerOrder = { id: string; status: string; short_code: string | null; product_name: string; delivery_state: string | null };
+
+export type PostponedDue = {
+  id: string;
+  short_code: string | null;
+  delivery_agent_id: string | null;
+  delivery_state: string | null;
+  product_name: string;
+  wa_conversation_id: string | null;
+};
+
 export interface AutomationStore {
   settings(): Promise<AutomationSettings>;
   orderBrief(orderId: string): Promise<OrderBrief | null>;
@@ -60,6 +81,18 @@ export interface AutomationStore {
   session?(agentId: string): Promise<AgentSession>;
   setSession?(agentId: string, session: AgentSession): Promise<void>;
   /** The agents whose offers for this order are still unanswered (to tell them it is gone). */
+  // brief 2026-12-03 (103)
+  agentOpenOrders?(agentId: string): Promise<AgentOpenOrder[]>;
+  dispatchableAgents?(): Promise<Agent[]>;
+  linkAgentMessage?(wamid: string, agentId: string, orderId: string): Promise<void>;
+  agentInbound?(messageId: string, agentId: string): Promise<{ text: string | null; reply_order_id: string | null } | null>;
+  noteRequest?(agentId: string, orderId: string): Promise<void>;
+  notePending?(agentId: string): Promise<string | null>;
+  noteSave?(agentId: string, orderId: string, note: string): Promise<boolean>;
+  markCancelSource?(orderId: string, source: "customer" | "agent", note?: string | null): Promise<void>;
+  afterCustomerCancel?(orderId: string): Promise<{ ok: boolean; agent_id: string | null; delivery_state: string | null }>;
+  customerOrder?(conversationId: string): Promise<CustomerOrder | null>;
+  postponedDueClaim?(limit: number): Promise<PostponedDue[]>;
   // phase 4 (101)
   dailyReport?(day: string): Promise<Record<string, unknown>>;
   markReportSent?(day: string): Promise<boolean>;
@@ -163,6 +196,42 @@ export function createAutomationStore(db: AutomationDb): AutomationStore {
         p_kind: session?.kind ?? null,
         p_failures: session?.failures ?? 0,
       });
+    },
+    async agentOpenOrders(agentId) {
+      return (await call<AgentOpenOrder[]>(db, "automation_agent_open_orders", { p_agent: agentId })) ?? [];
+    },
+    async dispatchableAgents() {
+      return (await call<Agent[]>(db, "automation_dispatchable_agents")) ?? [];
+    },
+    async linkAgentMessage(wamid, agentId, orderId) {
+      await call(db, "automation_agent_link", { p_wamid: wamid, p_agent: agentId, p_order: orderId });
+    },
+    async agentInbound(messageId, agentId) {
+      const r = await call<{ text: string | null; reply_order_id: string | null }>(db, "automation_agent_inbound", { p_message: messageId, p_agent: agentId });
+      return r ? { text: r.text ?? null, reply_order_id: r.reply_order_id ?? null } : null;
+    },
+    async noteRequest(agentId, orderId) {
+      await call(db, "automation_agent_note_request", { p_agent: agentId, p_order: orderId });
+    },
+    async notePending(agentId) {
+      return (await call<string>(db, "automation_agent_note_get", { p_agent: agentId })) ?? null;
+    },
+    async noteSave(agentId, orderId, note) {
+      return (await call<boolean>(db, "automation_agent_note_save", { p_agent: agentId, p_order: orderId, p_note: note })) === true;
+    },
+    async markCancelSource(orderId, source, note = null) {
+      await call(db, "automation_mark_cancel_source", { p_order: orderId, p_source: source, p_note: note });
+    },
+    async afterCustomerCancel(orderId) {
+      const r = await call<{ ok: boolean; agent_id: string | null; delivery_state: string | null }>(db, "automation_after_customer_cancel", { p_order: orderId });
+      return { ok: r?.ok === true, agent_id: r?.agent_id ?? null, delivery_state: r?.delivery_state ?? null };
+    },
+    async customerOrder(conversationId) {
+      const r = await call<CustomerOrder>(db, "automation_customer_order", { p_conversation: conversationId });
+      return r?.id ? r : null;
+    },
+    async postponedDueClaim(limit) {
+      return (await call<PostponedDue[]>(db, "automation_postponed_due_claim", { p_limit: limit })) ?? [];
     },
     async dailyReport(day) {
       return (await call<Record<string, unknown>>(db, "automation_daily_report", { p_day: day })) ?? {};

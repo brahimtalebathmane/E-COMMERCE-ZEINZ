@@ -19,8 +19,10 @@
 import type Anthropic from "npm:@anthropic-ai/sdk@1.14.0";
 import type { InteractiveMessage, WhatsAppProvider } from "../provider/types.ts";
 import {
+  applyRulePatches,
   AUTOMATION_OFF,
   encodePayload,
+  switchRulePatches,
   endsWithConfirmQuestion,
   mayAutoSend,
   upsellButtonsBody,
@@ -31,7 +33,7 @@ import { addUsage, callCostUsd, emptyUsage, readUsage, type UsageCounts } from "
 import { buildFacts, buildHistory, buildSystem, detectLanguage, imagesToShow, isNight, withHistoryBreakpoint, type FactsExtras } from "./prompt.ts";
 import { cleanReply, replyProblem } from "./reply-check.ts";
 import { adProductId, normalizeForMatch, productMentioned, productMessageNames } from "./rules-text.ts";
-import { TOOLS, ToolRunner, type ToolEffects } from "./tools.ts";
+import { CANCEL_TOOL, TOOLS, ToolRunner, type ToolEffects } from "./tools.ts";
 import type {
   AppClient,
   BotContext,
@@ -92,6 +94,14 @@ export type EngineAutomation = {
   confirmOrder: (orderId: string, fallbackText: string) => Promise<{ ok: boolean; messageId: string | null; reason?: string }>;
   /** Extra tools (negotiation) and their runner; null when off. */
   negotiation?: NegotiationHooks | null;
+  /**
+   * Section 5 (customer_cancel_enabled): the chat's open order the customer
+   * may cancel, and the question with «نعم، ألغِ طلبي» / «لا، أريده».
+   */
+  cancel?: {
+    order: (conversationId: string) => Promise<{ id: string; status: string; short_code: string | null; product_name: string } | null>;
+    ask: (conversationId: string) => Promise<{ ok: boolean; messageId: string | null; reason?: string }>;
+  } | null;
 };
 
 export type NegotiationHooks = {
@@ -634,6 +644,10 @@ async function lockedRun(
   const auto = deps.automation ? await deps.automation.settings().catch(() => AUTOMATION_OFF) : AUTOMATION_OFF;
   const autoHere = mayAutoSend(auto, conv.wa_id);
   const negotiation = auto.bot_negotiation_enabled && autoHere ? (deps.automation?.negotiation ?? null) : null;
+  const cancelHooks = auto.customer_cancel_enabled && autoHere ? (deps.automation?.cancel ?? null) : null;
+  // The rule sentences replaced while a switch is on (103), only where the automation may act.
+  const rules = autoHere ? applyRulePatches(ctx.rules, switchRulePatches(auto)) : ctx.rules;
+  let cancelAsked = false;
 
   const imageUrls = new Map<string, string>();
   if (deps.store.mediaUrl) {
@@ -647,7 +661,7 @@ async function lockedRun(
   }
   const history = withHistoryBreakpoint(buildHistory(ctx.messages, imageUrls));
   const extras = factsExtras(ctx, sentCount, conversationProduct(conv, ctx.rules, ctx.products));
-  extras.automationNotes = automationNotes(auto, autoHere, negotiation !== null);
+  extras.automationNotes = automationNotes(auto, autoHere, negotiation !== null, cancelHooks !== null);
   const messages: Anthropic.MessageParam[] = [...history, { role: "system", content: buildFacts(conv, language, deps.now(), extras) }];
   const tools = new ToolRunner({
     dryRun: false,
@@ -661,6 +675,23 @@ async function lockedRun(
     log: deps.log,
     noReplyRefusal: () => noReplyRefusal(pending, firstContact, (ctx.orders ?? []).some((o) => o.status !== "cancelled")),
     extraTool: negotiation ? { name: negotiation.tool.name, run: (input) => negotiation.run(convId, conv.area ?? null, input) } : null,
+    extraTools: cancelHooks
+      ? [
+          {
+            name: CANCEL_TOOL.name,
+            run: async () => {
+              const o = await cancelHooks.order(convId).catch(() => null);
+              if (!o) return { ok: false, result: "No open order in this chat. Ask which order they mean, or call handoff_to_human." };
+              if (o.status === "shipped") return { ok: false, result: "This order was already delivered: call handoff_to_human (return or complaint)." };
+              cancelAsked = true;
+              return {
+                ok: true,
+                result: "The shop sends the cancel question with the two buttons right after your reply. Reply with one short neutral sentence only (no question, no confirmation that it is cancelled).",
+              };
+            },
+          },
+        ]
+      : [],
   });
   let modelMs = 0;
   const model: ModelClient = {
@@ -676,9 +707,9 @@ async function lockedRun(
   const result = await converseChecked(
     {
       settings,
-      system: buildSystem(negotiation ? negotiation.rulesPatch(ctx.rules, auto) : ctx.rules, ctx.products),
+      system: buildSystem(negotiation ? negotiation.rulesPatch(rules, auto) : rules, ctx.products),
       messages,
-      tools: negotiation ? [...TOOLS, negotiation.tool] : TOOLS,
+      tools: [...TOOLS, ...(negotiation ? [negotiation.tool] : []), ...(cancelHooks ? [CANCEL_TOOL] : [])],
     },
     tools,
     { ...deps, model },
@@ -796,6 +827,16 @@ async function lockedRun(
           }
         : null,
     });
+  }
+  // Section 5: the cancel question goes right after the reply (the cancellation happens only on the tap).
+  if (cancelAsked && cancelHooks && !sent.error) {
+    const q = await cancelHooks.ask(convId).catch((e) => ({ ok: false, messageId: null, reason: errorText(e) }));
+    if (!q.ok) {
+      deps.log("bot: cancel question not sent", { conversationId: convId, reason: q.reason ?? null });
+      await deps.app
+        .notifyHandoff({ conversationId: convId, customerName: conv.customer_name ?? null, reason: "الزبون يريد إلغاء طلبه (تعذر إرسال زرّي الإلغاء)", kind: "notice" })
+        .catch(() => undefined);
+    }
   }
   if (sent.error) {
     await finish(
@@ -971,7 +1012,7 @@ function factsExtras(
 }
 
 /** Facts lines for the switches that change what the bot says (none while they are off). */
-export function automationNotes(auto: AutomationSettings, here: boolean, negotiation: boolean): string[] {
+export function automationNotes(auto: AutomationSettings, here: boolean, negotiation: boolean, cancel = false): string[] {
   if (!here) return [];
   const notes: string[] = [];
   if (auto.interior_fee_enabled) {
@@ -984,6 +1025,9 @@ export function automationNotes(auto: AutomationSettings, here: boolean, negotia
   }
   if (negotiation) {
     notes.push("Price objections and price offers follow the negotiation rule: call check_price_offer and say exactly what it returns. Never quote any other lower price.");
+  }
+  if (cancel) {
+    notes.push("A customer who clearly wants to cancel an order not yet delivered: call request_order_cancellation (not handoff_to_human). A delivered order (return, complaint): handoff_to_human.");
   }
   return notes;
 }

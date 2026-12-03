@@ -60,6 +60,7 @@ export type CustomerTexts = {
   cancelKept: string;
   cancelAlready: string;
   cancelDelivered: string;
+  cancelTeam: string;
   videoCaption: string;
 };
 
@@ -112,6 +113,7 @@ export const TEXTS: Record<Lang, CustomerTexts> = {
     cancelKept: "حسناً 👍 طلبك قائم، وسيتصل بك المندوب قبل الوصول 📞",
     cancelAlready: "هذا الطلب ملغى بالفعل 👍",
     cancelDelivered: "طلبك سُلّم بالفعل، سيتواصل معك فريقنا 🌷",
+    cancelTeam: "حسناً 👍 سيتواصل معك أحد أعضاء فريقنا بخصوص طلبك.",
     videoCaption: "طريقة الاستخدام",
   },
   fr: {
@@ -158,6 +160,7 @@ export const TEXTS: Record<Lang, CustomerTexts> = {
     cancelKept: "D'accord 👍 Votre commande est maintenue, le livreur vous appelle avant d'arriver 📞",
     cancelAlready: "Cette commande est déjà annulée 👍",
     cancelDelivered: "Votre commande a déjà été livrée, notre équipe vous contacte 🌷",
+    cancelTeam: "D'accord 👍 Un membre de notre équipe vous contacte au sujet de votre commande.",
     videoCaption: "Mode d'emploi",
   },
 };

@@ -2,7 +2,7 @@
  * The automation phases that plug into the runtime: agents (E/F),
  * negotiation (C) and the daily report (G).
  */
-import { handleAgentMessage, notifyPriceUpdate, runDispatchTick, type AgentDeps } from "./agents.ts";
+import { handleAgentMessage, notifyPriceUpdate, runDispatchTick, runPostponedDue, type AgentDeps } from "./agents.ts";
 import { createNegotiation } from "./negotiation.ts";
 import { runReportTick } from "./report.ts";
 import type { AutomationRuntime } from "./runtime.ts";
@@ -28,6 +28,8 @@ export function extendAutomation(base: AutomationRuntime): Partial<AutomationRun
     },
     tickPhases: [
       { name: "dispatch", run: (settings) => runDispatchTick(settings, agentDeps) },
+      // Section 7b: always on (staff postponements too); the push is claimed once.
+      { name: "postponed", run: (settings) => runPostponedDue(settings, agentDeps) },
       { name: "report", run: (settings) => runReportTick(settings, base.customer) },
     ],
   };

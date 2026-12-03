@@ -7,7 +7,7 @@ import type { EngineAutomation } from "../bot/engine.ts";
 import type { AutomationHandlers } from "../bot/handler.ts";
 import type { AppClient, BotStore } from "../bot/types.ts";
 import type { WhatsAppProvider } from "../provider/types.ts";
-import { handleCustomerButton, sendOrderConfirmation, type CustomerDeps } from "./customer.ts";
+import { handleCustomerButton, sendCancelQuestion, sendOrderConfirmation, type CustomerDeps } from "./customer.ts";
 import { AUTOMATION_OFF, type AutomationSettings } from "./logic.ts";
 import type { AutomationDb, AutomationStore } from "./store.ts";
 import { runAutomationTick, type TickDeps } from "./tick.ts";
@@ -73,6 +73,13 @@ export function createAutomationRuntime(deps: RuntimeDeps): AutomationRuntime {
         return r.ok ? { ok: true, messageId: "messageId" in r ? r.messageId : null } : { ok: false, messageId: null, reason: r.reason };
       },
       negotiation: null,
+      cancel: {
+        order: async (conversationId) => (await deps.store.customerOrder?.(conversationId)) ?? null,
+        ask: async (conversationId) => {
+          const r = await sendCancelQuestion(conversationId, await settings(), customer);
+          return { ok: r.ok, messageId: r.messageId, reason: r.reason };
+        },
+      },
     },
     handlers: {
       button: async (input) => handleCustomerButton(input, await settings(), customer),

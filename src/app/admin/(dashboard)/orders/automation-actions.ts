@@ -5,6 +5,7 @@ import { assertAdminUser, assertPermission, AuthError } from "@/lib/auth/admin";
 import { canEditOrderDetails, PERMISSIONS } from "@/lib/auth/permissions";
 import { createServiceClient } from "@/lib/supabase/service";
 import { setOrderPrice } from "@/lib/automation/orders";
+import { pickerToIso } from "@/lib/orders/delivery-queues";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -19,6 +20,11 @@ export type OrderAutomationInfo = {
   agentName: string | null;
   cancelReason: string | null;
   postponedUntil: string | null;
+  /** 103: the order's short code (#A17), who cancelled and the cancel note. */
+  shortCode: string | null;
+  status: string;
+  cancelSource: string | null;
+  cancelNote: string | null;
   automationAlert: string | null;
   priceChanges: Array<{ old_total: number; new_total: number; source: string; created_at: string }>;
   accounts: Array<{ id: string; name: string }>;
@@ -68,6 +74,10 @@ export async function loadOrderAutomationAction(orderId: string): Promise<OrderA
         agentName: (agent.data as { name?: string } | null)?.name ?? null,
         cancelReason: (row.cancel_reason as string | null) ?? null,
         postponedUntil: (row.postponed_until as string | null) ?? null,
+        shortCode: (row.short_code as string | null) ?? null,
+        status: String(row.status ?? ""),
+        cancelSource: (row.cancel_source as string | null) ?? null,
+        cancelNote: (row.cancel_note as string | null) ?? null,
         automationAlert: (row.automation_alert as string | null) ?? null,
         priceChanges: ((changes.data ?? []) as OrderAutomationInfo["priceChanges"]).map((c) => ({
           ...c,
@@ -137,5 +147,40 @@ export async function confirmWalletPaymentAction(orderId: string, accountId: str
     return { ok: true, data: { amount: Number(r.amount) } };
   } catch (error) {
     return fail(error, "تعذّر تأكيد الدفع.");
+  }
+}
+
+/**
+ * Section 7b — a staff member postpones an order to a date and time (any open
+ * order). The minute tick pushes «حان موعد الطلب المؤجل» once at that time
+ * (and, with agent dispatch on, re-sends the order to its agent).
+ */
+export async function postponeOrderAction(orderId: string, picker: string): Promise<OrderAutomationResult<{ until: string }>> {
+  try {
+    if (!UUID.test(orderId)) return { ok: false, error: "طلب غير صالح." };
+    const until = pickerToIso(picker);
+    if (!until) return { ok: false, error: "اختر التاريخ والوقت." };
+    const session = await assertAdminUser();
+    if (!canEditOrderDetails(session.access)) throw new AuthError(403, "Forbidden");
+    const { data, error } = await createServiceClient().rpc("order_staff_postpone", {
+      p_order: orderId,
+      p_until: until,
+      p_user: session.access.userId,
+    });
+    if (error) return { ok: false, error: error.message };
+    const r = (data ?? {}) as Record<string, unknown>;
+    if (r.ok !== true) {
+      const map: Record<string, string> = {
+        past: "الموعد يجب أن يكون في المستقبل.",
+        too_far: "أبعد موعد ممكن بعد 60 يوماً.",
+        not_open: "لا يمكن تأجيل طلب مُسلَّم أو ملغى.",
+        order_not_found: "الطلب غير موجود.",
+      };
+      return { ok: false, error: map[String(r.error)] ?? String(r.error ?? "تعذّر التأجيل") };
+    }
+    revalidatePath("/admin/orders");
+    return { ok: true, data: { until } };
+  } catch (error) {
+    return fail(error, "تعذّر التأجيل.");
   }
 }

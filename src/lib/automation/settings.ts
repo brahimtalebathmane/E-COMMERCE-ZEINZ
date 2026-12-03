@@ -10,6 +10,7 @@ export const AUTOMATION_SWITCHES = [
   { key: "upsell_buttons_enabled", label: "A — أزرار العرض التكميلي", hint: "«نعم، أضفه لطلبي» و«لا شكراً» بدل «اكتب نعم»." },
   { key: "interior_fee_enabled", label: "D — طلبات الداخل (رسوم المحطة علينا)", hint: "طلبات الداخل: التوصيل مجاني والزبون يدفع سعر المنتج فقط للمحفظة (بانتظار الدفع). رسوم المحطة تكلفة علينا تُضاف إلى تكلفة التوصيل." },
   { key: "agents_dispatch_enabled", label: "E/F — إرسال الطلبات للمندوبين", hint: "عرض كل طلب مؤكد على المندوبين المتاحين على واتساب." },
+  { key: "customer_cancel_enabled", label: "E — إلغاء الزبون عبر واتساب", hint: "زرّا «نعم، ألغِ طلبي» / «لا، أريده» عندما يطلب الزبون الإلغاء قبل التسليم؛ يُبلَّغ المندوب إن كان قبل الطلب." },
   { key: "bot_negotiation_enabled", label: "C — تفاوض البوت على السعر", hint: "حتى «آخر سعر» المحدد لكل منتج في صفحة منتجات البوت." },
   { key: "daily_report_enabled", label: "G — رسالة التقرير اليومي للمالك", hint: "ملخص اليوم على واتساب في الساعة المحددة." },
 ] as const;
@@ -24,6 +25,7 @@ export type AutomationSettingsRow = {
   confirm_voice_clip_id: string | null;
   interior_station_fee: number;
   dispatch_timeout_minutes: number;
+  max_open_orders_per_agent: number | null;
   no_answer_voice_clip_id: string | null;
   daily_report_hour: number;
   owner_report_phone: string | null;
@@ -37,6 +39,8 @@ export type AutomationSettingsInput = Partial<Record<AutomationSwitch | "test_mo
   confirm_call_list_minutes?: number;
   interior_station_fee?: number;
   dispatch_timeout_minutes?: number;
+  /** Empty / null = no limit. */
+  max_open_orders_per_agent?: number | string | null;
   daily_report_hour?: number;
   owner_report_phone?: string | null;
   confirm_voice_clip_id?: string | null;
@@ -77,6 +81,15 @@ export function validateAutomationSettings(input: AutomationSettingsInput, curre
     const fee = Number(input.interior_station_fee);
     if (!Number.isFinite(fee) || fee < 0 || fee > 100_000) return "رسوم المحطة: رقم من 0 فما فوق.";
     row.interior_station_fee = Math.round(fee * 100) / 100;
+  }
+  if (input.max_open_orders_per_agent !== undefined) {
+    const raw = input.max_open_orders_per_agent;
+    if (raw === null || String(raw).trim() === "") row.max_open_orders_per_agent = null;
+    else {
+      const v = int(String(raw).trim(), 1, 50, "حد الطلبات المفتوحة للمندوب");
+      if (typeof v === "string") return v;
+      row.max_open_orders_per_agent = v;
+    }
   }
   if (input.owner_report_phone !== undefined) {
     const raw = (input.owner_report_phone ?? "").replace(/\D/g, "");

@@ -20,6 +20,7 @@ import {
 import { autoSend, type AutoResult, type SendDeps } from "./send.ts";
 import { t, type Lang } from "./texts.ts";
 import type { AutomationStore } from "./store.ts";
+import { notifyAgentCancelled } from "./agents.ts";
 
 export type CustomerDeps = SendDeps & {
   store: AutomationStore;
@@ -133,6 +134,11 @@ export type ButtonOutcome =
   | "upsell_declined"
   | "upsell_already"
   | "area_out"
+  | "cancelled"
+  | "cancel_kept"
+  | "cancel_already"
+  | "cancel_delivered"
+  | "cancel_team"
   | "not_ours"
   | "failed";
 
@@ -168,6 +174,8 @@ export async function handleCustomerButton(input: ButtonInput, settings: Automat
     await reply(lines.join("\n"), "upsell_answer");
     return "upsell_accepted";
   }
+
+  if (p.kind === "cancel") return customerCancel(input, p.orderId, p.confirm, settings, deps, lang, reply);
 
   if (p.kind !== "confirm") return "not_ours";
   const o = await deps.store.orderBrief(p.orderId);
@@ -220,6 +228,126 @@ export async function handleCustomerButton(input: ButtonInput, settings: Automat
   await deps.store.setConfirmState(o.id, OPEN_CONFIRM_STATES, "confirmed");
   await reply(TEXTS.confirmed, "confirm_answer");
   return "confirmed";
+}
+
+export const CUSTOMER_CANCEL_NOTE = "ألغاه الزبون عبر واتساب";
+
+/** The two buttons «نعم، ألغِ طلبي» / «لا، أريده» (the bot's request_order_cancellation, section 5). */
+export async function sendCancelQuestion(
+  conversationId: string,
+  settings: AutomationSettings,
+  deps: CustomerDeps,
+): Promise<{ ok: boolean; messageId: string | null; reason?: string; state?: "ask" | "shipped" | "none" }> {
+  const o = await deps.store.customerOrder?.(conversationId);
+  if (!o) return { ok: false, messageId: null, reason: "no_order", state: "none" };
+  if (o.status === "shipped") return { ok: false, messageId: null, reason: "shipped", state: "shipped" };
+  const c = await deps.store.conversationLanguage?.(conversationId).catch(() => null);
+  const brief = await deps.store.orderBrief(o.id);
+  const conv = brief?.conversation;
+  if (!conv || conv.opted_out) return { ok: false, messageId: null, reason: "no_conversation" };
+  const x = t(langOf(c ?? conv.language));
+  const r = await autoSend(
+    {
+      to: { phone: conv.wa_id, userId: conv.wa_user_id },
+      text: x.cancelQuestion(o.short_code ?? "", o.product_name),
+      interactive: {
+        type: "buttons",
+        buttons: [
+          { id: encodePayload({ kind: "cancel", orderId: o.id, confirm: true }), title: x.buttons.cancelYes },
+          { id: encodePayload({ kind: "cancel", orderId: o.id, confirm: false }), title: x.buttons.cancelNo },
+        ],
+      },
+      purpose: "cancel_question",
+      externalId: `cancel-q-${o.id}-${deps.now()}`,
+      extraRaw: { order_id: o.id },
+    },
+    settings,
+    deps,
+  );
+  return r.ok ? { ok: true, messageId: r.messageId ?? null, state: "ask" } : { ok: false, messageId: null, reason: r.reason };
+}
+
+/**
+ * Section 5: «نعم، ألغِ طلبي» → the app's cancel path (status history, Meta
+ * event…), then who cancelled, the open offers closed, the agent who had
+ * accepted told, the team told. Delivered (shipped) orders are never
+ * cancelled here: the team takes over, as before. Repeated taps are answered
+ * from the current state and change nothing.
+ */
+async function customerCancel(
+  input: ButtonInput,
+  orderId: string,
+  confirm: boolean,
+  settings: AutomationSettings,
+  deps: CustomerDeps,
+  lang: Lang,
+  reply: (text: string, purpose: string) => Promise<unknown>,
+): Promise<ButtonOutcome> {
+  const x = t(lang);
+  const o = await deps.store.orderBrief(orderId);
+  if (!o || o.deleted || o.wa_conversation_id !== input.conversationId) {
+    await reply(x.notOpen, "cancel_answer");
+    return "not_open";
+  }
+  const handoff = async (reason: string) =>
+    deps.app
+      .notifyHandoff({ conversationId: input.conversationId, customerName: null, reason, kind: "notice" })
+      .catch((e) => deps.log("automation: cancel push failed", { orderId, error: e instanceof Error ? e.message : String(e) }));
+  if (o.status === "cancelled") {
+    await reply(x.cancelAlready, "cancel_answer");
+    return "cancel_already";
+  }
+  if (o.status === "shipped") {
+    await reply(x.cancelDelivered, "cancel_answer");
+    if (confirm) {
+      await deps.store.flagOrder(o.id, "الزبون يريد إلغاء طلب سُلّم");
+      await handoff("الزبون يريد إلغاء طلب سُلّم بالفعل");
+    }
+    return "cancel_delivered";
+  }
+  if (!confirm) {
+    await reply(x.cancelKept, "cancel_answer");
+    return "cancel_kept";
+  }
+  if (!settings.customer_cancel_enabled || !deps.app.orderAction) {
+    // Switched off since the buttons went: the team handles it, as before.
+    await deps.store.flagOrder(o.id, "الزبون طلب إلغاء الطلب");
+    await handoff("الزبون طلب إلغاء الطلب");
+    await reply(x.cancelTeam, "cancel_answer");
+    return "cancel_team";
+  }
+  const r = await deps.app.orderAction({ action: "cancel", orderId: o.id, cancelSource: "customer" });
+  if (!r.ok) {
+    deps.log("automation: customer cancel refused", { orderId: o.id, error: r.error });
+    await deps.store.flagOrder(o.id, `تعذر الإلغاء الآلي: ${r.error}`);
+    await handoff("الزبون طلب الإلغاء وتعذر الإلغاء الآلي");
+    await reply(x.failed, "cancel_answer");
+    return "failed";
+  }
+  if (r.unchanged) {
+    await reply(x.cancelAlready, "cancel_answer");
+    return "cancel_already";
+  }
+  await deps.store.markCancelSource?.(o.id, "customer", CUSTOMER_CANCEL_NOTE).catch(() => undefined);
+  const after = (await deps.store.afterCustomerCancel?.(o.id).catch(() => null)) ?? null;
+  await reply(x.cancelDone, "cancel_answer");
+  const code = o.short_code ? `#${o.short_code}` : `#${o.id.slice(0, 6).toUpperCase()}`;
+  const held = !!after?.agent_id && ["accepted", "no_answer", "postponed"].includes(after.delivery_state ?? "");
+  if (held && after?.agent_id) {
+    await notifyAgentCancelled(o.id, after.agent_id, settings, deps).catch((e) =>
+      deps.log("automation: agent cancel notice failed", { orderId: o.id, error: e instanceof Error ? e.message : String(e) }),
+    );
+  }
+  await deps.app
+    .alert?.({
+      title: "إلغاء من الزبون",
+      body: `❌ الزبون ألغى ${code}، ${o.product_name}${held ? " (بعد قبول المندوب، أبلغناه)" : ""}`,
+      orderId: o.id,
+      conversationId: input.conversationId,
+      kind: "customer_cancel",
+    })
+    .catch(() => undefined);
+  return "cancelled";
 }
 
 /** The ten rows of "اختر مقاطعتك" (nine districts + outside Nouakchott), in the chat's language. */

@@ -10,6 +10,7 @@ import { ADMIN_ORDER_SELECT_SCOPED, sortOrdersNewestFirst } from "./queries";
 import { OrdersAdminView } from "./OrdersAdminView";
 import { AffiliateAdminPanels, type SheetFailureRow } from "./AffiliateAdminPanels";
 import type { AdminOrderRow } from "./types";
+import { loadDeliveryQueues } from "@/lib/orders/delivery-queues";
 import {
   hasServerFilters,
   orderDateBounds,
@@ -58,7 +59,7 @@ export default async function AdminOrdersPage({
   // Explicit deleted_at filter: the orders_select_admin policy (042) does not
   // hide soft-deleted rows, and it deliberately stays that way so Realtime
   // still delivers the UPDATE that removes a deleted order from open tabs.
-  const [{ rows: fetched, error }, productsRes] = await Promise.all([
+  const [{ rows: fetched, error }, productsRes, queues] = await Promise.all([
     fetchAllRows<AdminOrderRow>(() => {
       let query = supabase
         .from("orders")
@@ -75,6 +76,8 @@ export default async function AdminOrdersPage({
       return query as never;
     }, "id"),
     supabase.from("products").select("id, name_ar").eq("country_id", selectedCountryId).order("name_ar"),
+    // Section 7b: always on, read with the service role (the page itself is behind view_orders).
+    loadDeliveryQueues(createServiceClient(), selectedCountryId),
   ]);
 
   if (error) {
@@ -114,6 +117,7 @@ export default async function AdminOrdersPage({
         selectedCountryId={selectedCountryId}
         deletedCount={canViewDeleted ? deletedCount : 0}
         canRecordWhatsAppSale={hasLocalOperations(selectedCountry)}
+        queues={queues}
       />
     </>
   );

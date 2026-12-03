@@ -20,6 +20,7 @@ export function AutomationSettingsForm({ settings, whitelist }: { settings: Auto
     confirm_call_list_minutes: String(settings.confirm_call_list_minutes),
     interior_station_fee: String(settings.interior_station_fee),
     dispatch_timeout_minutes: String(settings.dispatch_timeout_minutes),
+    max_open_orders_per_agent: settings.max_open_orders_per_agent === null ? "" : String(settings.max_open_orders_per_agent ?? 5),
     daily_report_hour: String(settings.daily_report_hour),
     owner_report_phone: settings.owner_report_phone ?? "",
   });
@@ -34,6 +35,7 @@ export function AutomationSettingsForm({ settings, whitelist }: { settings: Auto
         confirm_call_list_minutes: Number(nums.confirm_call_list_minutes),
         interior_station_fee: Number(nums.interior_station_fee),
         dispatch_timeout_minutes: Number(nums.dispatch_timeout_minutes),
+        max_open_orders_per_agent: nums.max_open_orders_per_agent.trim() || null,
         daily_report_hour: Number(nums.daily_report_hour),
         owner_report_phone: nums.owner_report_phone,
       });
@@ -67,7 +69,7 @@ export function AutomationSettingsForm({ settings, whitelist }: { settings: Auto
       </AdminCard>
 
       <AdminCard>
-        <h2 className="mb-3 font-semibold">المفاتيح (فعّلها واحداً واحداً: A ثم D ثم E/F ثم C ثم G)</h2>
+        <h2 className="mb-3 font-semibold">المفاتيح (فعّلها واحداً واحداً: A ثم D ثم E/F ثم إلغاء الزبون ثم C ثم G)</h2>
         <div className="space-y-3">
           {AUTOMATION_SWITCHES.map((s) => (
             <label key={s.key} className="flex items-start gap-3">
@@ -94,6 +96,7 @@ export function AutomationSettingsForm({ settings, whitelist }: { settings: Auto
           {num("confirm_call_list_minutes", "قائمة الاتصال بعد (دقائق)")}
           {num("interior_station_fee", "رسوم المحطة (أوقية)")}
           {num("dispatch_timeout_minutes", "مهلة قبول المندوب (دقائق)")}
+          {num("max_open_orders_per_agent", "حد الطلبات المفتوحة للمندوب", "فارغ = بلا حد. المندوب الذي بلغه لا تصله عروض جديدة.")}
           {num("daily_report_hour", "ساعة التقرير اليومي (0–23)")}
           {num("owner_report_phone", "رقم واتساب المالك للتقرير", "8 أرقام أو بالمفتاح الدولي")}
         </div>

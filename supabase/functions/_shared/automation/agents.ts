@@ -19,6 +19,7 @@
 import type { AppClient } from "../bot/types.ts";
 import type { TemplateMessage } from "../provider/types.ts";
 import {
+  agentHeader,
   agentMayAct,
   agentStartWord,
   agentStopWord,
@@ -26,26 +27,28 @@ import {
   detailsText,
   encodePayload,
   fmtAmount,
-  fmtWhen,
+  fmtWhenLong,
+  langOf,
+  myOrdersWord,
   offerText,
-  parseAgentDate,
+  parseAgentWhen,
   parseAmount,
   parsePayload,
   postponeAt,
-  postponeOptions,
   STATUS_ROWS,
   type AgentOrder,
   type AutomationSettings,
   type CancelReason,
 } from "./logic.ts";
 import { autoSend, type AutoResult, type SendDeps } from "./send.ts";
-import type { Agent, AutomationStore } from "./store.ts";
+import type { Agent, AgentSession, AutomationStore } from "./store.ts";
+import { t as customerTexts } from "./texts.ts";
 
 export type AgentDeps = SendDeps & {
   store: AutomationStore;
   app: AppClient;
-  /** The text of a stored message (the agent typed an amount, a date, «بدء»…). */
-  messageText: (messageId: string) => Promise<string | null>;
+  /** The text of a stored message (the agent typed an amount, a date, «بدء»…). Absent: customer-side callers. */
+  messageText?: (messageId: string) => Promise<string | null>;
 };
 
 /** Utility templates (docs/automation/templates.json) used only when the 24 h window is closed. */
@@ -69,23 +72,44 @@ const T = {
   noAnswerTeam: "تم ✅ الزبون لم يرد مرتين، أبلغنا الفريق.",
   askAmount: "اكتب المبلغ الذي استلمته (بالأرقام).",
   badAmount: "لم أفهم المبلغ. اكتبه بالأرقام فقط، مثلاً: 1300",
-  askDate: "اكتب التاريخ والوقت، مثلاً: 15/12 10:00 أو غداً 18:00",
-  badDate: "لم أفهم التاريخ. اكتب مثلاً: 15/12 10:00 أو غداً 18:00",
+  askDate: "متى؟ اكتب اليوم والوقت (مثال: الخميس 7 مساءً)",
+  badDate: "لم أفهم الموعد. اكتب اليوم والوقت، مثلاً: الخميس 7 مساءً، أو غدوه 10 الصبح، أو بعد ساعتين",
+  dateTooSoon: "أقرب موعد ممكن بعد ساعة من الآن. اكتب موعداً آخر (مثال: الخميس 7 مساءً)",
+  dateTooFar: "أبعد موعد ممكن بعد 7 أيام. اكتب موعداً أقرب (مثال: الخميس 7 مساءً)",
+  askNote: "اكتب ملاحظة قصيرة عن سبب الإلغاء ✍️",
+  noteSaved: "تم حفظ الملاحظة ✅ شكراً لك.",
+  cancelledByCustomer: "❌ هذا الطلب ألغاه الزبون.",
+  noOpenOrders: "ليس عندك طلبات مفتوحة الآن 👍",
+  pickOrder: "اختر الطلب 👇",
+  replyHint: "لم أفهم. للطلبات المفتوحة اكتب «طلباتي»، أو رد على رسالة الطلب.",
   giveUp: "لم نفهم الرد، سيتواصل معك الفريق 🙏",
   delivered: "تم تسجيل التسليم ✅ شكراً لك.",
   deliveredInterior: "تم تسجيل التسليم للمحطة ✅ الزبون يدفع مباشرة للمحفظة. شكراً لك.",
   cancelled: "تم تسجيل الإلغاء ✅",
   failed: "تعذّر التسجيل، أبلغنا الفريق 🙏",
   optionGone: "انتهى هذا الموعد، اختر من جديد.",
-  customerCalling: "المندوب يحاول الاتصال بك، رد عليه من فضلك 📞",
 };
+
+const MINE_TITLE = "📋 طلباتي";
 
 function to(agent: Pick<Agent, "whatsapp_phone">) {
   return { phone: agent.whatsapp_phone, userId: null };
 }
 
-async function say(agent: Agent, text: string, settings: AutomationSettings, deps: AgentDeps, extra: Partial<Parameters<typeof autoSend>[0]> = {}): Promise<AutoResult> {
-  return autoSend({ to: to(agent), text, purpose: "agent", externalId: `agent-${agent.id}-${deps.now()}`, ...extra }, settings, deps);
+async function say(
+  agent: Agent,
+  text: string,
+  settings: AutomationSettings,
+  deps: AgentDeps,
+  extra: Partial<Parameters<typeof autoSend>[0]> = {},
+  orderId: string | null = null,
+): Promise<AutoResult> {
+  const r = await autoSend({ to: to(agent), text, purpose: "agent", externalId: `agent-${agent.id}-${deps.now()}`, ...extra }, settings, deps);
+  // Section 6.3: remember which order this message is about, so a reply to it is tied to the right order.
+  if (r.ok && r.wamid && orderId && deps.store.linkAgentMessage) {
+    await deps.store.linkAgentMessage(r.wamid, agent.id, orderId).catch((e) => deps.log("automation: link failed", { orderId, error: String(e) }));
+  }
+  return r;
 }
 
 function statusList(orderId: string) {
@@ -93,20 +117,30 @@ function statusList(orderId: string) {
     type: "list" as const,
     button: "تحديث الحالة",
     sectionTitle: "حالة الطلب",
-    rows: STATUS_ROWS.map((r) => ({ id: encodePayload({ kind: "agent", orderId, action: r.action }), title: r.title })),
+    rows: [
+      ...STATUS_ROWS.map((r) => ({ id: encodePayload({ kind: "agent", orderId, action: r.action }), title: r.title })),
+      { id: encodePayload({ kind: "agent_mine" }), title: MINE_TITLE },
+    ],
   };
 }
 
-async function alertTeam(orderId: string, reason: string, deps: AgentDeps, conversationId?: string | null): Promise<void> {
+async function alertTeam(orderId: string, reason: string, deps: AgentDeps, conversationId?: string | null, kind = "automation_error"): Promise<void> {
   await deps.store.flagOrder(orderId, reason).catch((e) => deps.log("automation: flag failed", { orderId, error: String(e) }));
   await deps.app
-    .alert?.({ title: "التوصيل", body: reason, orderId, conversationId: conversationId ?? null })
+    .alert?.({ title: "التوصيل", body: reason, orderId, conversationId: conversationId ?? null, kind })
     .catch((e) => deps.log("automation: alert push failed", { orderId, error: e instanceof Error ? e.message : String(e) }));
+}
+
+/** A push only (nothing to flag on the order: a delivery, a due postponement). */
+async function notifyTeam(orderId: string, title: string, body: string, kind: string, deps: AgentDeps, conversationId?: string | null): Promise<void> {
+  await deps.app
+    .alert?.({ title, body, orderId, conversationId: conversationId ?? null, kind })
+    .catch((e) => deps.log("automation: push failed", { orderId, error: e instanceof Error ? e.message : String(e) }));
 }
 
 /** Details + the «تحديث الحالة» list to the agent holding the order. */
 export async function sendDetails(agent: Agent, o: AgentOrder, settings: AutomationSettings, deps: AgentDeps, heading?: string, template?: TemplateMessage | null) {
-  return say(agent, detailsText(o, heading), settings, deps, { interactive: statusList(o.id), purpose: "agent_details", template: template ?? null });
+  return say(agent, detailsText(o, heading), settings, deps, { interactive: statusList(o.id), purpose: "agent_details", template: template ?? null }, o.id);
 }
 
 async function offerTo(agent: Agent, o: AgentOrder, settings: AutomationSettings, deps: AgentDeps): Promise<void> {
@@ -119,7 +153,7 @@ async function offerTo(agent: Agent, o: AgentOrder, settings: AutomationSettings
         { id: encodePayload({ kind: "agent", orderId: o.id, action: "rej" }), title: "أرفض" },
       ],
     },
-  });
+  }, o.id);
   await deps.store.recordOffer?.(o.id, agent.id, r.ok ? r.wamid : null, r.ok ? null : `${r.reason}${r.error ? `: ${r.error}` : ""}`);
 }
 
@@ -130,9 +164,10 @@ export async function dispatchOrder(orderId: string, settings: AutomationSetting
   if (!(await s.markOffered(orderId))) return "skipped";
   const o = await s.agentOrder(orderId);
   if (!o) return "skipped";
-  const agents = await s.availableAgents();
+  // Section 6.4: an agent at his open-order limit gets no new offer.
+  const agents = s.dispatchableAgents ? await s.dispatchableAgents() : await s.availableAgents();
   if (!agents.length) {
-    if (await s.markDispatchAlerted?.(orderId)) await alertTeam(orderId, "طلب مؤكد ولا يوجد مندوب متاح", deps, (o as { wa_conversation_id?: string }).wa_conversation_id);
+    if (await s.markDispatchAlerted?.(orderId)) await alertTeam(orderId, `طلب مؤكد ولا يوجد مندوب متاح ${agentHeader(o, false)}`, deps, o.wa_conversation_id, "dispatch");
     return "no_agent";
   }
   for (const a of agents) await offerTo(a, o, settings, deps);
@@ -143,7 +178,7 @@ export async function dispatchOrder(orderId: string, settings: AutomationSetting
 export async function runDispatchTick(settings: AutomationSettings, deps: AgentDeps): Promise<Record<string, unknown>> {
   if (!settings.agents_dispatch_enabled) return { state: "off" };
   const s = deps.store;
-  const out = { reset: 0, offered: 0, no_agent: 0, timed_out: 0, postponed_due: 0 };
+  const out = { reset: 0, offered: 0, no_agent: 0, timed_out: 0 };
   out.reset = (await s.resetAvailability?.()) ?? 0;
   const due = (await s.dispatchDue?.(20)) ?? { to_offer: [], timed_out: [], postponed_due: [] };
   for (const id of due.to_offer) {
@@ -154,23 +189,40 @@ export async function runDispatchTick(settings: AutomationSettings, deps: AgentD
   for (const id of due.timed_out) {
     if (await s.markDispatchAlerted?.(id)) {
       out.timed_out += 1;
-      await alertTeam(id, `لم يقبل أي مندوب الطلب خلال ${settings.dispatch_timeout_minutes} دقائق`, deps);
+      await alertTeam(id, `لم يقبل أي مندوب الطلب خلال ${settings.dispatch_timeout_minutes} دقائق`, deps, null, "dispatch");
     }
   }
-  for (const id of due.postponed_due) {
-    if (!(await s.markPostponedNotified?.(id))) continue;
-    const o = await s.agentOrder?.(id);
-    const agent = o?.delivery_agent_id ? await agentById(o.delivery_agent_id, deps) : null;
+  // Postponed orders due: runPostponedDue (always on, claimed once) — no second path here.
+  return out;
+}
+
+/**
+ * Section 7: a postponed order whose time came (set by an agent or by the
+ * staff). Claimed before anything is sent (automation_postponed_due_claim),
+ * so overlapping minute ticks never repeat it. Always on: the team is told;
+ * with agent dispatch on, the agent holding it gets the details again.
+ */
+export async function runPostponedDue(settings: AutomationSettings, deps: AgentDeps): Promise<Record<string, unknown>> {
+  const s = deps.store;
+  if (!s.postponedDueClaim) return { state: "unsupported" };
+  const due = await s.postponedDueClaim(20);
+  let agents = 0;
+  for (const d of due) {
+    const code = d.short_code ? `#${d.short_code}` : `#${d.id.slice(0, 6).toUpperCase()}`;
+    await notifyTeam(d.id, "طلب مؤجل", `حان موعد الطلب المؤجل ${code} (${d.product_name})`, "postponed_due", deps, d.wa_conversation_id);
+    if (!settings.agents_dispatch_enabled || !d.delivery_agent_id || d.delivery_state !== "postponed") continue;
+    const o = await s.agentOrder?.(d.id);
+    const agent = await agentById(d.delivery_agent_id, deps);
     if (!o || !agent) continue;
-    out.postponed_due += 1;
     const r = await sendDetails(agent, o, settings, deps, "⏰ *موعد الطلب المؤجل*", {
       name: TEMPLATES.agentPostponedDue,
       language: "ar",
       bodyParams: [o.product_name, o.delivery_area ?? "—"],
     });
-    if (!r.ok) await alertTeam(id, "تعذّر تذكير المندوب بطلب مؤجل حان موعده", deps);
+    if (r.ok) agents += 1;
+    else await alertTeam(d.id, "تعذّر تذكير المندوب بطلب مؤجل حان موعده", deps, null, "postponed_due");
   }
-  return out;
+  return { due: due.length, agents };
 }
 
 async function agentById(id: string, deps: AgentDeps): Promise<Agent | null> {
@@ -183,6 +235,40 @@ async function agentById(id: string, deps: AgentDeps): Promise<Agent | null> {
 
 export type AgentInput = { conversationId: string; messageId: string | null; waId: string | null; payload: string | null };
 
+function startButton() {
+  return { type: "buttons" as const, buttons: [{ id: encodePayload({ kind: "agent_on" }), title: "بدء العمل" }] };
+}
+
+/** Section 6.2: «طلباتي» — the agent's open orders (≤ 10); a row re-sends that order's details and list. */
+async function sendMine(agent: Agent, settings: AutomationSettings, deps: AgentDeps): Promise<string> {
+  const list = ((await deps.store.agentOpenOrders?.(agent.id)) ?? []).slice(0, 10);
+  if (!list.length) {
+    await say(agent, T.noOpenOrders, settings, deps);
+    return "mine_empty";
+  }
+  const state = (x: (typeof list)[number]) =>
+    x.delivery_state === "postponed" && x.postponed_until
+      ? `مؤجل إلى ${fmtWhenLong(Date.parse(x.postponed_until))}`
+      : x.delivery_state === "no_answer"
+        ? "لم يرد"
+        : "مقبول";
+  const body = [`📋 *طلباتك المفتوحة (${list.length})*`, ...list.map((x) => `• ${agentHeader(x)} — ${state(x)}`)].join("\n");
+  await say(agent, body, settings, deps, {
+    purpose: "agent_mine",
+    interactive: {
+      type: "list",
+      button: "اختر الطلب",
+      sectionTitle: "طلباتي",
+      rows: list.map((x) => ({
+        id: encodePayload({ kind: "agent", orderId: x.id, action: "status" }),
+        title: Array.from(`${x.short_code ? `#${x.short_code}` : `#${x.id.slice(0, 6).toUpperCase()}`} ${x.product_name}`).slice(0, 24).join(""),
+        description: Array.from(`${x.customer_name ?? ""} — ${x.delivery_area ?? ""}`).slice(0, 72).join(""),
+      })),
+    },
+  });
+  return "mine";
+}
+
 /** A message from an agent's number (routed here by ycloud-webhook; never the sales bot). */
 export async function handleAgentMessage(input: AgentInput, settings: AutomationSettings, deps: AgentDeps): Promise<string> {
   if (!input.waId || !deps.store.agentByPhone) return "not_agent";
@@ -190,41 +276,60 @@ export async function handleAgentMessage(input: AgentInput, settings: Automation
   if (!agent) return "not_agent";
   const s = deps.store;
   const p = parsePayload(input.payload);
-  const text = !p && input.messageId ? await deps.messageText(input.messageId) : null;
+  let text: string | null = null;
+  let replyOrderId: string | null = null;
+  if (!p && input.messageId) {
+    // Section 6.3: a reply to one of our messages names its order (wa_messages.reply_to_wamid → agent_message_links).
+    const inbound = s.agentInbound ? await s.agentInbound(input.messageId, agent.id).catch(() => null) : null;
+    text = inbound ? inbound.text : ((await deps.messageText?.(input.messageId)) ?? null);
+    replyOrderId = inbound?.reply_order_id ?? null;
+  }
 
   const goOn = async () => {
     await s.setAgentAvailable?.(agent.id, true);
     await say(agent, T.nowOn, settings, deps, {
       interactive: { type: "buttons", buttons: [{ id: encodePayload({ kind: "agent_off" }), title: "إنهاء العمل" }] },
     });
-    // Orders nobody took yet go to the agent who just started.
-    for (const id of (await s.openOffers?.()) ?? []) {
-      const o = await s.agentOrder?.(id);
-      if (o) await offerTo({ ...agent, is_available: true }, o, settings, deps);
+    // Orders nobody took yet go to the agent who just started (unless he is at his open-order limit).
+    const limit = settings.max_open_orders_per_agent;
+    const open = limit === null ? 0 : ((await s.agentOpenOrders?.(agent.id)) ?? []).length;
+    if (limit === null || open < limit) {
+      for (const id of (await s.openOffers?.()) ?? []) {
+        const o = await s.agentOrder?.(id);
+        if (o) await offerTo({ ...agent, is_available: true }, o, settings, deps);
+      }
     }
     return "available";
   };
   const goOff = async () => {
     await s.setAgentAvailable?.(agent.id, false);
-    await say(agent, T.nowOff, settings, deps, {
-      interactive: { type: "buttons", buttons: [{ id: encodePayload({ kind: "agent_on" }), title: "بدء العمل" }] },
-    });
+    await say(agent, T.nowOff, settings, deps, { interactive: startButton() });
     return "unavailable";
   };
 
   if (p?.kind === "agent_on") return goOn();
   if (p?.kind === "agent_off") return goOff();
+  if (p?.kind === "agent_mine") return sendMine(agent, settings, deps);
 
   if (!p) {
-    // A typed answer to our question (amount, date) comes first.
-    const session = await s.session?.(agent.id);
-    if (session && text) return typedAnswer(agent, session, text, settings, deps);
-    if (agentStartWord(text)) return goOn();
-    if (agentStopWord(text)) return goOff();
+    const clean = (text ?? "").trim();
+    const word = myOrdersWord(clean) || agentStartWord(clean) || agentStopWord(clean);
+    // Section 8: the note asked after an agent cancel (10 minutes) comes first.
+    if (clean && !word && s.notePending) {
+      const noteOrder = await s.notePending(agent.id);
+      if (noteOrder && (!replyOrderId || replyOrderId === noteOrder)) {
+        await s.noteSave?.(agent.id, noteOrder, Array.from(clean).slice(0, 500).join(""));
+        await say(agent, T.noteSaved, settings, deps);
+        return "note_saved";
+      }
+    }
+    if (myOrdersWord(clean)) return sendMine(agent, settings, deps);
+    if (agentStartWord(clean)) return goOn();
+    if (agentStopWord(clean)) return goOff();
+    const session = (await s.session?.(agent.id)) ?? null;
+    if (clean && (session || replyOrderId)) return typedAnswer(agent, session, replyOrderId, clean, settings, deps);
     if (!agent.is_available) {
-      await say(agent, T.welcomeOff, settings, deps, {
-        interactive: { type: "buttons", buttons: [{ id: encodePayload({ kind: "agent_on" }), title: "بدء العمل" }] },
-      });
+      await say(agent, T.welcomeOff, settings, deps, { interactive: startButton() });
       return "welcome";
     }
     await say(agent, T.onHelp, settings, deps);
@@ -243,6 +348,11 @@ export async function handleAgentMessage(input: AgentInput, settings: Automation
       return "taken";
     }
     if (r === "not_open") {
+      const o = await s.agentOrder?.(orderId);
+      if (o?.status === "cancelled") {
+        await say(agent, `❌ أُلغي الطلب ${agentHeader(o, false)}`, settings, deps);
+        return "cancelled_order";
+      }
       await say(agent, T.notOpen, settings, deps);
       return "not_open";
     }
@@ -255,6 +365,12 @@ export async function handleAgentMessage(input: AgentInput, settings: Automation
     await say(agent, T.rejected, settings, deps);
     return "rejected";
   }
+  if (p.kind === "agent" && p.action === "no") {
+    // «ليس هذا الطلب»: nothing recorded; the session is dropped and the list sent.
+    const session = await s.session?.(agent.id);
+    if (session?.order_id === orderId) await s.setSession?.(agent.id, null);
+    return sendMine(agent, settings, deps);
+  }
 
   const o = await s.agentOrder?.(orderId);
   if (!o) {
@@ -266,7 +382,8 @@ export async function handleAgentMessage(input: AgentInput, settings: Automation
     return "not_yours";
   }
   const stale = async () => {
-    await say(agent, T.stale, settings, deps);
+    if (o.status === "cancelled") await say(agent, `❌ أُلغي الطلب ${agentHeader(o)}`, settings, deps);
+    else await say(agent, T.stale, settings, deps);
     return "stale";
   };
 
@@ -277,25 +394,16 @@ export async function handleAgentMessage(input: AgentInput, settings: Automation
         return "details";
       case "na":
         return noAnswer(agent, o, settings, deps);
-      case "pp": {
+      case "pp":
         if (!agentMayAct("pp", o.delivery_state)) return stale();
-        await say(agent, "متى تريد التأجيل؟", settings, deps, {
-          interactive: {
-            type: "list",
-            button: "اختر الموعد",
-            sectionTitle: "التأجيل",
-            rows: [
-              ...postponeOptions(deps.now()).map((x) => ({ id: encodePayload({ kind: "agent_postpone", orderId, option: x.option }), title: x.title })),
-              { id: encodePayload({ kind: "agent_postpone", orderId, option: "other" }), title: "تاريخ آخر" },
-            ],
-          },
-        });
-        return "postpone_menu";
-      }
+        // Section 7a: the agent types the day and time.
+        await s.setSession?.(agent.id, { order_id: orderId, kind: "date", failures: 0 });
+        await say(agent, `${agentHeader(o)}\n${T.askDate}`, settings, deps, {}, orderId);
+        return "ask_date";
       case "dl": {
         if (!agentMayAct("dl", o.delivery_state)) return stale();
         if (o.is_interior) return ship(agent, o, settings, deps);
-        await say(agent, `المبلغ: *${fmtAmount(o.total_price)} أوقية*`, settings, deps, {
+        await say(agent, `${agentHeader(o)}\nالمبلغ: *${fmtAmount(o.total_price)} أوقية*`, settings, deps, {
           interactive: {
             type: "buttons",
             buttons: [
@@ -303,7 +411,7 @@ export async function handleAgentMessage(input: AgentInput, settings: Automation
               { id: encodePayload({ kind: "agent", orderId, action: "amt_diff" }), title: "مبلغ مختلف" },
             ],
           },
-        });
+        }, orderId);
         return "amount_question";
       }
       case "amt_ok":
@@ -312,28 +420,29 @@ export async function handleAgentMessage(input: AgentInput, settings: Automation
       case "amt_diff":
         if (!agentMayAct("dl", o.delivery_state)) return stale();
         await s.setSession?.(agent.id, { order_id: orderId, kind: "amount", failures: 0 });
-        await say(agent, T.askAmount, settings, deps);
+        await say(agent, `${agentHeader(o)}\n${T.askAmount}`, settings, deps, {}, orderId);
         return "ask_amount";
       case "cx":
         if (!agentMayAct("cx", o.delivery_state)) return stale();
-        await say(agent, "ما سبب الإلغاء؟", settings, deps, {
+        await say(agent, `${agentHeader(o)}\nما سبب الإلغاء؟`, settings, deps, {
           interactive: {
             type: "list",
             button: "سبب الإلغاء",
             sectionTitle: "الأسباب",
             rows: CANCEL_REASONS.map((c) => ({ id: encodePayload({ kind: "agent_cancel", orderId, reason: c.code }), title: c.title })),
           },
-        });
+        }, orderId);
         return "cancel_menu";
       default:
         return "ignored";
     }
   }
   if (p.kind === "agent_postpone") {
+    // Old messages (before 103) still carry the fixed choices: honoured.
     if (!agentMayAct("pp", o.delivery_state)) return stale();
     if (p.option === "other") {
       await s.setSession?.(agent.id, { order_id: orderId, kind: "date", failures: 0 });
-      await say(agent, T.askDate, settings, deps);
+      await say(agent, `${agentHeader(o)}\n${T.askDate}`, settings, deps, {}, orderId);
       return "ask_date";
     }
     const at = postponeAt(p.option, deps.now());
@@ -356,7 +465,7 @@ export async function handleAgentMessage(input: AgentInput, settings: Automation
     if (!deps.app.setPrice) return "failed";
     const r = await deps.app.setPrice({ orderId, total: p.amount, agentId: agent.id, source: "agent" });
     if (!r.ok) {
-      await alertTeam(orderId, `تعذّر تحديث المبلغ الذي أدخله المندوب (${p.amount})`, deps);
+      await alertTeam(orderId, `تعذّر تحديث المبلغ الذي أدخله المندوب (${p.amount}) ${agentHeader(o, false)}`, deps);
       await say(agent, T.failed, settings, deps);
       return "failed";
     }
@@ -367,48 +476,92 @@ export async function handleAgentMessage(input: AgentInput, settings: Automation
   return cancel(agent, o, p.reason, settings, deps);
 }
 
-async function typedAnswer(agent: Agent, session: NonNullable<Awaited<ReturnType<NonNullable<AutomationStore["session"]>>>>, text: string, settings: AutomationSettings, deps: AgentDeps): Promise<string> {
+/** A pure number (the amount), not a date: "1300", "١٣٠٠", "1300 أوقية". */
+function looksLikeAmount(text: string): boolean {
+  return /^[\s0-9٠-٩.,]+(أوقية|اوقية|اوقيه|أوقيه|ouguiya|ouguiyas|um|mru)?\s*$/i.test(text) && (parseAmount(text) ?? 0) >= 50;
+}
+
+/**
+ * A typed answer (amount or postponement date). The order is the one the
+ * message replies to, else the one of the open question (agent_sessions).
+ * Nothing is recorded here: the agent confirms with a button naming the
+ * whole order, so a wrong guess costs one tap on «ليس هذا الطلب».
+ */
+async function typedAnswer(
+  agent: Agent,
+  session: AgentSession,
+  replyOrderId: string | null,
+  text: string,
+  settings: AutomationSettings,
+  deps: AgentDeps,
+): Promise<string> {
   const s = deps.store;
-  const orderId = session.order_id;
+  const orderId = replyOrderId ?? session?.order_id;
+  if (!orderId) return "ignored";
+  const o = await s.agentOrder?.(orderId);
+  if (!o || o.delivery_agent_id !== agent.id) {
+    await say(agent, o ? T.notYours : T.notOpen, settings, deps);
+    return o ? "not_yours" : "not_open";
+  }
+  const own = session && session.order_id === orderId ? session : null;
+  // With no question open for this order, the text says what it is.
+  const kind: "amount" | "date" | null = own?.kind ?? (looksLikeAmount(text) ? "amount" : parseAgentWhen(text, deps.now()).ok ? "date" : null);
+  if (!kind) {
+    await say(agent, T.replyHint, settings, deps);
+    return "hint";
+  }
+  if (kind === "amount" && !agentMayAct("dl", o.delivery_state)) return (await say(agent, T.stale, settings, deps), "stale");
+  if (kind === "date" && !agentMayAct("pp", o.delivery_state)) return (await say(agent, T.stale, settings, deps), "stale");
+
   const fail = async (again: string) => {
-    const failures = session.failures + 1;
+    const failures = (own?.failures ?? 0) + 1;
     if (failures >= 2) {
       await s.setSession?.(agent.id, null);
-      await alertTeam(orderId, session.kind === "amount" ? "المندوب لم يُدخل المبلغ بشكل مفهوم مرتين" : "المندوب لم يُدخل تاريخ التأجيل بشكل مفهوم مرتين", deps);
+      await alertTeam(
+        orderId,
+        `${kind === "amount" ? "المندوب لم يُدخل المبلغ بشكل مفهوم مرتين" : "المندوب لم يُدخل موعد التأجيل بشكل مفهوم مرتين"}: ${agentHeader(o)} (${agent.name}): «${Array.from(text).slice(0, 60).join("")}»`,
+        deps,
+        o.wa_conversation_id,
+        "parse_failed",
+      );
       await say(agent, T.giveUp, settings, deps);
       return "gave_up";
     }
-    await s.setSession?.(agent.id, { ...session, failures });
-    await say(agent, again, settings, deps);
+    await s.setSession?.(agent.id, { order_id: orderId, kind, failures });
+    await say(agent, again, settings, deps, {}, orderId);
     return "retry";
   };
-  if (session.kind === "amount") {
+  const notThis = { id: encodePayload({ kind: "agent", orderId, action: "no" }), title: "ليس هذا الطلب" };
+
+  if (kind === "amount") {
     const n = parseAmount(text);
     if (n === null) return fail(T.badAmount);
-    await s.setSession?.(agent.id, null);
-    await say(agent, `المبلغ المستلم: *${fmtAmount(n)} أوقية*؟`, settings, deps, {
+    if (own) await s.setSession?.(agent.id, null);
+    await say(agent, `${fmtAmount(n)} أوقية لطلب ${agentHeader(o)}؟`, settings, deps, {
       interactive: {
         type: "buttons",
         buttons: [
           { id: encodePayload({ kind: "agent_amount", orderId, amount: Math.round(n) }), title: "تأكيد" },
+          notThis,
           { id: encodePayload({ kind: "agent", orderId, action: "amt_diff" }), title: "إعادة الكتابة" },
         ],
       },
-    });
+    }, orderId);
     return "confirm_amount";
   }
-  const at = parseAgentDate(text, deps.now());
-  if (at === null) return fail(T.badDate);
-  await s.setSession?.(agent.id, null);
-  await say(agent, `التأجيل إلى *${fmtWhen(at)}*؟`, settings, deps, {
+  const w = parseAgentWhen(text, deps.now());
+  if (!w.ok) return fail(w.reason === "too_soon" ? T.dateTooSoon : w.reason === "too_far" ? T.dateTooFar : T.badDate);
+  if (own) await s.setSession?.(agent.id, null);
+  await say(agent, `تأجيل ${agentHeader(o)} إلى *${fmtWhenLong(w.at)}*؟`, settings, deps, {
     interactive: {
       type: "buttons",
       buttons: [
-        { id: encodePayload({ kind: "agent_date", orderId, at }), title: "تأكيد" },
-        { id: encodePayload({ kind: "agent_postpone", orderId, option: "other" }), title: "تاريخ آخر" },
+        { id: encodePayload({ kind: "agent_date", orderId, at: w.at }), title: "تأكيد" },
+        { id: encodePayload({ kind: "agent_postpone", orderId, option: "other" }), title: "تعديل" },
+        notThis,
       ],
     },
-  });
+  }, orderId);
   return "confirm_date";
 }
 
@@ -422,14 +575,14 @@ async function noAnswer(agent: Agent, o: AgentOrder, settings: AutomationSetting
     return "stale";
   }
   const attempts = o.call_attempts + 1;
-  const c = (o as AgentOrder & { conversation?: { wa_id: string | null; wa_user_id: string | null; opted_out: boolean } | null }).conversation;
+  const c = o.conversation;
   const customerPhone = c?.wa_id ?? (o.phone ? o.phone.replace(/\D/g, "") : null);
   let told = false;
   if (customerPhone && !c?.opted_out) {
     const r = await autoSend(
       {
         to: { phone: customerPhone, userId: c?.wa_user_id ?? null },
-        text: T.customerCalling,
+        text: customerTexts(langOf(c?.language)).agentCalling,
         purpose: "agent_calling",
         externalId: `calling-${o.id}-${attempts}`,
         template: { name: TEMPLATES.customerAgentCalling, language: "ar", bodyParams: [o.product_name] },
@@ -439,14 +592,14 @@ async function noAnswer(agent: Agent, o: AgentOrder, settings: AutomationSetting
       deps,
     );
     told = r.ok;
-    if (!r.ok && r.reason === "window_closed") await alertTeam(o.id, "الزبون لم يرد على المندوب ونافذة واتساب مغلقة (القالب غير معتمد)", deps, (o as { wa_conversation_id?: string }).wa_conversation_id);
+    if (!r.ok && r.reason === "window_closed") await alertTeam(o.id, `الزبون لم يرد على المندوب ونافذة واتساب مغلقة (القالب غير معتمد) ${agentHeader(o, false)}`, deps, o.wa_conversation_id, "call_list");
   }
   if (attempts >= 2) {
-    await alertTeam(o.id, `الزبون لم يرد على المندوب (${attempts} محاولات)`, deps, (o as { wa_conversation_id?: string }).wa_conversation_id);
-    await say(agent, T.noAnswerTeam, settings, deps, { interactive: statusList(o.id) });
+    await alertTeam(o.id, `الزبون لم يرد على المندوب (${attempts} محاولات) ${agentHeader(o, false)}`, deps, o.wa_conversation_id, "call_list");
+    await say(agent, `${agentHeader(o)}\n${T.noAnswerTeam}`, settings, deps, { interactive: statusList(o.id) }, o.id);
     return "no_answer_team";
   }
-  await say(agent, told ? T.noAnswerDone : "تم ✅ سجّلنا أن الزبون لم يرد.", settings, deps, { interactive: statusList(o.id) });
+  await say(agent, `${agentHeader(o)}\n${told ? T.noAnswerDone : "تم ✅ سجّلنا أن الزبون لم يرد."}`, settings, deps, { interactive: statusList(o.id) }, o.id);
   return "no_answer";
 }
 
@@ -458,7 +611,7 @@ async function postpone(agent: Agent, o: AgentOrder, at: number, settings: Autom
     await say(agent, T.stale, settings, deps);
     return "stale";
   }
-  await say(agent, `تم التأجيل إلى *${fmtWhen(at)}* ✅\nسنذكّرك بالطلب في موعده.`, settings, deps);
+  await say(agent, `تم تأجيل ${agentHeader(o, false)} إلى *${fmtWhenLong(at)}* ✅\nسنذكّرك بالطلب في موعده.`, settings, deps, {}, o.id);
   return "postponed";
 }
 
@@ -475,6 +628,12 @@ async function ship(agent: Agent, o: AgentOrder, settings: AutomationSettings, d
     return "stale";
   }
   await say(agent, o.is_interior ? T.deliveredInterior : T.delivered, settings, deps);
+  // Section 9: ✅ delivered (and, for the interior, the wallet payment to confirm).
+  const code = o.short_code ? `#${o.short_code}` : `#${o.id.slice(0, 6).toUpperCase()}`;
+  await notifyTeam(o.id, "تم التسليم", `✅ تم تسليم ${code}، ${o.product_name}، ${fmtAmount(o.total_price)} أوقية، ${agent.name}`, "delivered", deps, o.wa_conversation_id);
+  if (o.is_interior) {
+    await notifyTeam(o.id, "دفع بانتظار التأكيد", `💳 ${code}، ${o.product_name}: سُلّم للمحطة، تأكد من دفع ${fmtAmount(o.total_price)} أوقية في المحفظة`, "wallet_payment", deps, o.wa_conversation_id);
+  }
   return "delivered";
 }
 
@@ -487,8 +646,23 @@ async function cancel(agent: Agent, o: AgentOrder, reason: CancelReason, setting
     return "failed";
   }
   if (r.unchanged) return (await say(agent, T.stale, settings, deps), "stale");
-  await say(agent, T.cancelled, settings, deps);
+  // Section 8: who cancelled, then a short note (10 minutes; without it the cancel stands and the report shows the gap).
+  await deps.store.markCancelSource?.(o.id, "agent").catch((e) => deps.log("automation: cancel source failed", { orderId: o.id, error: String(e) }));
+  await deps.store.noteRequest?.(agent.id, o.id).catch((e) => deps.log("automation: note request failed", { orderId: o.id, error: String(e) }));
+  await say(agent, `${T.cancelled}\n${T.askNote}`, settings, deps, {}, o.id);
   return "cancelled";
+}
+
+/** Section 5: the customer cancelled an order an agent had accepted → the agent is told. */
+export async function notifyAgentCancelled(orderId: string, agentId: string, settings: AutomationSettings, deps: AgentDeps): Promise<string> {
+  const o = await deps.store.agentOrder?.(orderId);
+  const agent = await agentById(agentId, deps);
+  if (!o || !agent) return "no_agent";
+  const code = o.short_code ? `#${o.short_code}` : `#${o.id.slice(0, 6).toUpperCase()}`;
+  const session = await deps.store.session?.(agent.id);
+  if (session?.order_id === orderId) await deps.store.setSession?.(agent.id, null);
+  const r = await say(agent, `❌ أُلغي الطلب ${code}: ${o.product_name}، ${o.customer_name?.trim() || "—"}، ${o.delivery_area?.trim() || "—"}\nالزبون ألغى الطلب، لا تذهب إليه 🙏`, settings, deps, { purpose: "agent_cancelled" }, orderId);
+  return r.ok ? "sent" : r.reason;
 }
 
 /** B → F: the staff changed the price of an order an agent holds. */

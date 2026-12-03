@@ -33,6 +33,8 @@ import {
 import { OrderFiltersBar } from "./OrderFiltersBar";
 import { ChatIcon, PhoneIcon, SearchIcon } from "@/components/admin/AdminIcons";
 import { DELIVERY_STATE_LABEL } from "./OrderAutomationPanel";
+import { DeliveryQueues } from "./DeliveryQueues";
+import { EMPTY_QUEUES, type DeliveryQueues as Queues } from "@/lib/orders/delivery-queues";
 import {
   AdminBadge,
   AdminButton,
@@ -440,6 +442,8 @@ type Props = {
   dateBounds: OrderDateBounds;
   /** Products of the selected country, for the product filter. */
   products: { id: string; name: string }[];
+  /** «المؤكدة» / «المؤجلة» (section 7b). */
+  queues?: Queues;
 };
 
 export function OrdersAdminView({
@@ -450,6 +454,7 @@ export function OrdersAdminView({
   filters,
   dateBounds,
   products,
+  queues = EMPTY_QUEUES,
 }: Props) {
   const router = useRouter();
   const access = useAdminAccess();
@@ -894,6 +899,15 @@ export function OrdersAdminView({
       {filtersActive && rows.length === 0 ? (
         <p className="mt-6 text-sm text-[var(--muted)]">{a.orders.filters.noMatches}</p>
       ) : null}
+
+      <DeliveryQueues
+        queues={queues}
+        onOpen={(id) => {
+          const hit = rows.find((r) => r.id === id);
+          if (hit) setActive(hit);
+          else toast.error("الطلب خارج الفلاتر الحالية، امسح الفلاتر لفتحه.");
+        }}
+      />
 
       {/* Product isolation tabs */}
       {rows.length > 0 ? (

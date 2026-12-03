@@ -240,7 +240,7 @@ export interface AppClient {
   /** Automation: the sale price through the same logic as the admin panel (B). */
   setPrice?(input: { orderId: string; total: number; agentId?: string | null; source: "agent" | "bot" }): Promise<{ ok: boolean; error?: string }>;
   /** Automation: a push to the team (OneSignal, like every admin push). */
-  alert?(input: { title: string; body: string; orderId?: string | null; conversationId?: string | null }): Promise<void>;
+  alert?(input: { title: string; body: string; orderId?: string | null; conversationId?: string | null; kind?: string | null }): Promise<void>;
 }
 
 export type OrderActionInput = {
@@ -249,6 +249,8 @@ export type OrderActionInput = {
   /** The delivery agent who did it (order_status_history + delivery events). */
   agentId?: string | null;
   cancelReason?: string | null;
+  /** Who cancelled from WhatsApp (103): the customer's button or the agent. */
+  cancelSource?: "customer" | "agent" | null;
 };
 
 export type OrderActionResult = { ok: true; status: string; unchanged?: boolean } | { ok: false; code?: string; error: string };

@@ -29,6 +29,12 @@ export type AutomationSettings = {
   /** C: the alternative rule text and the replacements applied to the shop rules while negotiation is on (100). */
   negotiation_rule_text: string | null;
   negotiation_rule_patches: Array<{ find: string; replace: string }>;
+  /** Section 5 (103): the customer may cancel by WhatsApp (two buttons). */
+  customer_cancel_enabled: boolean;
+  /** Section 6.4 (103): an agent holding this many open orders gets no new offer (null = no limit). */
+  max_open_orders_per_agent: number | null;
+  /** Rule sentences replaced while a switch is on: { customer_cancel: [{find, replace}], … } (103). */
+  switch_rule_patches: Record<string, Array<{ find: string; replace: string }>>;
   daily_report_enabled: boolean;
   daily_report_hour: number;
   owner_report_phone: string | null;
@@ -58,6 +64,9 @@ export const AUTOMATION_OFF: AutomationSettings = {
   bot_negotiation_enabled: false,
   negotiation_rule_text: null,
   negotiation_rule_patches: [],
+  customer_cancel_enabled: false,
+  max_open_orders_per_agent: 5,
+  switch_rule_patches: {},
   daily_report_enabled: false,
   daily_report_hour: 22,
   owner_report_phone: null,
@@ -97,6 +106,9 @@ export function readSettings(raw: unknown): AutomationSettings {
             !!x && typeof x === "object" && typeof (x as { find?: unknown }).find === "string" && typeof (x as { replace?: unknown }).replace === "string",
         )
       : [],
+    customer_cancel_enabled: bool("customer_cancel_enabled", false),
+    max_open_orders_per_agent: r.max_open_orders_per_agent === null ? null : num("max_open_orders_per_agent", 5),
+    switch_rule_patches: readPatchMap(r.switch_rule_patches),
     daily_report_enabled: bool("daily_report_enabled", false),
     daily_report_hour: num("daily_report_hour", 22),
     owner_report_phone: str("owner_report_phone"),
@@ -104,6 +116,35 @@ export function readSettings(raw: unknown): AutomationSettings {
     whitelist_mode: bool("whitelist_mode", true),
     whitelist_numbers: Array.isArray(r.whitelist_numbers) ? (r.whitelist_numbers as unknown[]).filter((x): x is string => typeof x === "string") : [],
   };
+}
+
+function isPatch(x: unknown): x is { find: string; replace: string } {
+  return !!x && typeof x === "object" && typeof (x as { find?: unknown }).find === "string" && typeof (x as { replace?: unknown }).replace === "string";
+}
+
+function readPatchMap(raw: unknown): Record<string, Array<{ find: string; replace: string }>> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const out: Record<string, Array<{ find: string; replace: string }>> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) if (Array.isArray(v)) out[k] = v.filter(isPatch);
+  return out;
+}
+
+/** The rule replacements of the switches that are on, keyed by the switch column (103: customer_cancel_enabled; later usage_video_enabled). Negotiation keeps its own (patchRules). */
+export function switchRulePatches(s: AutomationSettings): Array<{ find: string; replace: string }> {
+  const out: Array<{ find: string; replace: string }> = [];
+  const flags = s as unknown as Record<string, unknown>;
+  for (const [k, list] of Object.entries(s.switch_rule_patches)) if (flags[k] === true) out.push(...list);
+  return out;
+}
+
+/** Applies the replacements to the rule texts (exact sentences; a rule edited by hand is left as it is). */
+export function applyRulePatches<R extends { content: string }>(rules: R[], patches: Array<{ find: string; replace: string }>): R[] {
+  if (!patches.length) return rules;
+  return rules.map((r) => {
+    let content = r.content;
+    for (const p of patches) if (p.find) content = content.split(p.find).join(p.replace);
+    return content === r.content ? r : { ...r, content };
+  });
 }
 
 function digitsOnly(s: string): string {
@@ -135,7 +176,7 @@ export function mayAutoSend(s: Pick<AutomationSettings, "test_mode" | "whitelist
 /** Every automation button id starts with this (template quick replies use other payloads). */
 export const PAYLOAD_PREFIX = "za:";
 
-export type AgentAction = "acc" | "rej" | "na" | "pp" | "dl" | "cx" | "amt_ok" | "amt_diff" | "status";
+export type AgentAction = "acc" | "rej" | "na" | "pp" | "dl" | "cx" | "amt_ok" | "amt_diff" | "status" | "no";
 
 export type Payload =
   | { kind: "confirm"; orderId: string; choice: "ok" | "edit" }
@@ -149,10 +190,14 @@ export type Payload =
   | { kind: "agent_postpone"; orderId: string; option: number | "other" }
   | { kind: "agent_date"; orderId: string; at: number }
   | { kind: "agent_amount"; orderId: string; amount: number }
-  | { kind: "agent_cancel"; orderId: string; reason: CancelReason };
+  | { kind: "agent_cancel"; orderId: string; reason: CancelReason }
+  /** «طلباتي»: the agent's open orders (also «ليس هذا الطلب»). */
+  | { kind: "agent_mine" }
+  /** The customer answers «هل تريد إلغاء طلبك؟» (section 5). */
+  | { kind: "cancel"; orderId: string; confirm: boolean };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const AGENT_ACTIONS: AgentAction[] = ["acc", "rej", "na", "pp", "dl", "cx", "amt_ok", "amt_diff", "status"];
+const AGENT_ACTIONS: AgentAction[] = ["acc", "rej", "na", "pp", "dl", "cx", "amt_ok", "amt_diff", "status", "no"];
 
 export function encodePayload(p: Payload): string {
   switch (p.kind) {
@@ -180,6 +225,10 @@ export function encodePayload(p: Payload): string {
       return `za:ag:${p.orderId}:amt:${p.amount}`;
     case "agent_cancel":
       return `za:ag:${p.orderId}:cxr:${p.reason}`;
+    case "agent_mine":
+      return "za:ag:mine";
+    case "cancel":
+      return `za:cx:${p.orderId}:${p.confirm ? "yes" : "no"}`;
   }
 }
 
@@ -196,7 +245,9 @@ export function parsePayload(raw: string | null | undefined): Payload | null {
     const n = Number(a);
     return Number.isInteger(n) && n >= 1 && n <= NOUAKCHOTT_DISTRICTS.length ? { kind: "area", index: n } : null;
   }
+  if (kind === "cx" && UUID.test(a ?? "") && (b === "yes" || b === "no") && parts.length === 4) return { kind: "cancel", orderId: a, confirm: b === "yes" };
   if (kind === "ag") {
+    if (parts.length === 3 && a === "mine") return { kind: "agent_mine" };
     if (parts.length === 3 && a === "on") return { kind: "agent_on" };
     if (parts.length === 3 && a === "off") return { kind: "agent_off" };
     if (!UUID.test(a ?? "")) return null;
@@ -224,7 +275,7 @@ export function customerRoute(raw: string | null | undefined): "bot" | "button" 
   const p = parsePayload(raw);
   if (!p) return null;
   if (p.kind === "say" || p.kind === "area") return "bot";
-  if (p.kind === "confirm" || p.kind === "upsell" || p.kind === "area_out") return "button";
+  if (p.kind === "confirm" || p.kind === "upsell" || p.kind === "area_out" || p.kind === "cancel") return "button";
   return null; // agent payloads from a customer number: ignored by the handler, the bot runs
 }
 
@@ -669,11 +720,15 @@ export type AgentOrder = {
   call_attempts: number;
   postponed_until: string | null;
   upsell_items?: Array<{ name_ar?: string; quantity?: number }>;
+  short_code?: string | null;
+  wa_conversation_id?: string | null;
+  conversation?: { wa_id: string | null; wa_user_id: string | null; opted_out: boolean; language?: string | null } | null;
 };
 
 /** The offer sent to every available agent: product and destination only, never the customer's number. */
-export function offerText(o: Pick<AgentOrder, "product_name" | "quantity" | "delivery_area" | "is_interior">): string {
+export function offerText(o: Pick<AgentOrder, "id" | "short_code" | "product_name" | "quantity" | "delivery_area" | "is_interior">): string {
   return [
+    agentHeader(o, false),
     "*طلب جديد للتوصيل* 📦",
     `المنتج: ${o.product_name}${o.quantity > 1 ? ` × ${o.quantity}` : ""}`,
     `الوجهة: ${o.delivery_area ?? "غير محددة"}${o.is_interior ? " (داخل البلاد — تسليم للمحطة)" : ""}`,
@@ -684,6 +739,7 @@ export function offerText(o: Pick<AgentOrder, "product_name" | "quantity" | "del
 export function detailsText(o: AgentOrder, heading = "*تفاصيل الطلب* ✅"): string {
   const fee = Number(o.station_fee ?? 0);
   const lines = [
+    agentHeader(o),
     heading,
     `👤 ${o.customer_name ?? "—"}`,
     `📞 ${o.phone ?? "—"}`,
@@ -698,6 +754,32 @@ export function detailsText(o: AgentOrder, heading = "*تفاصيل الطلب* 
   }
   if (o.note?.trim()) lines.push(`📝 ${o.note.trim()}`);
   return lines.join("\n");
+}
+
+/** The kinds of team notification (brief 2026-12-03, section 9); each one has an on/off switch in automation_settings.notify_kinds. */
+export const NOTIFY_KINDS = [
+  { kind: "call_list", label: "طلب يحتاج مكالمة (قائمة الاتصال، أو «لم يرد» مرتين)", on: true },
+  { kind: "needs_attention", label: "محادثة تحتاج رداً بشرياً (تحويل، شكوى، استرجاع)", on: true },
+  { kind: "voice", label: "رسالة صوتية من زبون", on: true },
+  { kind: "bot_notice", label: "تنبيه من البوت (تغيير مكان أو وقت أو رقم)", on: true },
+  { kind: "dispatch", label: "طلب مؤكد لم يقبله أي مندوب / لا يوجد مندوب متاح", on: true },
+  { kind: "postponed_due", label: "حان موعد طلب مؤجل", on: true },
+  { kind: "parse_failed", label: "فشل فهم مبلغ أو موعد من المندوب مرتين", on: true },
+  { kind: "customer_cancel", label: "إلغاء من الزبون", on: true },
+  { kind: "wallet_payment", label: "دفع داخلي بانتظار التأكيد", on: true },
+  { kind: "delivered", label: "✅ تسليم طلب", on: true },
+  { kind: "automation_error", label: "تعذّر تنفيذ خطوة آلية (تأكيد، تسليم، إلغاء)", on: true },
+  { kind: "new_order", label: "كل طلب جديد عادي", on: false },
+] as const;
+
+export type NotifyKind = (typeof NOTIFY_KINDS)[number]["kind"];
+
+/** Is this kind of notification on? Unknown kinds stay on (a new alert is never silenced by accident). */
+export function notifyOn(kinds: Record<string, unknown> | null | undefined, kind: string | null | undefined): boolean {
+  const def = NOTIFY_KINDS.find((k) => k.kind === kind);
+  const v = kinds && kind ? kinds[kind] : undefined;
+  if (typeof v === "boolean") return v;
+  return def ? def.on : true;
 }
 
 export const STATUS_ROWS = [
@@ -715,4 +797,169 @@ export function fitsButtons(titles: string[]): boolean {
 }
 export function fitsRows(titles: string[]): boolean {
   return titles.length >= 1 && titles.length <= LIMITS.rows && titles.every((t) => Array.from(t).length <= LIMITS.rowTitle);
+}
+
+// ------------------------------------------------- agents, brief 2026-12-03
+
+/** "#A17، {المنتج}، {الاسم}، {المنطقة}": the first line of every agent message about an order (offers: no name). */
+export function agentHeader(
+  o: { id: string; short_code?: string | null; product_name: string; customer_name?: string | null; delivery_area?: string | null },
+  withName = true,
+): string {
+  const code = o.short_code ? `#${o.short_code}` : `#${o.id.slice(0, 6).toUpperCase()}`;
+  const parts = [code, o.product_name];
+  if (withName) parts.push(o.customer_name?.trim() || "—");
+  parts.push(o.delivery_area?.trim() || "—");
+  return parts.join("، ");
+}
+
+/** «طلباتي» / «طلبات» / «mes commandes». */
+export function myOrdersWord(text: string | null | undefined): boolean {
+  const n = normalizeArabic(text);
+  return /^(طلباتي|طلبات|طلبياتي|mes commandes|commandes)$/.test(n);
+}
+
+export const AR_MONTHS = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
+
+/** "الخميس 4 ديسمبر، 19:00" (Nouakchott time). */
+export function fmtWhenLong(ms: number): string {
+  const d = new Date(ms);
+  const hh = String(d.getUTCHours()).padStart(2, "0");
+  const mm = String(d.getUTCMinutes()).padStart(2, "0");
+  return `${AR_WEEKDAYS[d.getUTCDay()]} ${d.getUTCDate()} ${AR_MONTHS[d.getUTCMonth()]}، ${hh}:${mm}`;
+}
+
+export const POSTPONE_LIMITS = { minMs: HOUR, maxMs: 7 * DAY, workStart: 8, workEnd: 22 } as const;
+
+export type WhenResult = { ok: true; at: number } | { ok: false; reason: "unparsed" | "too_soon" | "too_far" };
+
+const WEEKDAY_WORDS: Array<[RegExp, number]> = [
+  [/(^| )(ال)?احد( |$)|dimanche/, 0],
+  [/(^| )(ال)?(اثنين|اتنين|ثنين)( |$)|lundi/, 1],
+  [/(^| )(ال)?(ثلاثاء|ثلاثا|تلاتا|ثلاث)( |$)|mardi/, 2],
+  [/(^| )(ال)?(اربعاء|اربعا|ربعاء|ربعا)( |$)|mercredi/, 3],
+  [/(^| )(ال)?خميس( |$)|jeudi/, 4],
+  [/(^| )(ال)?جمع[هة]( |$)|vendredi/, 5],
+  [/(^| )(ال)?سبت( |$)|samedi/, 6],
+];
+
+/**
+ * The date and time an agent typed for a postponement (Arabic, French,
+ * Hassaniya; Arabic or Latin digits). Nouakchott = UTC.
+ *   days:  الخميس… / jeudi… (the next one; today if the time is still ahead),
+ *          اليوم، غداً / غدوة / غدوه، بعد غد / بعد غدوه، «يوم 24» / «24» / «le 24»
+ *          (this month, else next month)
+ *   time:  19:00, 7h, 7h30, «7 مساءً / 7 العشية / 7 الليل», «9 صباحاً / 9 الصبح»,
+ *          «7 ونص»; «بعد ساعة / ساعتين / 3 ساعات», «dans 2 heures»
+ *   defaults: a day without time = 09:00; a time without day = today if still
+ *          ahead, else tomorrow; morning/evening not said = the nearest choice
+ *          inside working hours (08:00–22:00).
+ *   limits: at least one hour from now, at most 7 days.
+ */
+export function parseAgentWhen(text: string | null | undefined, nowMs: number): WhenResult {
+  if (!text?.trim()) return { ok: false, reason: "unparsed" };
+  let s = normalizeArabic(toLatinDigits(text)).replace(/ـ/g, "");
+  // Keep the time separators normalizeArabic turned into spaces: read them from the raw text.
+  const raw = toLatinDigits(text).toLowerCase();
+  const d0 = dayStart(nowMs);
+  const check = (at: number): WhenResult => {
+    if (at < nowMs + POSTPONE_LIMITS.minMs - MINUTE) return { ok: false, reason: "too_soon" };
+    if (at > nowMs + POSTPONE_LIMITS.maxMs) return { ok: false, reason: "too_far" };
+    return { ok: true, at };
+  };
+
+  // «بعد ساعة / ساعتين / N ساعات», «dans une heure / N heures».
+  const rel = s.match(/بعد (\d{1,3} )?(ساعه|ساعتين|ساعات)|dans (\d{1,3}|une) heures?/);
+  if (rel) {
+    const n = rel[2] === "ساعتين" ? 2 : rel[1] ? Number(rel[1]) : rel[3] && rel[3] !== "une" ? Number(rel[3]) : 1;
+    return check(nowMs + n * HOUR);
+  }
+
+  // Day.
+  let day: number | null = null;
+  let weekday: number | null = null;
+  if (/بعد (غدا|غد|غدوه|بكره)|apres demain|après demain/.test(s) || /apr[eè]s-demain/.test(raw)) day = d0 + 2 * DAY;
+  else if (/(^| )(غدا|غد|غدوه|اغدوه|بكره|بكرا)( |$)|demain/.test(s)) day = d0 + DAY;
+  else if (/(^| )(اليوم|الليله|العشيه اليوم)( |$)|aujourd|ce soir/.test(s)) day = d0;
+  else {
+    for (const [re, wd] of WEEKDAY_WORDS) if (re.test(s)) weekday = wd;
+  }
+
+  // Time: hh:mm / hh.mm / 7h / 7h30 (from the raw text), else a number with morning / evening words.
+  let hour: number | null = null;
+  let minute = 0;
+  let ampm: "am" | "pm" | null = null;
+  if (/مساء|العشيه|عشيه|الليل|ليلا|soir|pm|après-midi|apres midi|الظهر|بعد الظهر/.test(s)) ampm = "pm";
+  else if (/صباح|الصبح|صبح|matin|am( |$)/.test(s)) ampm = "am";
+  const hm = raw.match(/(\d{1,2})\s*(?::|h)\s*(\d{2})?(?!\d)/);
+  let dayOfMonth: number | null = null;
+  if (hm) {
+    hour = Number(hm[1]);
+    minute = hm[2] ? Number(hm[2]) : 0;
+    s = s.replace(new RegExp(`(^| )${hm[1]}( |$)`), " ");
+  }
+  const dom = s.match(/(?:^| )(?:يوم|le) (\d{1,2})(?!\d)/);
+  if (dom) {
+    dayOfMonth = Number(dom[1]);
+    s = s.replace(dom[0], " ");
+  }
+  const nums = (s.match(/\d{1,2}(?!\d)/g) ?? []).map(Number);
+  if (hour === null && nums.length) {
+    if (day === null && weekday === null && dayOfMonth === null && ampm === null && nums.length === 1 && !/ونص|و نص|et demi/.test(s)) {
+      dayOfMonth = nums[0]; // «24» alone: a day of this month
+    } else {
+      hour = nums[dayOfMonth === null && nums.length > 1 ? 1 : 0] ?? nums[0];
+      if (dayOfMonth === null && nums.length > 1) dayOfMonth = nums[0];
+    }
+  }
+  if (/ونص|و نص|et demie?/.test(s)) minute = 30;
+  if (hour !== null && (hour > 23 || minute > 59)) return { ok: false, reason: "unparsed" };
+
+  if (dayOfMonth !== null) {
+    if (dayOfMonth < 1 || dayOfMonth > 31) return { ok: false, reason: "unparsed" };
+    const now = new Date(nowMs);
+    let y = now.getUTCFullYear();
+    let m = now.getUTCMonth();
+    if (dayOfMonth < now.getUTCDate()) m += 1;
+    if (m > 11) {
+      m = 0;
+      y += 1;
+    }
+    const ms = Date.UTC(y, m, dayOfMonth);
+    if (new Date(ms).getUTCDate() !== dayOfMonth) return { ok: false, reason: "unparsed" };
+    day = ms;
+  }
+
+  const candidates = (h: number): number[] => {
+    if (ampm === "pm") return [h < 12 ? h + 12 : h];
+    if (ampm === "am") return [h === 12 ? 0 : h];
+    if (h >= 13) return [h];
+    // Not said: the choices inside working hours, earliest first.
+    const opts = [h, h + 12].filter((x) => x >= POSTPONE_LIMITS.workStart && x <= POSTPONE_LIMITS.workEnd);
+    return opts.length ? opts : [h];
+  };
+
+  const days: number[] = [];
+  if (day !== null) days.push(day);
+  else if (weekday !== null) {
+    const diff = (weekday - new Date(nowMs).getUTCDay() + 7) % 7;
+    days.push(d0 + diff * DAY);
+    if (diff === 0) days.push(d0 + 7 * DAY);
+  } else if (hour !== null) days.push(d0, d0 + DAY);
+  else return { ok: false, reason: "unparsed" };
+
+  const hours = hour === null ? [9] : candidates(hour);
+  let firstTooSoon = false;
+  for (const dd of days) {
+    for (const h of hours) {
+      const at = dd + h * HOUR + minute * MINUTE;
+      const r = check(at);
+      if (r.ok) return r;
+      if (r.reason === "too_soon") firstTooSoon = true;
+    }
+  }
+  // Nothing fits: say why (the first candidate decides).
+  const first = days[0] + hours[0] * HOUR + minute * MINUTE;
+  if (first < nowMs + POSTPONE_LIMITS.minMs - MINUTE && (day !== null || dayOfMonth !== null || firstTooSoon)) return { ok: false, reason: "too_soon" };
+  return check(first);
 }
