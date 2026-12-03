@@ -12,6 +12,7 @@ import {
   type BotRuleInput,
   type BotSettingsInput,
 } from "@/lib/whatsapp/bot-admin";
+import { checkUsageVideoFile, isUsageVideoPath, usageVideoPath } from "@/lib/automation/usage-video";
 import { callWaBot, type WaBotTestResult, type WaBotTestTurn } from "@/lib/whatsapp/wa-bot-client";
 
 export type BotActionResult = { ok: true } | { ok: false; error: string };
@@ -183,5 +184,74 @@ export async function testBotAction(turns: WaBotTestTurn[], customerName: string
     return { ok: true, result };
   } catch (error) {
     return fail(error, "تعذّر تشغيل التجربة.");
+  }
+}
+
+/* Section 12 (106): the product's usage video. The browser uploads straight to storage with a
+   signed upload URL (Netlify functions refuse large request bodies); the size is checked before
+   the upload and measured again on the stored object before it is saved on the product. */
+
+export async function createUsageVideoUploadAction(
+  productId: string,
+  file: { size: number; type: string },
+): Promise<{ ok: true; path: string; token: string } | { ok: false; error: string }> {
+  try {
+    await assertPermission(PERMISSIONS.manage_whatsapp_bot);
+    if (!UUID.test(productId)) return { ok: false, error: "منتج غير صالح." };
+    const bad = checkUsageVideoFile(file);
+    if (bad) return { ok: false, error: bad };
+    const path = usageVideoPath(productId, file.type);
+    const { data, error } = await createServiceClient().storage.from("public-assets").createSignedUploadUrl(path);
+    if (error || !data) return { ok: false, error: error?.message ?? "تعذّر تجهيز الرفع." };
+    return { ok: true, path: data.path, token: data.token };
+  } catch (error) {
+    return fail(error, "تعذّر تجهيز الرفع.");
+  }
+}
+
+export async function saveUsageVideoAction(productId: string, path: string): Promise<BotActionResult> {
+  try {
+    await assertPermission(PERMISSIONS.manage_whatsapp_bot);
+    if (!UUID.test(productId) || !isUsageVideoPath(productId, path)) return { ok: false, error: "ملف غير صالح." };
+    const supabase = createServiceClient();
+    const bucket = supabase.storage.from("public-assets");
+    const folder = path.slice(0, path.lastIndexOf("/"));
+    const name = path.slice(path.lastIndexOf("/") + 1);
+    const { data: list, error: listErr } = await bucket.list(folder, { search: name });
+    const obj = (list ?? []).find((o) => o.name === name);
+    if (listErr || !obj) return { ok: false, error: listErr?.message ?? "لم يُعثر على الملف المرفوع." };
+    const size = Number((obj.metadata as { size?: number } | null)?.size ?? 0);
+    const mime = String((obj.metadata as { mimetype?: string } | null)?.mimetype ?? "video/mp4");
+    const bad = checkUsageVideoFile({ size, type: mime });
+    if (bad) {
+      await bucket.remove([path]);
+      return { ok: false, error: bad };
+    }
+    const { data: pub } = bucket.getPublicUrl(path);
+    const { error } = await supabase
+      .from("products")
+      .update({ usage_video_url: pub.publicUrl, usage_video_bytes: size, usage_video_media_id: null })
+      .eq("id", productId);
+    if (error) return { ok: false, error: error.message };
+    revalidatePath("/admin/whatsapp/bot/products");
+    return { ok: true };
+  } catch (error) {
+    return fail(error, "تعذّر حفظ الفيديو.");
+  }
+}
+
+export async function removeUsageVideoAction(productId: string): Promise<BotActionResult> {
+  try {
+    await assertPermission(PERMISSIONS.manage_whatsapp_bot);
+    if (!UUID.test(productId)) return { ok: false, error: "منتج غير صالح." };
+    const { error } = await createServiceClient()
+      .from("products")
+      .update({ usage_video_url: null, usage_video_bytes: null, usage_video_media_id: null })
+      .eq("id", productId);
+    if (error) return { ok: false, error: error.message };
+    revalidatePath("/admin/whatsapp/bot/products");
+    return { ok: true };
+  } catch (error) {
+    return fail(error, "تعذّر حذف الفيديو.");
   }
 }

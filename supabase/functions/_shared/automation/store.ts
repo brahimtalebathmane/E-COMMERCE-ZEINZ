@@ -92,6 +92,11 @@ export interface AutomationStore {
   markCancelSource?(orderId: string, source: "customer" | "agent", note?: string | null): Promise<void>;
   afterCustomerCancel?(orderId: string): Promise<{ ok: boolean; agent_id: string | null; delivery_state: string | null }>;
   customerOrder?(conversationId: string): Promise<CustomerOrder | null>;
+  /** 106: the product's usage video for a chat / an order (null: none, or before 106). */
+  usageVideo?(productId: string, conversationId: string): Promise<UsageVideo | null>;
+  usageVideoOrder?(orderId: string): Promise<(UsageVideo & { order_sent: boolean }) | null>;
+  usageVideoMark?(orderId: string): Promise<boolean>;
+  messageStatus?(wamid: string): Promise<string | null>;
   postponedDueClaim?(limit: number): Promise<PostponedDue[]>;
   // phase 4 (101)
   dailyReport?(day: string): Promise<Record<string, unknown>>;
@@ -99,6 +104,8 @@ export interface AutomationStore {
   dailyReportV2?(day: string): Promise<Record<string, unknown> | null>;
   markReportSent?(day: string): Promise<boolean>;
 }
+
+export type UsageVideo = { product_id: string; name_ar: string; url: string; media_id: string | null; already_sent: boolean };
 
 async function call<T>(db: AutomationDb, fn: string, args: Record<string, unknown> = {}): Promise<T | null> {
   const { data, error } = await db.rpc(fn, args);
@@ -234,6 +241,20 @@ export function createAutomationStore(db: AutomationDb): AutomationStore {
     },
     async postponedDueClaim(limit) {
       return (await call<PostponedDue[]>(db, "automation_postponed_due_claim", { p_limit: limit })) ?? [];
+    },
+    async usageVideo(productId, conversationId) {
+      const r = await call<UsageVideo>(db, "automation_usage_video", { p_product: productId, p_conversation: conversationId });
+      return r?.url ? r : null;
+    },
+    async usageVideoOrder(orderId) {
+      const r = await call<UsageVideo & { order_sent: boolean }>(db, "automation_usage_video_order", { p_order: orderId });
+      return r?.url ? r : null;
+    },
+    async usageVideoMark(orderId) {
+      return (await call<boolean>(db, "automation_usage_video_mark", { p_order: orderId })) === true;
+    },
+    async messageStatus(wamid) {
+      return await call<string>(db, "automation_message_status", { p_wamid: wamid });
     },
     async dailyReport(day) {
       return (await call<Record<string, unknown>>(db, "automation_daily_report", { p_day: day })) ?? {};

@@ -217,6 +217,8 @@ export interface WhatsAppProvider {
   parseWebhook(rawBody: string): NormalizedEvent[];
   sendText(to: Recipient, text: string, opts?: SendOptions): Promise<SendResult>;
   sendImage(to: Recipient, imageUrl: string, caption?: string, opts?: SendOptions): Promise<SendResult>;
+  /** A video (≤ 16 MB) by provider media id when there is one, else by link. */
+  sendVideo?(to: Recipient, video: { url: string; mediaId?: string | null }, caption?: string, opts?: SendOptions): Promise<SendResult>;
   sendTemplate(to: Recipient, template: TemplateMessage, opts?: SendOptions): Promise<SendResult>;
   /** Reply buttons or a list (only inside the 24 h window). */
   sendInteractive?(to: Recipient, message: InteractiveMessage, opts?: SendOptions): Promise<SendResult>;

@@ -518,6 +518,12 @@ export function createYCloudProvider(config: YCloudConfig): WhatsAppProvider {
       return send(to, { type: "image", image }, opts);
     },
 
+    sendVideo(to, v, caption, opts) {
+      const video: Json = v.mediaId ? { id: v.mediaId } : { link: v.url };
+      if (caption?.trim()) video.caption = caption.trim();
+      return send(to, { type: "video", video }, opts);
+    },
+
     sendTemplate(to, t, opts) {
       const components: Json[] = [];
       if (t.headerImageUrl) {

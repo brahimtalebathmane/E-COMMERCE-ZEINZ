@@ -33,7 +33,7 @@ import { addUsage, callCostUsd, emptyUsage, readUsage, type UsageCounts } from "
 import { buildFacts, buildHistory, buildSystem, detectLanguage, imagesToShow, isNight, withHistoryBreakpoint, type FactsExtras } from "./prompt.ts";
 import { cleanReply, replyProblem } from "./reply-check.ts";
 import { adProductId, normalizeForMatch, productMentioned, productMessageNames } from "./rules-text.ts";
-import { CANCEL_TOOL, TOOLS, ToolRunner, type ToolEffects } from "./tools.ts";
+import { CANCEL_TOOL, TOOLS, ToolRunner, VIDEO_TOOL, type ToolEffects } from "./tools.ts";
 import type {
   AppClient,
   BotContext,
@@ -101,6 +101,10 @@ export type EngineAutomation = {
   cancel?: {
     order: (conversationId: string) => Promise<{ id: string; status: string; short_code: string | null; product_name: string } | null>;
     ask: (conversationId: string) => Promise<{ ok: boolean; messageId: string | null; reason?: string }>;
+  } | null;
+  /** Section 12 (usage_video_enabled): sends the product's usage video now; the result goes to the model. */
+  video?: {
+    send: (input: { conversationId: string; productId: string; to: { phone: string | null; userId: string | null }; language: string | null }) => Promise<{ ok: boolean; result: string }>;
   } | null;
 };
 
@@ -651,6 +655,7 @@ async function lockedRun(
   const autoHere = mayAutoSend(auto, conv.wa_id);
   const negotiation = auto.bot_negotiation_enabled && autoHere ? (deps.automation?.negotiation ?? null) : null;
   const cancelHooks = auto.customer_cancel_enabled && autoHere ? (deps.automation?.cancel ?? null) : null;
+  const videoHooks = auto.usage_video_enabled && autoHere ? (deps.automation?.video ?? null) : null;
   // The rule sentences replaced while a switch is on (103), only where the automation may act.
   const rules = autoHere ? applyRulePatches(ctx.rules, switchRulePatches(auto)) : ctx.rules;
   let cancelAsked = false;
@@ -667,7 +672,7 @@ async function lockedRun(
   }
   const history = withHistoryBreakpoint(buildHistory(ctx.messages, imageUrls));
   const extras = factsExtras(ctx, sentCount, conversationProduct(conv, ctx.rules, ctx.products));
-  extras.automationNotes = automationNotes(auto, autoHere, negotiation !== null, cancelHooks !== null);
+  extras.automationNotes = automationNotes(auto, autoHere, negotiation !== null, cancelHooks !== null, videoHooks !== null);
   const messages: Anthropic.MessageParam[] = [...history, { role: "system", content: buildFacts(conv, language, deps.now(), extras) }];
   const tools = new ToolRunner({
     dryRun: false,
@@ -681,7 +686,22 @@ async function lockedRun(
     log: deps.log,
     noReplyRefusal: () => noReplyRefusal(pending, firstContact, (ctx.orders ?? []).some((o) => o.status !== "cancelled")),
     extraTool: negotiation ? { name: negotiation.tool.name, run: (input) => negotiation.run(convId, conv.area ?? null, input) } : null,
-    extraTools: cancelHooks
+    extraTools: [
+      ...(videoHooks
+        ? [
+            {
+              name: VIDEO_TOOL.name,
+              run: async (input: Record<string, unknown>) => {
+                const productId = typeof input.product_id === "string" ? input.product_id.trim() : "";
+                if (!ctx.products.some((p) => p.id === productId)) return { ok: false, result: "No product with this id in the catalog." };
+                return videoHooks
+                  .send({ conversationId: convId, productId, to: { phone: conv.wa_id, userId: conv.wa_user_id }, language: conv.language ?? null })
+                  .catch(() => ({ ok: false, result: "The video could not be sent. Send the photo instead (send_product_image)." }));
+              },
+            },
+          ]
+        : []),
+      ...(cancelHooks
       ? [
           {
             name: CANCEL_TOOL.name,
@@ -697,7 +717,8 @@ async function lockedRun(
             },
           },
         ]
-      : [],
+      : []),
+    ],
   });
   let modelMs = 0;
   const model: ModelClient = {
@@ -715,7 +736,7 @@ async function lockedRun(
       settings,
       system: buildSystem(negotiation ? negotiation.rulesPatch(rules, auto) : rules, ctx.products),
       messages,
-      tools: [...TOOLS, ...(negotiation ? [negotiation.tool] : []), ...(cancelHooks ? [CANCEL_TOOL] : [])],
+      tools: [...TOOLS, ...(negotiation ? [negotiation.tool] : []), ...(cancelHooks ? [CANCEL_TOOL] : []), ...(videoHooks ? [VIDEO_TOOL] : [])],
     },
     tools,
     { ...deps, model },
@@ -1018,7 +1039,7 @@ function factsExtras(
 }
 
 /** Facts lines for the switches that change what the bot says (none while they are off). */
-export function automationNotes(auto: AutomationSettings, here: boolean, negotiation: boolean, cancel = false): string[] {
+export function automationNotes(auto: AutomationSettings, here: boolean, negotiation: boolean, cancel = false, video = false): string[] {
   if (!here) return [];
   const notes: string[] = [];
   if (auto.interior_fee_enabled) {
@@ -1034,6 +1055,9 @@ export function automationNotes(auto: AutomationSettings, here: boolean, negotia
   }
   if (cancel) {
     notes.push("A customer who clearly wants to cancel an order not yet delivered: call request_order_cancellation (not handoff_to_human). A delivered order (return, complaint): handoff_to_human.");
+  }
+  if (video) {
+    notes.push("A customer who asks for a video or how to use the product: call send_product_video (the product's usage video). After create_order, the shop sends the usage video before the summary itself: never call send_product_video for that.");
   }
   return notes;
 }

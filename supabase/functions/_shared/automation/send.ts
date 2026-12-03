@@ -11,7 +11,7 @@ import type { InteractiveMessage, InteractiveSpec, Recipient, SendResult, Templa
 import { fitsButtons, fitsRows, LIMITS, mayAutoSend, type AutomationSettings } from "./logic.ts";
 
 export type SendDeps = {
-  provider: Pick<WhatsAppProvider, "sendText"> & Partial<Pick<WhatsAppProvider, "sendInteractive" | "sendTemplate">>;
+  provider: Pick<WhatsAppProvider, "sendText"> & Partial<Pick<WhatsAppProvider, "sendInteractive" | "sendTemplate" | "sendVideo">>;
   recordOutbound: (payload: Record<string, unknown>) => Promise<string | null>;
   now: () => number;
   log: (message: string, fields?: Record<string, unknown>) => void;

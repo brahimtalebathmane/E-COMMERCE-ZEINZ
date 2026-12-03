@@ -40,8 +40,10 @@ const PHONE_B = "22236000102";
 /** More customers (one open order per chat): whitelisted in beforeEach. */
 const CUSTOMERS = ["22236000003", "22236000004", "22236000005"];
 let seq = 0;
+/** The fake WhatsApp reports a video as sent after 30 ms (false: never, the summary waits out its limit). */
+let videoStatusComes = true;
 
-type Sent = { kind: "text" | "image" | "interactive" | "template"; to: string; body: string; interactive?: InteractiveMessage; template?: TemplateMessage };
+type Sent = { kind: "text" | "image" | "interactive" | "template" | "video"; to: string; body: string; interactive?: InteractiveMessage; template?: TemplateMessage };
 let sent: Sent[] = [];
 let modelSteps: Anthropic.ContentBlock[][] = [];
 let modelRequests: Anthropic.MessageCreateParamsNonStreaming[] = [];
@@ -78,6 +80,12 @@ const provider = {
   async sendImage(r: Recipient, url: string, caption?: string) {
     sent.push({ kind: "image", to: to(r), body: `${url}|${caption}` });
     return ok();
+  },
+  async sendVideo(r: Recipient, v: { url: string; mediaId?: string | null }, caption?: string) {
+    sent.push({ kind: "video", to: to(r), body: `${v.url}|${caption}` });
+    const res = ok();
+    if (videoStatusComes) setTimeout(() => void db.query(`select public.wa_apply_message_status($1, null, 'sent', now(), null)`, [res.wamid]).catch(() => undefined), 30);
+    return res;
   },
   async sendInteractive(r: Recipient, m: InteractiveMessage) {
     sent.push({ kind: "interactive", to: to(r), body: m.body, interactive: m });
@@ -190,6 +198,7 @@ before(async () => {
     now: () => Date.now(),
     log: () => {},
     siteUrl: "https://example.test",
+    videoWaitMs: 400,
     extend: extendAutomation,
   });
   bot = {
@@ -720,4 +729,200 @@ test("staff postponement (103): the push goes once at its time, with or without 
   assert.equal(alerts.filter((a) => a.startsWith("حان موعد الطلب المؤجل #A")).length, 1);
   await runtime.handlers.tick();
   assert.equal(alerts.filter((a) => a.startsWith("حان موعد الطلب المؤجل")).length, 1, "never again");
+});
+
+test("usage video (106): before the summary (summary last), on request in the chat, not twice, French caption, the wait has a limit", async () => {
+  await db.query(`update public.products set usage_video_url = 'https://cdn.test/use.mp4', usage_video_bytes = 4000000 where id = $1`, [productId]);
+  try {
+    // Off: no video, exactly as before.
+    const off = await orderFrom(CUSTOMERS[0], "عرفات");
+    assert.ok(!sent.some((s) => s.kind === "video"));
+    assert.equal((await one<{ v: boolean }>(`select usage_video_sent as v from public.orders where id = $1`, [off.orderId])).v, false);
+
+    await db.query(`update public.automation_settings set usage_video_enabled = true`);
+    await runtime.handlers.tick();
+
+    // On: the video with its caption, then the summary; the order is marked.
+    sent = [];
+    const o = await orderFrom(CUSTOMERS[1], "تفرغ زينة");
+    const mine = sent.filter((s) => s.to === CUSTOMERS[1]);
+    const vi = mine.findIndex((s) => s.kind === "video");
+    const si = mine.findIndex((s) => s.kind === "interactive");
+    assert.ok(vi >= 0 && si > vi, `video then summary: ${mine.map((s) => s.kind).join(",")}`);
+    assert.equal(mine[vi].body, "https://cdn.test/use.mp4|طريقة الاستخدام");
+    const row = await one<{ v: boolean; at: string | null }>(`select usage_video_sent as v, usage_video_sent_at as at from public.orders where id = $1`, [o.orderId]);
+    assert.equal(row.v, true);
+    assert.ok(row.at);
+
+    // In the chat, on request: the tool is offered and sends the video; then the order does not send it again.
+    sent = [];
+    modelRequests = [];
+    const m = await cleanNegotiationChat(CUSTOMERS[2], "عندكم فيديو؟");
+    modelSteps = [[tool("send_product_video", { product_id: productId })], [text("هذا فيديو طريقة الاستخدام 👆")]];
+    await runBot(m, bot);
+    assert.ok(modelRequests[0]?.tools?.some((t) => t.name === "send_product_video"), "the tool while on");
+    assert.equal(sent.filter((s) => s.to === CUSTOMERS[2] && s.kind === "video").length, 1);
+    sent = [];
+    const m2 = await nextTurn(CUSTOMERS[2], "عرفات");
+    modelSteps = [[tool("create_order", { product_id: productId, quantity: 1, area: "عرفات", summary_confirmed: true })], [text("شكراً ✅")]];
+    await runBot(m2, bot);
+    assert.equal(sent.filter((s) => s.to === CUSTOMERS[2] && s.kind === "video").length, 0, "not sent twice");
+    assert.ok(sent.some((s) => s.to === CUSTOMERS[2] && s.kind === "interactive"), "the summary");
+    const o2 = await one<{ v: boolean }>(`select usage_video_sent as v from public.orders where wa_conversation_id = $1 and deleted_at is null order by created_at desc limit 1`, [m2.conversationId]);
+    assert.equal(o2.v, true, "the order still counts as with video");
+
+    // French chat: «Mode d'emploi». No status from WhatsApp: the summary still goes, after the limit.
+    await db.query(`update public.orders set deleted_at = now() where deleted_at is null`);
+    videoStatusComes = false;
+    sent = [];
+    const fr = await cleanNegotiationChat(CUSTOMER, "Cité Plage", "fr");
+    modelSteps = [[tool("create_order", { product_id: productId, quantity: 1, area: "Tevragh Zeina", summary_confirmed: true })], [text("Merci ✅")]];
+    const t0 = Date.now();
+    await runBot(fr, bot);
+    const frSent = sent.filter((s) => s.to === CUSTOMER);
+    assert.equal(frSent[0]?.kind, "video");
+    assert.equal(frSent[0]?.body, "https://cdn.test/use.mp4|Mode d'emploi");
+    assert.ok(frSent.some((s) => s.kind === "interactive"), "the summary after the wait");
+    assert.ok(Date.now() - t0 >= 380, "waited for the limit");
+  } finally {
+    videoStatusComes = true;
+    await db.query(`update public.products set usage_video_url = null, usage_video_bytes = null where id = $1`, [productId]);
+    await db.query(`update public.automation_settings set usage_video_enabled = false`);
+    await runtime.handlers.tick();
+  }
+});
+
+test("E2E — final simulation, every switch on (test mode, whitelisted numbers): the seven cases of the brief", async () => {
+  await db.query(`update public.products set bot_last_price = 1100, usage_video_url = 'https://cdn.test/use.mp4', usage_video_bytes = 4000000 where id = $1`, [productId]);
+  await db.query(`update public.automation_settings set bot_negotiation_enabled = true, customer_cancel_enabled = true, usage_video_enabled = true,
+                    area_list_enabled = true, upsell_buttons_enabled = true, max_open_orders_per_agent = 5`);
+  await runtime.handlers.tick();
+  const latestOrder = async (conversationId: string) =>
+    one<{ id: string; c: string; t: number; u: number; v: boolean; st: string; dc: number | null }>(
+      `select id, short_code as c, total_price::float as t, unit_price::float as u, usage_video_sent as v, status as st, delivery_cost::float as dc
+         from public.orders where wa_conversation_id = $1 and deleted_at is null order by created_at desc limit 1`,
+      [conversationId],
+    );
+  const confirmTap = (conversationId: string, waId: string, orderId: string) =>
+    runtime.handlers.button({ conversationId, waId, payload: encodePayload({ kind: "confirm", orderId, choice: "ok" }) });
+  try {
+    await bothAgentsStart();
+
+    // 1. Arabic customer: «واعر» → asked where → «عرفات» → the discount with its reason → video → summary (last) → confirm.
+    let m = await cleanNegotiationChat(CUSTOMER, "واعر");
+    modelSteps = [[tool("check_price_offer", { product_id: productId })], [text("أين أنت؟ في نواكشوط أم في الداخل؟ حتى أعرف هل أستطيع أن أخفض لك السعر")]];
+    await runBot(m, bot);
+    assert.match(lastToolResult(), /ask_location/);
+    sent = [];
+    m = await nextTurn(CUSTOMER, "عرفات");
+    modelSteps = [
+      [tool("check_price_offer", { product_id: productId, area: "عرفات" })],
+      [tool("create_order", { product_id: productId, quantity: 1, area: "عرفات", summary_confirmed: true })],
+      [text("بما أنك في عرفات، سنخفض لك السعر إلى 1100 أوقية")],
+    ];
+    await runBot(m, bot);
+    assert.match(JSON.stringify(modelRequests.at(-2)?.messages.at(-1)), /بما أنك في عرفات، سنخفض لك السعر إلى 1100 أوقية، لأننا أصلاً ندفع/);
+    const ar = sent.filter((s) => s.to === CUSTOMER);
+    const arVideo = ar.findIndex((s) => s.kind === "video");
+    const arSummary = ar.findIndex((s) => s.kind === "interactive");
+    assert.ok(arVideo >= 0 && arSummary > arVideo, `1: video then summary (${ar.map((s) => s.kind).join(",")})`);
+    assert.equal(arSummary, ar.length - 1, "1: the summary is the last message");
+    assert.match(ar[arSummary].body, /\*1100 أوقية\*/);
+    const o1 = await latestOrder(m.conversationId);
+    assert.equal(await confirmTap(m.conversationId, CUSTOMER, o1.id), "confirmed");
+    assert.deepEqual([(await latestOrder(m.conversationId)).st, o1.u, o1.v], ["confirmed", 1100, true], "1: confirmed at 1100, with the video");
+
+    // 2. French customer: every automatic message in French (video caption, summary, confirmation).
+    sent = [];
+    m = await cleanNegotiationChat(CUSTOMERS[1], "Bonjour, je prends", "fr");
+    modelSteps = [[tool("create_order", { product_id: productId, quantity: 1, area: "Tevragh Zeina", summary_confirmed: true })], [text("Merci ✅")]];
+    await runBot(m, bot);
+    const o2 = await latestOrder(m.conversationId);
+    assert.equal(await confirmTap(m.conversationId, CUSTOMERS[1], o2.id), "confirmed");
+    const fr = sent.filter((s) => s.to === CUSTOMERS[1]);
+    assert.ok(fr.length >= 3, `2: ${fr.map((s) => s.kind).join(",")}`);
+    assert.equal(fr[0].body, "https://cdn.test/use.mp4|Mode d'emploi");
+    for (const s of fr) assert.ok(!/[؀-ۿ]/.test(s.body), `2: French only — ${s.body}`);
+
+    // 3. Interior customer: no discount, the customer pays the product only, the station fee is our cost.
+    sent = [];
+    m = await cleanNegotiationChat(CUSTOMERS[2], "غالي");
+    modelSteps = [[tool("check_price_offer", { product_id: productId, area: "كيفة" })], [text("التوصيل إليك مجاني")]];
+    await runBot(m, bot);
+    assert.match(lastToolResult(), /interior_no_discount/);
+    m = await nextTurn(CUSTOMERS[2], "كيفة");
+    modelSteps = [[tool("create_order", { product_id: productId, quantity: 1, area: "كيفة", summary_confirmed: true })], [text("شكراً ✅")]];
+    await runBot(m, bot);
+    const o3 = await latestOrder(m.conversationId);
+    assert.deepEqual([o3.t, o3.dc], [1200, 100], "3: product price only; station fee 100 as our cost");
+    assert.match(sent.find((s) => s.to === CUSTOMERS[2] && s.kind === "interactive")?.body ?? "", /محطة النقل خلال ساعات/);
+    // The customer taps «تعديل الطلب»: the chat waits for a person (an open problem in the report).
+    await runtime.handlers.button({ conversationId: m.conversationId, waId: CUSTOMERS[2], payload: encodePayload({ kind: "confirm", orderId: o3.id, choice: "edit" }) });
+
+    // 4. One agent, three interleaved orders: the amount goes to the order he replied to.
+    sent = [];
+    m = await cleanNegotiationChat(CUSTOMERS[0], "عرفات");
+    modelSteps = [[tool("create_order", { product_id: productId, quantity: 1, area: "عرفات", summary_confirmed: true })], [text("شكراً ✅")]];
+    await runBot(m, bot);
+    const o4 = await latestOrder(m.conversationId);
+    const conv4 = m.conversationId;
+    assert.equal(await confirmTap(conv4, CUSTOMERS[0], o4.id), "confirmed");
+    await runtime.handlers.tick();
+    for (const id of [o1.id, o2.id, o4.id]) assert.equal(await agentSays(PHONE_A, "أقبل", encodePayload({ kind: "agent", orderId: id, action: "acc" })), "won");
+    assert.equal(await agentSays(PHONE_A, "تم التسليم", encodePayload({ kind: "agent", orderId: o2.id, action: "dl" })), "amount_question");
+    sent = [];
+    const w2 = await agentWamid(PHONE_A, o2.id);
+    const am = await ingest(PHONE_A, "1300", { reply_to_wamid: w2 });
+    assert.equal(await runtime.handlers.agentMessage({ conversationId: am.conversationId, messageId: am.messageId, waId: PHONE_A, payload: null }), "confirm_amount");
+    const amount = lastButtons(PHONE_A);
+    assert.match(amount.body, new RegExp(`^1300 أوقية لطلب #${o2.c}، `));
+    alerts = [];
+    assert.equal(await agentSays(PHONE_A, "تأكيد", amount.ids[0]), "delivered");
+    assert.ok(alerts.some((a) => a.startsWith(`✅ تم تسليم #${o2.c}`) && a.includes("1300")), "4: the delivered push");
+    assert.deepEqual((await q<{ t: number }>(`select total_price::float as t from public.orders where id = any($1) order by total_price`, [[o1.id, o4.id]])).map((r) => r.t), [1100, 1200], "4: the others untouched");
+
+    // 5. Customer cancel after the agent accepted: two buttons, cancelled, the agent told.
+    sent = [];
+    alerts = [];
+    m = await nextTurn(CUSTOMERS[0], "ألغوا طلبي من فضلكم");
+    modelSteps = [[tool("request_order_cancellation", { reason: "غيّر رأيه" })], [text("حسناً 🌷")]];
+    await runBot(m, bot);
+    const cancelQ = lastButtons(CUSTOMERS[0]);
+    assert.equal(await runtime.handlers.button({ conversationId: conv4, waId: CUSTOMERS[0], payload: cancelQ.ids[0] }), "cancelled");
+    assert.ok(sent.some((s) => s.to === PHONE_A && s.body.startsWith(`❌ أُلغي الطلب #${o4.c}`)), "5: the agent is told");
+    assert.ok(alerts.some((a) => a.includes("الزبون ألغى")), "5: the team is told");
+
+    // 6. Staff postponement of order 1: the due push goes exactly once.
+    const pp = await one<{ r: { ok: boolean } }>(`select public.order_staff_postpone($1, now() + interval '2 hours', null) as r`, [o1.id]);
+    assert.equal(pp.r.ok, true);
+    await db.query(`update public.orders set postponed_until = now() - interval '1 minute' where id = $1`, [o1.id]);
+    alerts = [];
+    await Promise.all([runtime.handlers.tick(), runtime.handlers.tick()]);
+    await runtime.handlers.tick();
+    assert.equal(alerts.filter((a) => a.startsWith(`حان موعد الطلب المؤجل #${o1.c}`)).length, 1, "6: once");
+
+    // 7. The report: the day's summary, the open problems and the staff errors of this run; the owner's message with its link.
+    const rep = (await one<{ r: Record<string, any> }>(`select public.automation_daily_report_v2(current_date) as r`)).r;
+    assert.ok(rep.summary.orders >= 4 && rep.summary.delivered >= 1 && rep.summary.cancelled >= 1, JSON.stringify(rep.summary));
+    assert.ok(rep.problems.needs_attention.some((c: { conversation_id: string }) => c.conversation_id), "7: the chat waiting for a person");
+    assert.ok(rep.problems.overdue_postponed.some((o: { id: string }) => o.id === o1.id), "7: the overdue postponement");
+    assert.ok(rep.staff.price_edits.some((p: { id: string; new_total: number; by: string }) => p.id === o2.id && Number(p.new_total) === 1300 && p.by === "Ali"), "7: the price edit, by whom");
+    assert.ok(rep.cancellations.list.some((c: { id: string; note: string }) => c.id === o4.id && c.note === "ألغاه الزبون عبر واتساب"), "7: the cancel with its note");
+    assert.ok(rep.agents.some((a: { name: string; delivered: number; accepted: number }) => a.name === "Ali" && a.delivered >= 1 && a.accepted >= 3), "7: per agent");
+    const video = (await one<{ r: Array<{ with_video: number }> }>(`select public.automation_report_video(current_date) as r`)).r;
+    assert.ok(video.length === 1 && video[0].with_video >= 3, "7: the video comparison");
+    await db.query(`update public.automation_settings set daily_report_enabled = true, owner_report_phone = $1, daily_report_hour = 0, last_report_on = null`, [STRANGER]);
+    sent = [];
+    await runtime.handlers.tick();
+    const owner = sent.find((s) => s.to === STRANGER && s.body.includes("ملخص اليوم"));
+    assert.ok(owner, "7: the owner's message");
+    assert.match(owner.body, /⚠️ مشاكل مفتوحة: \d+/);
+    assert.match(owner.body, /أخطاء وتأخيرات الفريق: \d+/);
+    assert.match(owner.body, /https:\/\/example\.test\/admin\/whatsapp\/report\?day=/);
+  } finally {
+    await db.query(`update public.products set bot_last_price = null, usage_video_url = null, usage_video_bytes = null where id = $1`, [productId]);
+    await db.query(`update public.automation_settings set bot_negotiation_enabled = false, customer_cancel_enabled = false, usage_video_enabled = false,
+                      area_list_enabled = false, upsell_buttons_enabled = false, daily_report_enabled = false, owner_report_phone = null, last_report_on = null`);
+    await runtime.handlers.tick();
+  }
 });

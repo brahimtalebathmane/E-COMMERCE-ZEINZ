@@ -12,7 +12,7 @@ export function AutomationSettingsForm({ settings, whitelist }: { settings: Auto
   const [pending, start] = useTransition();
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [switches, setSwitches] = useState<Record<AutomationSwitch, boolean>>(
-    Object.fromEntries(AUTOMATION_SWITCHES.map((s) => [s.key, settings[s.key] === true])) as Record<AutomationSwitch, boolean>,
+    Object.fromEntries(AUTOMATION_SWITCHES.filter((s) => s.key in settings).map((s) => [s.key, settings[s.key] === true])) as Record<AutomationSwitch, boolean>,
   );
   const [testMode, setTestMode] = useState(settings.test_mode);
   const [nums, setNums] = useState({
@@ -80,9 +80,9 @@ export function AutomationSettingsForm({ settings, whitelist }: { settings: Auto
       </AdminCard>
 
       <AdminCard>
-        <h2 className="mb-3 font-semibold">المفاتيح (فعّلها واحداً واحداً: A ثم D ثم E/F ثم إلغاء الزبون ثم C ثم G)</h2>
+        <h2 className="mb-3 font-semibold">المفاتيح (فعّلها واحداً واحداً: A ثم D ثم E/F ثم إلغاء الزبون ثم C ثم الفيديو ثم G)</h2>
         <div className="space-y-3">
-          {AUTOMATION_SWITCHES.map((s) => (
+          {AUTOMATION_SWITCHES.filter((s) => s.key in settings).map((s) => (
             <label key={s.key} className="flex items-start gap-3">
               <input
                 type="checkbox"

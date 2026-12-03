@@ -4,7 +4,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { AdminBadge, AdminButton, AdminCard, AdminEmptyState, AdminInput, AdminTextarea } from "@/components/admin/ui";
-import { saveBotLastPriceAction, saveBotProductAction } from "../actions";
+import { createClient } from "@/lib/supabase/client";
+import { checkUsageVideoFile } from "@/lib/automation/usage-video";
+import { createUsageVideoUploadAction, removeUsageVideoAction, saveBotLastPriceAction, saveBotProductAction, saveUsageVideoAction } from "../actions";
 
 export type BotProductRow = {
   id: string;
@@ -21,7 +23,76 @@ export type BotProductRow = {
   bot_sort_order: number;
   /** Automation C (100): lowest price the bot may agree to; null = no negotiation. */
   bot_last_price?: number | string | null;
+  /** Section 12 (106): undefined before the migration. */
+  usage_video_url?: string | null;
+  usage_video_bytes?: number | string | null;
 };
+
+/** The usage video: MP4 ≤ 16 MB, uploaded straight to storage, measured again before it is saved. */
+function UsageVideo({ row }: { row: BotProductRow }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  if (row.usage_video_url === undefined) return null;
+
+  const upload = async (file: File) => {
+    const bad = checkUsageVideoFile(file);
+    if (bad) return setMsg({ ok: false, text: bad });
+    setBusy(true);
+    setMsg({ ok: true, text: "جارٍ الرفع…" });
+    try {
+      const prep = await createUsageVideoUploadAction(row.id, { size: file.size, type: file.type });
+      if (!prep.ok) return setMsg({ ok: false, text: prep.error });
+      const { error } = await createClient().storage.from("public-assets").uploadToSignedUrl(prep.path, prep.token, file, { contentType: file.type });
+      if (error) return setMsg({ ok: false, text: error.message });
+      const saved = await saveUsageVideoAction(row.id, prep.path);
+      if (!saved.ok) return setMsg({ ok: false, text: saved.error });
+      setMsg({ ok: true, text: "تم حفظ الفيديو." });
+      router.refresh();
+    } finally {
+      setBusy(false);
+    }
+  };
+  const remove = async () => {
+    setBusy(true);
+    const r = await removeUsageVideoAction(row.id);
+    setBusy(false);
+    setMsg(r.ok ? { ok: true, text: "حُذف الفيديو." } : { ok: false, text: r.error });
+    if (r.ok) router.refresh();
+  };
+
+  return (
+    <div className="space-y-1 rounded-xl border border-[var(--border)] p-3 text-sm">
+      <p className="font-semibold">فيديو طريقة الاستخدام</p>
+      <p className="text-xs text-[var(--muted)]">
+        MP4 حتى 16 ميغابايت. يُرسل قبل ملخص الطلب، وعند طلب الزبون فيديو، فقط عند تفعيل مفتاح «فيديو طريقة الاستخدام» في الأتمتة.
+      </p>
+      {row.usage_video_url ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <a href={row.usage_video_url} target="_blank" rel="noreferrer" className="text-[var(--accent)] underline">
+            مشاهدة الفيديو
+          </a>
+          {row.usage_video_bytes ? <span className="text-xs text-[var(--muted)]">{(Number(row.usage_video_bytes) / 1024 / 1024).toFixed(1)} ميغابايت</span> : null}
+          <button type="button" onClick={remove} disabled={busy} className="text-xs text-[var(--danger)] underline">
+            حذف
+          </button>
+        </div>
+      ) : null}
+      <input
+        type="file"
+        accept="video/mp4,video/3gpp"
+        disabled={busy}
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = "";
+          if (f) void upload(f);
+        }}
+        className="block text-xs"
+      />
+      {msg ? <p className={`text-xs ${msg.ok ? "text-[var(--muted)]" : "text-[var(--danger)]"}`}>{msg.text}</p> : null}
+    </div>
+  );
+}
 
 function ProductCard({ row }: { row: BotProductRow }) {
   const router = useRouter();
@@ -107,6 +178,7 @@ function ProductCard({ row }: { row: BotProductRow }) {
             value={lastPrice}
             onChange={(e) => setLastPrice(e.target.value)}
           />
+          <UsageVideo row={row} />
           <div className="flex items-center gap-3">
             <AdminButton onClick={save} disabled={pending || (!dirty && !lastDirty)}>
               {pending ? "جارٍ الحفظ…" : "حفظ"}

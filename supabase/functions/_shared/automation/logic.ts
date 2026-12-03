@@ -31,6 +31,8 @@ export type AutomationSettings = {
   negotiation_rule_patches: Array<{ find: string; replace: string }>;
   /** Section 5 (103): the customer may cancel by WhatsApp (two buttons). */
   customer_cancel_enabled: boolean;
+  /** Section 12 (106): the product's usage video before the order summary, and on request. */
+  usage_video_enabled: boolean;
   /** Section 6.4 (103): an agent holding this many open orders gets no new offer (null = no limit). */
   max_open_orders_per_agent: number | null;
   /** Rule sentences replaced while a switch is on: { customer_cancel: [{find, replace}], … } (103). */
@@ -65,6 +67,7 @@ export const AUTOMATION_OFF: AutomationSettings = {
   negotiation_rule_text: null,
   negotiation_rule_patches: [],
   customer_cancel_enabled: false,
+  usage_video_enabled: false,
   max_open_orders_per_agent: 5,
   switch_rule_patches: {},
   daily_report_enabled: false,
@@ -107,6 +110,7 @@ export function readSettings(raw: unknown): AutomationSettings {
         )
       : [],
     customer_cancel_enabled: bool("customer_cancel_enabled", false),
+    usage_video_enabled: bool("usage_video_enabled", false),
     max_open_orders_per_agent: r.max_open_orders_per_agent === null ? null : num("max_open_orders_per_agent", 5),
     switch_rule_patches: readPatchMap(r.switch_rule_patches),
     daily_report_enabled: bool("daily_report_enabled", false),

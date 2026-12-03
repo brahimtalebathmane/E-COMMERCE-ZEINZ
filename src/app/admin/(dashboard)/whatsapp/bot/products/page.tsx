@@ -23,6 +23,17 @@ export default async function BotProductsPage() {
         .order("bot_sort_order", { ascending: true })
         .order("name_ar", { ascending: true })
     : { data: [], error: null };
+  // 106: the usage video, read apart so the page works before the migration (null = not available yet).
+  const ids = (data ?? []).map((r) => String(r.id));
+  const videos = ids.length
+    ? await supabase.from("products").select("id, usage_video_url, usage_video_bytes").in("id", ids)
+    : { data: [], error: null };
+  const videoById = videos.error ? null : new Map((videos.data ?? []).map((v) => [String(v.id), v]));
+  const rows = (data ?? []).map((r) => ({
+    ...r,
+    usage_video_url: videoById ? (videoById.get(String(r.id))?.usage_video_url ?? null) : undefined,
+    usage_video_bytes: videoById ? (videoById.get(String(r.id))?.usage_video_bytes ?? null) : undefined,
+  }));
 
   return (
     <div className="space-y-6">
@@ -36,7 +47,7 @@ export default async function BotProductsPage() {
           <p className="text-sm text-[var(--danger)]">تعذّر تحميل المنتجات.</p>
         </AdminCard>
       ) : (
-        <BotProductsView rows={(data ?? []) as BotProductRow[]} />
+        <BotProductsView rows={rows as BotProductRow[]} />
       )}
     </div>
   );

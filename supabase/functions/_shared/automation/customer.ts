@@ -21,11 +21,15 @@ import { autoSend, type AutoResult, type SendDeps } from "./send.ts";
 import { t, type Lang } from "./texts.ts";
 import type { AutomationStore } from "./store.ts";
 import { notifyAgentCancelled } from "./agents.ts";
+import { usageVideoBeforeSummary } from "./video.ts";
 
 export type CustomerDeps = SendDeps & {
   store: AutomationStore;
   app: AppClient;
   upsellRespond?: (eventId: string, accept: boolean) => Promise<UpsellAnswer>;
+  /** Section 12: the usage video's wait (tests pass a fast sleep / a short wait). */
+  sleep?: (ms: number) => Promise<void>;
+  videoWaitMs?: number;
 };
 
 /** The customer service window, with the same 10-minute margin as the rest of the code. */
@@ -67,6 +71,11 @@ export async function sendOrderConfirmation(
   }
   const lang = langOf(c.language);
   const b = t(lang).buttons;
+  // Section 12: the usage video goes first; the summary waits for it (sent, or 10 s).
+  if (reminder === 0 && settings.usage_video_enabled) {
+    const v = await usageVideoBeforeSummary(orderId, { phone: c.wa_id, userId: c.wa_user_id }, c.language, settings, deps);
+    if (v !== "none" && v !== "off") deps.log("automation: usage video before the summary", { orderId, result: v });
+  }
   const r = await autoSend(
     {
       to: { phone: c.wa_id, userId: c.wa_user_id },

@@ -173,6 +173,14 @@ export const CANCEL_TOOL: Anthropic.Tool = {
   input_schema: { type: "object", properties: { reason: { type: "string", description: "The customer's reason in a few words, if they gave one." } } },
 };
 
+/** Section 12 (usage_video_enabled): the product's usage video, on request. */
+export const VIDEO_TOOL: Anthropic.Tool = {
+  name: "send_product_video",
+  description:
+    "The customer asks for a video of the product or how to use it. Sends the product's usage video now (caption «طريقة الاستخدام»). If the product has no video, the result says so: then send the photo.",
+  input_schema: { type: "object", properties: { product_id: { type: "string", description: "The product's id from the catalog." } }, required: ["product_id"] },
+};
+
 type Outcome = { ok: boolean; result: string };
 
 const ALREADY_ORDERED = "Already ordered in this conversation. Do not create it again. If the customer wants a change, call handoff_to_human.";

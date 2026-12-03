@@ -8,6 +8,7 @@ import type { AutomationHandlers } from "../bot/handler.ts";
 import type { AppClient, BotStore } from "../bot/types.ts";
 import type { WhatsAppProvider } from "../provider/types.ts";
 import { handleCustomerButton, sendCancelQuestion, sendOrderConfirmation, type CustomerDeps } from "./customer.ts";
+import { sendChatVideo } from "./video.ts";
 import { AUTOMATION_OFF, type AutomationSettings } from "./logic.ts";
 import type { AutomationDb, AutomationStore } from "./store.ts";
 import { runAutomationTick, type TickDeps } from "./tick.ts";
@@ -25,6 +26,9 @@ export type RuntimeDeps = {
   log: (message: string, fields?: Record<string, unknown>) => void;
   /** The admin panel's address (links in the owner's report). */
   siteUrl?: string;
+  /** Section 12: the wait for the usage video's "sent" status (tests shorten it). */
+  sleep?: (ms: number) => Promise<void>;
+  videoWaitMs?: number;
   /** Phase modules (agents, negotiation, report) plug in here. */
   extend?: (base: AutomationRuntime) => Partial<AutomationRuntime>;
 };
@@ -62,6 +66,8 @@ export function createAutomationRuntime(deps: RuntimeDeps): AutomationRuntime {
     now: deps.now,
     log: deps.log,
     upsellRespond: deps.botStore.upsellRespond?.bind(deps.botStore),
+    sleep: deps.sleep,
+    videoWaitMs: deps.videoWaitMs,
   };
 
   const runtime: AutomationRuntime = {
@@ -83,6 +89,9 @@ export function createAutomationRuntime(deps: RuntimeDeps): AutomationRuntime {
           const r = await sendCancelQuestion(conversationId, await settings(), customer);
           return { ok: r.ok, messageId: r.messageId, reason: r.reason };
         },
+      },
+      video: {
+        send: async (input) => sendChatVideo(input, await settings(), customer),
       },
     },
     handlers: {

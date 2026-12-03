@@ -23,7 +23,7 @@ type Report = {
   agents: Array<{ id: string; name: string; accepted: number; delivered: number; cancelled: number; no_answer: number; postponed: number; cash_due: number; fees_due: number }>;
   cancellations: { by_reason: Record<string, number>; list: Row[] };
   negotiation: Array<{ product_id: string; product_name: string; orders: number; avg_discount: number }>;
-  video?: Array<{ product_name: string; with_video: number; with_video_delivered: number; without_video: number; without_video_delivered: number }>;
+  video?: Array<{ product_name: string; with_video: number; with_video_confirmed: number; with_video_delivered: number; without_video: number; without_video_confirmed: number; without_video_delivered: number }>;
 };
 
 const REASON: Record<string, string> = { ...Object.fromEntries(CANCEL_REASONS.map((r) => [r.code, r.title])), unknown: "غير محدد" };
@@ -88,8 +88,13 @@ export default async function DailyReportPage({ searchParams }: { searchParams: 
   const sp = await searchParams;
   const today = new Date().toISOString().slice(0, 10);
   const day = typeof sp.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(sp.day) ? sp.day : today;
-  const { data, error } = await createServiceClient().rpc("automation_daily_report_v2", { p_day: day });
-  const r = data as Report | null;
+  const supabase = createServiceClient();
+  const [{ data, error }, video] = await Promise.all([
+    supabase.rpc("automation_daily_report_v2", { p_day: day }),
+    // 106 (section 7); before 106 the section says there is no data.
+    supabase.rpc("automation_report_video", { p_day: day }),
+  ]);
+  const r = data ? ({ ...(data as Report), video: video.error ? [] : ((video.data ?? []) as Report["video"]) } as Report) : null;
 
   return (
     <div className="space-y-6">
@@ -248,7 +253,8 @@ function ReportBody({ r }: { r: Report }) {
               <li key={v.product_name} className="flex flex-wrap justify-between gap-2">
                 <span>{v.product_name}</span>
                 <span className="tabular-nums">
-                  مع الفيديو: {v.with_video_delivered}/{v.with_video} مسلّمة · بدونه: {v.without_video_delivered}/{v.without_video}
+                  مع الفيديو: {v.with_video} طلب، {v.with_video_confirmed} مؤكدة، {v.with_video_delivered} مسلّمة · بدونه: {v.without_video} طلب، {v.without_video_confirmed} مؤكدة،{" "}
+                  {v.without_video_delivered} مسلّمة
                 </span>
               </li>
             ))}

@@ -61,6 +61,8 @@ export type CustomerTexts = {
   cancelAlready: string;
   cancelDelivered: string;
   cancelTeam: string;
+  /** Section 12: the usage video's caption. */
+  usageVideo: string;
   /** Section 3: negotiation sentences the tool hands the model word for word. */
   negAskLocation: string;
   negDiscount: (district: string, price: string) => string;
@@ -119,6 +121,7 @@ export const TEXTS: Record<Lang, CustomerTexts> = {
     cancelAlready: "هذا الطلب ملغى بالفعل 👍",
     cancelDelivered: "طلبك سُلّم بالفعل، سيتواصل معك فريقنا 🌷",
     cancelTeam: "حسناً 👍 سيتواصل معك أحد أعضاء فريقنا بخصوص طلبك.",
+    usageVideo: "طريقة الاستخدام",
     negAskLocation: "أين أنت؟ في نواكشوط أم في الداخل؟ حتى أعرف هل أستطيع أن أخفض لك السعر",
     negDiscount: (d, p) => `بما أنك في ${d}، سنخفض لك السعر إلى ${p}، لأننا أصلاً ندفع هذا المبلغ لمحطات الشحن عند التوصيل للداخل`,
     negInteriorFinal: (p) => `التوصيل إليك مجاني، ونحن من يدفع رسوم محطة النقل عنك، لذلك ${p} هو السعر النهائي 🙏`,
@@ -170,6 +173,7 @@ export const TEXTS: Record<Lang, CustomerTexts> = {
     cancelAlready: "Cette commande est déjà annulée 👍",
     cancelDelivered: "Votre commande a déjà été livrée, notre équipe vous contacte 🌷",
     cancelTeam: "D'accord 👍 Un membre de notre équipe vous contacte au sujet de votre commande.",
+    usageVideo: "Mode d'emploi",
     negAskLocation: "Où êtes-vous ? À Nouakchott ou à l'intérieur du pays ? Pour savoir si je peux vous baisser le prix",
     negDiscount: (d, p) => `Comme vous êtes à ${d}, nous vous baissons le prix à ${p}, car nous payons déjà ce montant aux gares de transport pour les livraisons à l'intérieur`,
     negInteriorFinal: (p) => `La livraison chez vous est gratuite et c'est nous qui payons les frais de la gare de transport, donc ${p} est le prix final 🙏`,
