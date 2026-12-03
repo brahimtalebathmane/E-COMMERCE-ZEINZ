@@ -200,3 +200,144 @@ behaviour the least), and why. Brief of 2026-12-02.
 44. **Edge Functions deployed with the jsDelivr import of the pushed commit**
     (house practice since 2026-11-28): `wa-bot` and `ycloud-webhook` keep JWT
     verification OFF as today.
+
+---
+
+# Fixes track (owner brief 2026-12-03)
+
+## Process
+
+45. **Branch `claude/automation-track1-fixes-3z1roo`**, not `feat/automation-track1-fixes`:
+    the session may only push to the branch it was given.
+46. **No pg_dump, so 102–106 are not applied to production.** The session has
+    no database password and no computer attached, so a dump cannot be taken.
+    Rule 43 applies: no migration without a dump first. Deploying `wa-bot` /
+    `ycloud-webhook` and merging to `main` wait for the migrations: the new
+    code calls 102–106 functions. Until then, production keeps the code and
+    schema of 2026-12-02. Listed under «يحتاج تدخلاً يدوياً».
+47. **`git push` refused (403, no GitHub access to the repository from this
+    session).** The five commits are on the local branch only. Listed under
+    «يحتاج تدخلاً يدوياً».
+48. **Each phase passed the gate before its commit:** both typechecks, lint,
+    every test, the PGlite migration suite and the build. Supabase security
+    advisors were run after phases 2 and 4: every finding predates this work.
+    The two new tables (`agent_message_links`, `agent_pending_notes`) are
+    service-role only. Like the existing tables of that kind, they add an
+    "RLS enabled, no policy" INFO once applied.
+49. **Bot rules:** only 102 edits `bot_rules` rows. These are exact
+    sentences, each rule is snapshotted in `bot_rules_history` first, and
+    every before/after pair is kept in `automation_rule_edits`. The rule
+    changes of 103 and 106 are not written to the rows. They live in
+    `automation_settings.switch_rule_patches`, keyed by the switch, and the
+    engine applies them in memory only while that switch is on and the number
+    may receive automation. Switching off restores the original text at once.
+    104 replaces `negotiation_rule_text` only where it is still the 100
+    default; the old text is kept in `automation_rule_edits` ('104').
+
+## Language, interior, delivery time (phase 1, 102)
+
+50. **French = `wa_conversations.language = 'fr'`.** Every automatic text has
+    an Arabic and a French version in `automation/texts.ts`. Any other value
+    gets Arabic.
+51. **Interior:** the customer pays the product price only. The station fee is
+    our cost, added to `delivery_cost` (agent fee + station fee). It applies
+    only while `interior_fee_enabled` is on; with the switch off, interior
+    orders behave as before. The summary says «سيتم إيصال طلبك إلى محطة النقل
+    خلال ساعات» and never gives a number of days.
+52. **Delivery time:** an order placed 08:00–21:59 Nouakchott gets «خلال ساعة
+    أو ساعتين». Before 08:00 it gets «صباح اليوم», and from 22:00 «صباح الغد»
+    (French: «dans une à deux heures», «ce matin», «demain matin»).
+
+## Agents, postponement, cancellation (phase 2, 103)
+
+53. **Short codes** `A1…A999, B1…, Z999, AA1…` are given to new orders only, and
+    every agent message starts with the order's code. Existing orders keep
+    their id prefix.
+54. **A reply is tied to the order of the message it quotes**
+    (`agent_message_links`, by wamid). Without a quote, the answer goes to the
+    question the agent was asked (his session). If the provider returns no
+    wamid, the link is skipped and the session still works.
+55. **Every typed amount or date is confirmed before it is recorded,** with
+    buttons: [تأكيد، ليس هذا الطلب، إعادة الكتابة] for an amount and
+    [تأكيد، تعديل، ليس هذا الطلب] for a date. «ليس هذا الطلب» records nothing
+    and sends «طلباتي».
+56. **Typed postponement:** Arabic, Hassaniya or French; Arabic or Latin digits;
+    a weekday, a date, or "بعد N ساعة"; at least 1 hour ahead and at most 7
+    days. When the text is too soon or too far, the agent is told the limit.
+    After two failed attempts the team gets a `parse_failed` push and the
+    session ends.
+57. **Open-order limit (default 5; empty = none).** An agent at the limit gets
+    no new offers and keeps the orders he holds.
+58. **Cancel note:** asked for after an agent cancels, and kept if it arrives
+    within 10 minutes (once). A cancellation without a note shows «بلا ملاحظة»
+    in red in the order panel and is counted in the report.
+59. **Customer cancel (`customer_cancel_enabled`):**
+    - The model calls `request_order_cancellation`. After its short reply, the
+      shop sends «نعم، ألغِ طلبي» / «لا، أريده».
+    - Only the tap cancels, through `orderAction` (the existing status path,
+      CancelledLead included).
+    - The cancellation is recorded with `cancel_source = customer` and its note.
+      Open offers are closed, an agent who accepted is told, and the team gets
+      a `customer_cancel` push.
+    - A delivered order is handed off, as before. With the switch off, the old
+      behaviour applies (handoff).
+60. **«المؤكدة» / «المؤجلة» lists and the staff postponement are always on**
+    (dashboard only). The due reminder is claimed by compare-and-set, so
+    overlapping ticks push it once. With dispatch on, the agent holding the
+    order gets its details again.
+
+## Negotiation (phase 3, 104)
+
+61. **The decision is code; the model only says the sentence.**
+    `check_price_offer` asks where the customer is before any discount. The
+    reason for the discount is said word for word. The discount is given once
+    per chat (`already_discounted`), and never to an interior customer. A French
+    chat gets the French sentences and the French district name.
+62. **The agreed price is applied by `createBotOrder` only for Nouakchott**
+    (`!wilaya`). An interior order always uses the catalog price.
+
+## Notifications and report (phase 4, 105)
+
+63. **Every push has a kind and a switch** (`notify_kinds`, defaults
+    `NOTIFY_KINDS`):
+    - The kinds listed in the brief are on by default.
+    - «كل طلب جديد عادي» and «فشل حدث Meta» are off by default (the brief:
+      stop the others).
+    - An unknown kind stays on.
+    - If the setting cannot be read (before 105, a database error), every push
+      goes: a read problem never silences an alert.
+    - Chat kinds open the chat. The others open `/admin/orders?open=<id>`,
+      which opens the order directly.
+64. **Report definitions** (one Nouakchott day = UTC day):
+    - Sales and profit are counted on orders shipped that day: profit = total −
+      unit cost × quantity − `delivery_cost`.
+    - A slow human reply is measured from the first customer message after the
+      previous outbound message to the staff reply.
+    - Staff replies carry no author in `wa_messages`, so slow replies are not
+      attributed to a person. Price edits, confirmations and status changes
+      are attributed (from `order_price_changes` / `order_status_history`).
+    - Thresholds are editable in «الأتمتة» (defaults 15 min / 30 min / 2 h /
+      1 day / 24 h).
+65. **The owner's WhatsApp message** is short: a summary, the open-problem
+    count, the staff-error count, and a link to the page. Before 105 it falls
+    back to the old summary.
+
+## Usage video (phase 5, 106)
+
+66. **Sent by link (the public-assets URL).** The `usage_video_media_id`
+    column exists and is used when filled, but no YCloud media upload is
+    built: WhatsApp fetches a public link reliably, and a provider media id
+    expires.
+67. **16 MB is checked three times:** in the browser, in the server action on
+    the stored object (deleted when over), and by a database constraint. The
+    browser uploads straight to storage with a signed upload URL, because
+    Netlify functions refuse large request bodies.
+68. **Order:** the video goes, then the summary waits for the video's `sent`
+    status (polled every 0.5 s), or 10 s at most; the summary is always last.
+    A chat that already got the video (not failed) is not sent it again; the
+    order still counts as "with video".
+69. **On request**, `send_product_video` sends the video during the bot's run,
+    before the reply text. If the run is then discarded (a person replied),
+    the video stays sent. The customer asked for it, so this is accepted.
+70. **The automation page shows only the switches whose column exists**, so a
+    switch whose migration is not applied cannot be saved by mistake.
