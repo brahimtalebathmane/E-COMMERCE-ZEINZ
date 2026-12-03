@@ -51,6 +51,16 @@ test("a kind switched off stays off; switched on comes back; an unreadable setti
   notify.resetNotifyCache();
 });
 
+test("voice / needs-a-person pushes open wa.me when the number is known; otherwise the chat; other kinds unchanged", () => {
+  const site = "https://zeinee.com";
+  assert.equal(notify.notifyLink(site, { kind: "voice", conversationId: "c1", waId: "+222 41234567" }), "https://wa.me/22241234567");
+  assert.equal(notify.notifyLink(site, { kind: "needs_attention", conversationId: "c1", waId: "22241234567" }), "https://wa.me/22241234567");
+  assert.equal(notify.notifyLink(site, { kind: "voice", conversationId: "c1", waId: null }), `${site}/admin/whatsapp/c1`);
+  assert.equal(notify.notifyLink(site, { kind: "bot_notice", conversationId: "c1", waId: "22241234567" }), `${site}/admin/whatsapp/c1`);
+  assert.equal(notify.notifyLink(site, { kind: "call_list", orderId: "o1", conversationId: "c1", waId: "22241234567" }), `${site}/admin/orders?open=o1`);
+  assert.deepEqual(["voice", "needs_attention", "bot_notice", "delivered", null].map((k) => notify.wantsWaMe(k)), [true, true, false, false, false]);
+});
+
 test("each push opens its order or its chat", () => {
   const site = "https://zeinee.com";
   assert.equal(notify.notifyLink(site, { kind: "delivered", orderId: "o1", conversationId: "c1" }), `${site}/admin/orders?open=o1`);

@@ -6,7 +6,7 @@ import { createServiceClient, normalizeEnv } from "@/lib/supabase/service";
 import { getPublicSiteUrl } from "@/lib/site-url";
 import { createBotOrder, parseBotOrderInput } from "@/lib/whatsapp/bot-orders";
 import { applyAutomationOrderAction, sendAutomationAlert, setOrderPrice } from "@/lib/automation/orders";
-import { handoffKind, notifyAllowed } from "@/lib/automation/notify";
+import { conversationWaId, handoffKind, notifyAllowed, notifyLink, wantsWaMe } from "@/lib/automation/notify";
 
 /**
  * POST /api/internal/wa-bot — what the wa-bot Edge Function asks the app to do:
@@ -69,6 +69,10 @@ export async function POST(request: Request) {
         const kind = handoffKind(body.kind);
         if (!(await notifyAllowed(kind))) return NextResponse.json({ ok: true, sent: false, skipped: "notify_kind_off" });
         const siteUrl = getPublicSiteUrl();
+        // Voice note / needs a person: the push opens the chat straight in the team's WhatsApp app.
+        const waId = wantsWaMe(kind) ? await conversationWaId(id) : null;
+        const link = waId ? notifyLink(siteUrl, { kind, conversationId: id, waId }) : null;
+        const waMe = link?.startsWith("https://wa.me/") ? link : null;
         const result = await notifyAdminsPush({
           headings: kind === "voice"
             ? { en: "WhatsApp: a voice note", ar: "واتساب: رسالة صوتية تحتاج من يسمعها" }
@@ -79,7 +83,7 @@ export async function POST(request: Request) {
             ? { en: `${name}: ${reason || "see the conversation"}`, ar: `${name}: ${reason || "راجع المحادثة"}` }
             : { en: `${name}: ${reason || "handed off by the bot"}`, ar: `${name}: ${reason || "حوّله البوت إلى موظف"}` },
           data: { wa_conversation_id: id },
-          url: siteUrl ? `${siteUrl}/admin/whatsapp/${id}` : undefined,
+          url: waMe ?? (siteUrl ? `${siteUrl}/admin/whatsapp/${id}` : undefined),
           logContext: `wa-handoff:${id}`,
         });
         return NextResponse.json({ ok: true, sent: result.sent });

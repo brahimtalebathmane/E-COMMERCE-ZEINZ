@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { AdminBadge, AdminButton, AdminCard, AdminEmptyState } from "@/components/admin/ui";
 import { markBotOrderNoAnswerAction, setBotOrderStatusAction } from "./actions";
+import { WaLinkButtons } from "../WaLinkButtons";
 
 export type BotOrderRow = {
   id: string;
@@ -21,6 +22,8 @@ export type BotOrderRow = {
   call_attempts: number;
   last_call_attempt_at: string | null;
   wa_conversation_id: string;
+  /** The conversation's number, for «فتح في واتساب» / «اتصال». */
+  wa_conversations?: { wa_id: string | null } | null;
   /** Items an accepted WhatsApp upsell added to this order (091). */
   upsell_items?: Array<{ name_ar?: string | null; quantity: number; unit_price: number }> | null;
   products: { name_ar: string | null } | null;
@@ -83,6 +86,7 @@ function OrderCard({ row, canConfirm, canCancel }: { row: BotOrderRow; canConfir
           <Link href={`/admin/whatsapp/${row.wa_conversation_id}`} className="admin-btn-ghost">
             المحادثة
           </Link>
+          <WaLinkButtons waId={row.wa_conversations?.wa_id} call />
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {canConfirm ? (

@@ -22,6 +22,7 @@ import {
 } from "./actions";
 import { OrderAutomationPanel } from "./OrderAutomationPanel";
 import { AdminBadge } from "@/components/admin/ui";
+import { WaLinkButtons } from "../whatsapp/WaLinkButtons";
 
 type Props = {
   order: AdminOrderRow | null;
@@ -476,6 +477,11 @@ function OrderDetailSections({
               {order?.phone ?? "—"}
             </dd>
           </div>
+          {order?.wa_conversations?.wa_id ? (
+            <div className="flex justify-end">
+              <WaLinkButtons waId={order.wa_conversations.wa_id} call />
+            </div>
+          ) : null}
         </dl>
       </section>
 

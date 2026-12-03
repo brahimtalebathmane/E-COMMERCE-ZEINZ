@@ -2,7 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { updateOrderStatusWithEffects } from "@/lib/orders/update-status";
 import { notifyAdminsPush } from "@/lib/onesignal/post-order-notify";
-import { notifyAllowed, notifyLink } from "./notify";
+import { conversationWaId, notifyAllowed, notifyLink, wantsWaMe } from "./notify";
 import { getPublicSiteUrl } from "@/lib/site-url";
 import { callWaBot } from "@/lib/whatsapp/wa-bot-client";
 
@@ -111,7 +111,8 @@ export async function sendAutomationAlert(input: {
   // Section 9: each kind can be turned off in the automation page.
   if (!(await notifyAllowed(input.kind ?? "automation_error"))) return { sent: false as const, skipped: true as const, reason: "notify_kind_off" };
   const site = getPublicSiteUrl();
-  const url = notifyLink(site, input);
+  const waId = wantsWaMe(input.kind) ? await conversationWaId(input.conversationId) : null;
+  const url = notifyLink(site, { ...input, waId });
   return notifyAdminsPush({
     headings: { en: "Automation", ar: `أتمتة: ${input.title}`.slice(0, 80) },
     contents: { en: input.body.slice(0, 160), ar: input.body.slice(0, 160) },

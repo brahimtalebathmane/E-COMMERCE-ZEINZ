@@ -33,6 +33,7 @@ export const ADMIN_ORDER_SELECT = `
   delivery_state,
   delivery_agent_id,
   treasury_parties!orders_delivery_agent_id_fkey ( name ),
+  wa_conversations!orders_wa_conversation_id_fkey ( wa_id ),
   products (
     name_ar,
     slug,

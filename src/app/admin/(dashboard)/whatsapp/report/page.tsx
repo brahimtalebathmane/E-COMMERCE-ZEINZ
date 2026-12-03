@@ -6,6 +6,7 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { AdminCard, AdminKpiTile, AdminPageHeader } from "@/components/admin/ui";
 import { CANCEL_REASONS } from "@/lib/automation/logic";
 import { WhatsAppTabs } from "../WhatsAppTabs";
+import { WaLinkButtons } from "../WaLinkButtons";
 
 export const dynamic = "force-dynamic";
 
@@ -51,8 +52,11 @@ function Section({ n, title, children }: { n: number; title: string; children: R
   );
 }
 
-/** One list of rows; each opens the order (or the chat). Empty lists are hidden unless `always`. */
-function Items({ title, rows, render, chat, always }: { title: string; rows: Row[]; render: (r: Row) => ReactNode; chat?: boolean; always?: boolean }) {
+/** Conversation id → wa_id, for the «فتح في واتساب» buttons. */
+type WaIds = Record<string, string | null>;
+
+/** One list of rows; each opens the order (or the chat). Empty lists are hidden unless `always`. With `wa`, each row also gets «فتح في واتساب» (and «اتصال» with `call`). */
+function Items({ title, rows, render, chat, always, wa, call }: { title: string; rows: Row[]; render: (r: Row) => ReactNode; chat?: boolean; always?: boolean; wa?: WaIds; call?: boolean }) {
   if (!rows?.length && !always) return null;
   return (
     <div>
@@ -63,15 +67,19 @@ function Items({ title, rows, render, chat, always }: { title: string; rows: Row
         <ul className="space-y-1 text-sm">
           {rows.map((r, i) => {
             const href = chat || (!r.id && r.conversation_id) ? (r.conversation_id ? chatHref(r.conversation_id) : null) : r.id ? orderHref(r.id) : null;
+            const waId = wa && r.conversation_id ? wa[r.conversation_id] : null;
             return (
-              <li key={`${String(r.id ?? r.conversation_id ?? "")}-${i}`} className="rounded-lg border border-[var(--border)] px-3 py-1.5">
-                {href ? (
-                  <Link href={href} className="block hover:underline">
-                    {render(r)}
-                  </Link>
-                ) : (
-                  render(r)
-                )}
+              <li key={`${String(r.id ?? r.conversation_id ?? "")}-${i}`} className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--border)] px-3 py-1.5">
+                <div className="min-w-0 flex-1">
+                  {href ? (
+                    <Link href={href} className="block hover:underline">
+                      {render(r)}
+                    </Link>
+                  ) : (
+                    render(r)
+                  )}
+                </div>
+                {waId ? <WaLinkButtons waId={waId} call={call} /> : null}
               </li>
             );
           })}
@@ -95,6 +103,15 @@ export default async function DailyReportPage({ searchParams }: { searchParams: 
     supabase.rpc("automation_report_video", { p_day: day }),
   ]);
   const r = data ? ({ ...(data as Report), video: video.error ? [] : ((video.data ?? []) as Report["video"]) } as Report) : null;
+  // The open chats' numbers, for «فتح في واتساب» (the report itself carries only names).
+  const wa: WaIds = {};
+  const convIds = r?.problems
+    ? [...new Set([...(r.problems.needs_attention ?? []), ...(r.problems.voice ?? []), ...(r.problems.call_list ?? [])].map((x) => x.conversation_id).filter((x): x is string => typeof x === "string"))]
+    : [];
+  if (convIds.length) {
+    const { data: convs } = await supabase.from("wa_conversations").select("id, wa_id").in("id", convIds);
+    for (const c of (convs ?? []) as Array<{ id: string; wa_id: string | null }>) wa[c.id] = c.wa_id;
+  }
 
   return (
     <div className="space-y-6">
@@ -117,13 +134,13 @@ export default async function DailyReportPage({ searchParams }: { searchParams: 
           <p className="text-sm text-[var(--danger)]">تعذّر تحميل التقرير{error ? `: ${error.message}` : ""}.</p>
         </AdminCard>
       ) : (
-        <ReportBody r={r} />
+        <ReportBody r={r} wa={wa} />
       )}
     </div>
   );
 }
 
-function ReportBody({ r }: { r: Report }) {
+function ReportBody({ r, wa }: { r: Report; wa: WaIds }) {
   const s = r.summary;
   const p = r.problems;
   const st = r.staff;
@@ -144,9 +161,9 @@ function ReportBody({ r }: { r: Report }) {
 
       <Section n={2} title={`المشاكل المفتوحة (${p.total})`}>
         {p.total === 0 ? <p className="text-sm text-[var(--muted)]">لا مشاكل مفتوحة.</p> : null}
-        <Items title="محادثات تنتظر شخصاً" rows={p.needs_attention} chat render={(x) => <>{String(x.name ?? "")} — {String(x.reason ?? "")} · {when(x.since)}</>} />
-        <Items title="رسائل صوتية بلا رد" rows={p.voice} chat render={(x) => <>{String(x.name ?? "")} · {when(x.since)}</>} />
-        <Items title="قائمة الاتصال (لم يُتصل بهم)" rows={p.call_list} render={(x) => <>{code(x)} {x.product} — {String(x.customer ?? "")} · {when(x.since)}</>} />
+        <Items title="محادثات تنتظر شخصاً" rows={p.needs_attention} chat wa={wa} render={(x) => <>{String(x.name ?? "")} — {String(x.reason ?? "")} · {when(x.since)}</>} />
+        <Items title="رسائل صوتية بلا رد" rows={p.voice} chat wa={wa} render={(x) => <>{String(x.name ?? "")} · {when(x.since)}</>} />
+        <Items title="قائمة الاتصال (لم يُتصل بهم)" rows={p.call_list} wa={wa} call render={(x) => <>{code(x)} {x.product} — {String(x.customer ?? "")} · {when(x.since)}</>} />
         <Items title="مؤكدة بلا مندوب" rows={p.unaccepted} render={(x) => <>{code(x)} {x.product} — {String(x.area ?? "")} · {when(x.confirmed_at)}</>} />
         <Items title="مؤجلة فات موعدها" rows={p.overdue_postponed} render={(x) => <>{code(x)} {x.product} — {when(x.until)} · {String(x.agent ?? "بلا مندوب")}</>} />
         <Items title="دفع الداخل لم يُؤكَّد" rows={p.awaiting_payment} render={(x) => <>{code(x)} {x.product} — {money(x.total)} · {String(x.area ?? "")}</>} />

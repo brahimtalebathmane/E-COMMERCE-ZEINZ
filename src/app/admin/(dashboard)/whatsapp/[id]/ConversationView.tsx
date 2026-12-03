@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { buildTelLink, buildWaMeLink } from "@/lib/whatsapp-inbox/wa-me";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import type { RealtimeChannel } from "@supabase/supabase-js";
@@ -110,6 +111,8 @@ export function ConversationView({
     });
 
   const phone = formatWaPhone(c.wa_id);
+  const waMeHref = buildWaMeLink(c);
+  const telHref = buildTelLink(c);
   const win = serviceWindow(c, nowMs);
   const ad = adSummary(c.ad_source);
 
@@ -153,10 +156,10 @@ export function ConversationView({
             </p>
           </div>
           <div className="flex flex-wrap gap-2 sm:justify-end">
-            {c.wa_id ? (
+            {waMeHref ? (
               <>
-                <a className="admin-btn-ghost" href={`tel:+${c.wa_id}`}>{t.callCustomer}</a>
-                <a className="admin-btn-ghost" href={`https://wa.me/${c.wa_id}`} target="_blank" rel="noreferrer">
+                {telHref ? <a className="admin-btn-ghost" href={telHref}>{t.callCustomer}</a> : null}
+                <a className="admin-btn-ghost" href={waMeHref} target="_blank" rel="noopener noreferrer">
                   {t.openWhatsApp}
                 </a>
               </>
