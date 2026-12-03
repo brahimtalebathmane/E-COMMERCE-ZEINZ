@@ -23,11 +23,10 @@ import {
   encodePayload,
   endsWithConfirmQuestion,
   mayAutoSend,
-  SAY_BUTTONS,
-  UPSELL_BUTTONS,
   upsellButtonsBody,
   type AutomationSettings,
 } from "../automation/logic.ts";
+import { t } from "../automation/texts.ts";
 import { addUsage, callCostUsd, emptyUsage, readUsage, type UsageCounts } from "./cost.ts";
 import { buildFacts, buildHistory, buildSystem, detectLanguage, imagesToShow, isNight, withHistoryBreakpoint, type FactsExtras } from "./prompt.ts";
 import { cleanReply, replyProblem } from "./reply-check.ts";
@@ -791,8 +790,8 @@ async function lockedRun(
         ? {
             type: "buttons",
             buttons: [
-              { id: encodePayload({ kind: "say", what: "yes" }), title: SAY_BUTTONS.yes },
-              { id: encodePayload({ kind: "say", what: "question" }), title: SAY_BUTTONS.question },
+              { id: encodePayload({ kind: "say", what: "yes" }), title: t(language).buttons.sayYes },
+              { id: encodePayload({ kind: "say", what: "question" }), title: t(language).buttons.sayQuestion },
             ],
           }
         : null,
@@ -879,8 +878,8 @@ export async function sendUpsell(
         ? {
             type: "buttons",
             buttons: [
-              { id: encodePayload({ kind: "upsell", eventId: recorded.id, accept: true }), title: UPSELL_BUTTONS.yes },
-              { id: encodePayload({ kind: "upsell", eventId: recorded.id, accept: false }), title: UPSELL_BUTTONS.no },
+              { id: encodePayload({ kind: "upsell", eventId: recorded.id, accept: true }), title: t(language).buttons.upsellYes },
+              { id: encodePayload({ kind: "upsell", eventId: recorded.id, accept: false }), title: t(language).buttons.upsellNo },
             ],
           }
         : null,
@@ -975,9 +974,9 @@ function factsExtras(
 export function automationNotes(auto: AutomationSettings, here: boolean, negotiation: boolean): string[] {
   if (!here) return [];
   const notes: string[] = [];
-  if (auto.interior_fee_enabled && auto.interior_station_fee > 0) {
+  if (auto.interior_fee_enabled) {
     notes.push(
-      `Orders outside Nouakchott (an interior wilaya or town) pay a station fee of ${auto.interior_station_fee} MRU added to the total (delivery itself stays free). create_order returns it as station_fee: give the total with the fee and say it includes the station fee.`,
+      "Delivery is free to every wilaya: an interior customer pays the product price only, nothing else (the station fee is paid by the shop, never mention it as something the customer pays). If an interior customer asks when it arrives: the order reaches the transport station within hours (never give a number of days).",
     );
   }
   if (auto.confirm_buttons_enabled) {

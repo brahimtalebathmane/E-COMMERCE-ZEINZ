@@ -102,15 +102,16 @@ async function changeStatus(orderId: string, target: string): Promise<{ ok: bool
 
 const app: AppClient = {
   async createOrder(input) {
-    // Same extras as createBotOrder (automation D): interior → station fee inside the total, wallet payment.
+    // Same extras as createBotOrder (automation D): interior → station fee as our cost, wallet payment.
     const places = interiorPlaces([]);
     const wilaya = interiorWilaya(input.area, places);
     const fee = wilaya ? 100 : 0;
-    const total = 1200 * input.quantity + fee;
+    // 102: the customer pays the product only; the station fee is our cost (delivery_cost).
+    const total = 1200 * input.quantity;
     const { id } = await one<{ id: string }>(
       `insert into public.orders (product_id, country_id, currency, customer_name, phone, total_price, unit_price, quantity, status, source,
-         manual_sale_channel, wa_conversation_id, delivery_area, delivery_address, is_interior, station_fee, payment_state)
-       values ($1, $2, 'MRU', $3, $4, $5, 1200, $6, 'pending', 'manual', 'whatsapp', $7, $8, $9, $10, $11, $12) returning id`,
+         manual_sale_channel, wa_conversation_id, delivery_area, delivery_address, is_interior, station_fee, payment_state, delivery_cost)
+       values ($1, $2, 'MRU', $3, $4, $5, 1200, $6, 'pending', 'manual', 'whatsapp', $7, $8, $9, $10, $11, $12, $11) returning id`,
       [productId, country, input.customerName, input.phone, total, input.quantity, input.conversationId, input.area, input.address,
         wilaya ? true : null, wilaya ? fee : null, wilaya ? "awaiting_payment" : null],
     );
@@ -236,8 +237,8 @@ async function orderFrom(wa: string, area: string) {
   const m = await ingest(wa, area);
   modelSteps = [[tool("create_order", { product_id: productId, quantity: 1, area, summary_confirmed: true })], [text("*شكراً لتأكيد طلبك* ✅")]];
   const r = await runBot(m, bot);
-  const order = await one<{ id: string; confirm_state: string | null; total_price: string }>(
-    `select id, confirm_state, total_price from public.orders where wa_conversation_id = $1 and deleted_at is null order by created_at desc limit 1`,
+  const order = await one<{ id: string; confirm_state: string | null; total_price: string; delivery_cost: string | null }>(
+    `select id, confirm_state, total_price, delivery_cost from public.orders where wa_conversation_id = $1 and deleted_at is null order by created_at desc limit 1`,
     [m.conversationId],
   );
   return { ...m, run: r, orderId: order.id, order };
@@ -339,9 +340,12 @@ test("scenario 1 — Nouakchott: reminder, confirm, two agents race, no answer, 
 
 test("scenario 2 — interior: station fee, no amount question, the agent owes no cash, wallet payment", async () => {
   const o = await orderFrom(CUSTOMER, "كيفة");
-  assert.equal(Number(o.order.total_price), 1300, "1200 + station fee 100");
+  assert.equal(Number(o.order.total_price), 1200, "the customer pays the product only (102)");
+  assert.equal(Number(o.order.delivery_cost), 100, "the station fee is our cost");
   const summary = sent.find((s) => s.kind === "interactive" && s.to === CUSTOMER);
-  assert.match(summary?.body ?? "", /1300 أوقية\* \(منها 100 رسوم المحطة\)/);
+  assert.match(summary?.body ?? "", /\*1200 أوقية\*/);
+  assert.ok(!/رسوم المحطة|1 إلى 3 أيام/.test(summary?.body ?? ""), "no fee, no days");
+  assert.match(summary?.body ?? "", /سيتم إيصال طلبك إلى محطة النقل خلال ساعات/);
 
   await bothAgentsStart();
   assert.equal(await runtime.handlers.button({ conversationId: o.conversationId, waId: CUSTOMER, payload: encodePayload({ kind: "confirm", orderId: o.orderId, choice: "ok" }) }), "confirmed");
@@ -352,6 +356,8 @@ test("scenario 2 — interior: station fee, no amount question, the agent owes n
   sent = [];
   assert.equal(await agentSays(PHONE_A, "تم التسليم", encodePayload({ kind: "agent", orderId: o.orderId, action: "dl" })), "delivered", "no amount question");
   assert.ok(!sent.some((s) => s.body.includes("المبلغ:")));
+  const cost = await one<{ c: number; t: number }>(`select delivery_cost::float as c, total_price::float as t from public.orders where id = $1`, [o.orderId]);
+  assert.deepEqual(cost, { c: 250, t: 1200 }, "delivery_cost = agent fee 150 + station fee 100");
   const due = await one<{ kind: string }>(`select kind from public.treasury_unsettled_orders where order_id = $1`, [o.orderId]);
   assert.equal(due.kind, "return_fee", "fee-only line: the agent owes no cash");
   const held = await one<{ c: number }>(`select coalesce(sum(cash_held), 0)::float as c from public.treasury_agent_holdings where party_id = $1`, [agentA]);

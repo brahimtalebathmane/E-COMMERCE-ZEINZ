@@ -131,7 +131,9 @@ export async function createBotOrder(
   const extras = await automationOrderExtras(supabase, input, catalogPrice);
   const unitPrice = extras.unitPrice;
   const stationFee = extras.stationFee;
-  const total = Math.round((unitPrice * input.quantity + stationFee) * 100) / 100;
+  // The customer pays the product only: delivery is free to every wilaya and the
+  // interior station fee is OUR cost (station_fee, counted in delivery_cost), never added here.
+  const total = Math.round(unitPrice * input.quantity * 100) / 100;
 
   const recent = recentRes.data;
   if (recent) {
@@ -180,7 +182,7 @@ export async function createBotOrder(
       delivery_area: input.area,
       delivery_address: input.address,
       ...(stationFee > 0
-        ? { is_interior: true, station_fee: stationFee, payment_state: "awaiting_payment" }
+        ? { is_interior: true, station_fee: stationFee, delivery_cost: stationFee, payment_state: "awaiting_payment" }
         : {}),
       ...signals,
     })
@@ -215,8 +217,9 @@ type OrderExtras = { unitPrice: number; stationFee: number; wilaya: string | nul
 
 /**
  * Automation D: an interior order (the area names an interior wilaya or town
- * of the shop rule «أسماء المقاطعات والولايات») pays the station fee, inside
- * total_price. Automation C: a price the bot agreed with check_price_offer
+ * of the shop rule «أسماء المقاطعات والولايات») records the station fee as a
+ * cost of ours (station_fee, and delivery_cost until the agent's fee is added);
+ * the customer never pays it (brief 2026-12-03, section 2). Automation C: a price the bot agreed with check_price_offer
  * (never below products.bot_last_price) replaces the catalog price.
  * Any read failure = the catalog price and no fee (the order is never blocked).
  */

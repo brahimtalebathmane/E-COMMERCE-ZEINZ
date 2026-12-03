@@ -343,8 +343,8 @@ export class ToolRunner {
         total: r.total,
         currency: r.currency,
         delivery: "free",
-        // Automation D: interior station fee, already inside the total.
-        ...(r.stationFee ? { station_fee: r.stationFee, wilaya: r.wilaya ?? undefined } : {}),
+        // Interior: the total is the product price only (the station fee is the shop's cost, not the customer's).
+        ...(r.stationFee ? { interior: true, wilaya: r.wilaya ?? undefined } : {}),
       }),
     };
   }

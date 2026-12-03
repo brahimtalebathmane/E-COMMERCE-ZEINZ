@@ -38,6 +38,8 @@ export interface AutomationStore {
   setConfirmState(orderId: string, from: string[] | null, to: string, countReminder?: boolean): Promise<boolean>;
   confirmDue(limit: number): Promise<ConfirmDue[]>;
   flagOrder(orderId: string, reason: string): Promise<void>;
+  /** wa_conversations.language of a chat (102). */
+  conversationLanguage?(conversationId: string): Promise<string | null>;
   // phase 2 (099)
   agentByPhone?(phone: string): Promise<Agent | null>;
   agentById?(agentId: string): Promise<Agent | null>;
@@ -91,6 +93,10 @@ export function createAutomationStore(db: AutomationDb): AutomationStore {
     },
     async flagOrder(orderId, reason) {
       await call(db, "automation_flag_order", { p_order: orderId, p_reason: reason });
+    },
+    async conversationLanguage(conversationId) {
+      const r = await call<{ language: string | null }>(db, "automation_conversation_brief", { p_conversation: conversationId });
+      return r?.language ?? null;
     },
     async agentByPhone(phone) {
       const r = await call<Agent>(db, "automation_agent_by_phone", { p_phone: phone });

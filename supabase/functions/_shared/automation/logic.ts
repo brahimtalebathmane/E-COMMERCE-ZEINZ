@@ -3,6 +3,9 @@
  * negotiation rule, the agent's amount and date parsing, interior detection,
  * confirmation reminders, message texts. Runtime-neutral (Deno + Node tests).
  */
+import { langOf, t, TEXTS, type Lang } from "./texts.ts";
+
+export { langOf, type Lang } from "./texts.ts";
 
 // ------------------------------------------------------------------ settings
 
@@ -369,8 +372,8 @@ export function parseAgentDate(text: string | null | undefined, nowMs: number): 
 // ------------------------------------------------------------------ areas
 
 /** The nine districts, in the order of the "اختر مقاطعتك" list. */
-export const NOUAKCHOTT_DISTRICTS = ["تفرغ زينة", "لكصر", "السبخة", "الميناء", "عرفات", "دار النعيم", "توجنين", "الرياض", "تيارت"];
-export const OUTSIDE_NOUAKCHOTT = "خارج نواكشوط";
+export const NOUAKCHOTT_DISTRICTS = TEXTS.ar.districts;
+export const OUTSIDE_NOUAKCHOTT = TEXTS.ar.outsideNouakchott;
 
 /** Fallback when the shop rule is not found: the interior wilayas and their towns (rule «أسماء المقاطعات والولايات», part ب). */
 const INTERIOR_FALLBACK: Record<string, string[]> = {
@@ -507,10 +510,18 @@ export function planConfirm(
   return null;
 }
 
-/** "خلال ساعات" before 16:00 Nouakchott, else "غداً صباحاً"; interior: "خلال 1 إلى 3 أيام". */
-export function deliveryTimeText(nowMs: number, interior: boolean): string {
-  if (interior) return "خلال 1 إلى 3 أيام";
-  return new Date(nowMs).getUTCHours() < 16 ? "اليوم خلال ساعات" : "غداً صباحاً";
+/**
+ * The delivery time the customer is told (Nouakchott = UTC+0). Delivery runs
+ * 08:00–22:00: within those hours "within one or two hours"; 22:00–23:59
+ * "tomorrow morning"; 00:00–07:59 "this morning". Interior: the parcel reaches
+ * the transport station within hours (never "1 to 3 days").
+ */
+export function deliveryTimeText(nowMs: number, interior: boolean, lang: Lang = "ar"): string {
+  const x = t(lang);
+  if (interior) return x.interiorDelivery;
+  const h = new Date(nowMs).getUTCHours();
+  if (h >= 8 && h < 22) return x.deliveryDay;
+  return h >= 22 ? x.deliveryLateEvening : x.deliveryNight;
 }
 
 export type OrderBrief = {
@@ -533,6 +544,8 @@ export type OrderBrief = {
   deleted: boolean;
   meta_purchase_sent?: boolean;
   upsell_items?: Array<{ name_ar?: string; quantity?: number; unit_price?: number }>;
+  /** Short order code shown to the customer, agents and the panel (102); null on older orders. */
+  short_code?: string | null;
   conversation: {
     id: string;
     wa_id: string | null;
@@ -543,25 +556,30 @@ export type OrderBrief = {
   } | null;
 };
 
-/** The order summary sent with the two confirmation buttons. */
-export function confirmSummaryText(o: OrderBrief, nowMs: number, reminder: 0 | 1 | 2 = 0): string {
-  const fee = Number(o.station_fee ?? 0);
+/**
+ * The order summary sent with the two confirmation buttons, in the chat's
+ * language. The customer pays the product price only: delivery is free
+ * everywhere and the interior station fee is a cost of ours (never shown here).
+ */
+export function confirmSummaryText(o: OrderBrief, nowMs: number, reminder: 0 | 1 | 2 = 0, lang: Lang = langOf(o.conversation?.language)): string {
+  const x = t(lang);
   const lines: string[] = [];
-  if (reminder === 1) lines.push("⏰ *تذكير:* طلبك ينتظر تأكيدك");
-  else if (reminder === 2) lines.push("⏰ *تذكير أخير:* طلبك ما زال ينتظر تأكيدك");
-  else lines.push("*ملخص طلبك* 📝");
-  lines.push(`📦 ${o.product_name}${o.quantity > 1 ? ` × ${o.quantity}` : ""}`);
+  if (reminder === 1) lines.push(x.reminder1);
+  else if (reminder === 2) lines.push(x.reminder2);
+  else lines.push(x.summaryHeading);
+  const code = o.short_code ? ` (#${o.short_code})` : "";
+  lines.push(`📦 ${o.product_name}${o.quantity > 1 ? ` × ${o.quantity}` : ""}${code}`);
   for (const i of o.upsell_items ?? []) if (i.name_ar) lines.push(`➕ ${i.name_ar}${(i.quantity ?? 1) > 1 ? ` × ${i.quantity}` : ""}`);
-  lines.push(`💰 *${fmtAmount(Number(o.total_price))} أوقية*${fee > 0 ? ` (منها ${fmtAmount(fee)} رسوم المحطة)` : ""}`);
+  lines.push(`💰 *${fmtAmount(Number(o.total_price))} ${x.currency}*`);
   if (o.delivery_area) lines.push(`📍 ${o.delivery_area}`);
-  lines.push(`🚚 التوصيل ${deliveryTimeText(nowMs, Boolean(o.is_interior))}`);
-  lines.push("", "اضغط *تأكيد الطلب* ليصلك المندوب");
+  lines.push(o.is_interior ? `🚚 ${x.interiorDelivery}` : `🚚 ${x.deliveryFree(deliveryTimeText(nowMs, false, lang))}`);
+  lines.push("", x.pressConfirm);
   return lines.join("\n");
 }
 
-export const CONFIRM_BUTTONS = { ok: "تأكيد الطلب ✅", edit: "تعديل الطلب" } as const;
-export const SAY_BUTTONS = { yes: "نعم، أكّد طلبي", question: "عندي سؤال" } as const;
-export const UPSELL_BUTTONS = { yes: "نعم، أضفه لطلبي", no: "لا شكراً" } as const;
+export const CONFIRM_BUTTONS = { ok: TEXTS.ar.buttons.confirm, edit: TEXTS.ar.buttons.edit } as const;
+export const SAY_BUTTONS = { yes: TEXTS.ar.buttons.sayYes, question: TEXTS.ar.buttons.sayQuestion } as const;
+export const UPSELL_BUTTONS = { yes: TEXTS.ar.buttons.upsellYes, no: TEXTS.ar.buttons.upsellNo } as const;
 
 /** The bot asked «هل نؤكد طلبك؟» at the end of its reply (Arabic or French). */
 export function endsWithConfirmQuestion(text: string): boolean {
@@ -576,14 +594,19 @@ export function endsWithConfirmQuestion(text: string): boolean {
  */
 export function areaListBody(text: string): string | null {
   const re = /\*?لتأكيد طلبك،?\s*أرسل اسم مقاطعتك\*?/u;
-  if (!re.test(text)) return null;
-  return text.replace(re, "*لتأكيد طلبك، اختر مقاطعتك من القائمة* 👇");
+  if (re.test(text)) return text.replace(re, TEXTS.ar.areaListLine);
+  const fr = /\*?Pour confirmer,?\s*envoyez votre quartier\*?/iu;
+  if (fr.test(text)) return text.replace(fr, TEXTS.fr.areaListLine);
+  return null;
 }
 
 /** «هل نؤكد طلبك؟ اكتب "نعم"» follow-ups → the question alone (the buttons answer it). */
 export function confirmQuestionBody(text: string): string | null {
-  if (!/هل نؤكد طلبك/u.test(text)) return null;
-  return text.replace(/\n?\s*اكتب\s*["«“]?نعم["»”]?\s*(فقط)?\s*$/u, "").trim();
+  if (!/هل نؤكد طلبك|on confirme votre commande/iu.test(text)) return null;
+  return text
+    .replace(/\n?\s*اكتب\s*["«“]?نعم["»”]?\s*(فقط)?\s*$/u, "")
+    .replace(/\n?\s*R[ée]pondez\s*["«“]?oui["»”]?\s*$/iu, "")
+    .trim();
 }
 
 /** The upsell text without its "type yes" ending (buttons answer it). */
@@ -668,8 +691,11 @@ export function detailsText(o: AgentOrder, heading = "*تفاصيل الطلب* 
     `📦 ${o.product_name} × ${o.quantity}`,
   ];
   for (const i of o.upsell_items ?? []) if (i.name_ar) lines.push(`➕ ${i.name_ar} × ${i.quantity ?? 1}`);
-  lines.push(`💰 ${fmtAmount(Number(o.total_price))} أوقية${fee > 0 ? ` (منها ${fmtAmount(fee)} رسوم المحطة)` : ""}`);
-  if (o.is_interior) lines.push("🚉 داخل البلاد: سلّمه لمحطة النقل. الزبون يدفع مباشرة للمحفظة، لا تستلم المبلغ.");
+  lines.push(`💰 ${fmtAmount(Number(o.total_price))} أوقية`);
+  if (o.is_interior) {
+    lines.push("🚉 داخل البلاد: سلّمه لمحطة النقل. الزبون يدفع مباشرة للمحفظة، لا تستلم المبلغ.");
+    if (fee > 0) lines.push(`🧾 رسوم المحطة ${fmtAmount(fee)} أوقية علينا (تُحسب مع تكلفة التوصيل)، لا يدفعها الزبون.`);
+  }
   if (o.note?.trim()) lines.push(`📝 ${o.note.trim()}`);
   return lines.join("\n");
 }

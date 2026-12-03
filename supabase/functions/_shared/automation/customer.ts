@@ -8,18 +8,17 @@
  */
 import type { AppClient, UpsellAnswer } from "../bot/types.ts";
 import {
-  CONFIRM_BUTTONS,
   confirmSummaryText,
   encodePayload,
   fmtAmount,
-  NOUAKCHOTT_DISTRICTS,
-  OUTSIDE_NOUAKCHOTT,
+  langOf,
   parsePayload,
   planConfirm,
   type AutomationSettings,
   type OrderBrief,
 } from "./logic.ts";
 import { autoSend, type AutoResult, type SendDeps } from "./send.ts";
+import { t, type Lang } from "./texts.ts";
 import type { AutomationStore } from "./store.ts";
 
 export type CustomerDeps = SendDeps & {
@@ -65,15 +64,17 @@ export async function sendOrderConfirmation(
     );
     if (!claimed) return { ok: false, reason: "already_sent" };
   }
+  const lang = langOf(c.language);
+  const b = t(lang).buttons;
   const r = await autoSend(
     {
       to: { phone: c.wa_id, userId: c.wa_user_id },
-      text: confirmSummaryText(o, deps.now(), reminder),
+      text: confirmSummaryText(o, deps.now(), reminder, lang),
       interactive: {
         type: "buttons",
         buttons: [
-          { id: encodePayload({ kind: "confirm", orderId, choice: "ok" }), title: CONFIRM_BUTTONS.ok },
-          { id: encodePayload({ kind: "confirm", orderId, choice: "edit" }), title: CONFIRM_BUTTONS.edit },
+          { id: encodePayload({ kind: "confirm", orderId, choice: "ok" }), title: b.confirm },
+          { id: encodePayload({ kind: "confirm", orderId, choice: "edit" }), title: b.edit },
         ],
       },
       // The first message replaces the bot's own confirmation text, which goes instead if the buttons fail.
@@ -135,22 +136,12 @@ export type ButtonOutcome =
   | "not_ours"
   | "failed";
 
-const TEXTS = {
-  confirmed: "تم تأكيد طلبك ✅\nسيتصل بك المندوب قبل الوصول 📞",
-  alreadyConfirmed: "طلبك مؤكد بالفعل 👍\nسيتصل بك المندوب قبل الوصول 📞",
-  notOpen: "هذا الطلب لم يعد مفتوحاً. لأي سؤال، راسلنا هنا وسيرد عليك فريقنا 🌷",
-  edit: "حسناً 👍 سيتواصل معك أحد أعضاء فريقنا لتعديل طلبك.",
-  editAgain: "طلب التعديل مسجّل، سيتواصل معك فريقنا قريباً 👍",
-  failed: "شكراً لك، سيتواصل معك أحد أعضاء فريقنا لتأكيد طلبك 🌷",
-  upsellDeclined: "حسناً، شكراً لك 🌷",
-  upsellAlready: "تم تسجيل ردك سابقاً 👍",
-  areaOut: "اكتب من فضلك اسم ولايتك أو مدينتك 📍",
-};
-
 /** A customer tapped one of our buttons (routed here by ycloud-webhook instead of the sales bot). */
 export async function handleCustomerButton(input: ButtonInput, settings: AutomationSettings, deps: CustomerDeps): Promise<ButtonOutcome> {
   const p = parsePayload(input.payload);
   const to = { phone: input.waId, userId: null };
+  const lang: Lang = langOf(await deps.store.conversationLanguage?.(input.conversationId).catch(() => null));
+  const TEXTS = t(lang);
   const reply = (text: string, purpose: string) =>
     autoSend({ to, text, purpose, externalId: `btn-${input.conversationId}-${deps.now()}` }, settings, deps);
 
@@ -171,9 +162,9 @@ export async function handleCustomerButton(input: ButtonInput, settings: Automat
       await reply(TEXTS.upsellDeclined, "upsell_answer");
       return "upsell_declined";
     }
-    const lines = [`تمت إضافة *${r.product_name ?? "المنتج"}* إلى طلبك ✅`];
-    if (r.total !== undefined) lines.push(`💰 المجموع الجديد: *${fmtAmount(r.total)} أوقية*`);
-    lines.push("🚚 التوصيل مجاني مع طلبك");
+    const lines = [TEXTS.upsellAdded(r.product_name ?? (lang === "fr" ? "Le produit" : "المنتج"))];
+    if (r.total !== undefined) lines.push(TEXTS.upsellNewTotal(fmtAmount(r.total)));
+    lines.push(TEXTS.upsellFreeDelivery);
     await reply(lines.join("\n"), "upsell_answer");
     return "upsell_accepted";
   }
@@ -231,10 +222,11 @@ export async function handleCustomerButton(input: ButtonInput, settings: Automat
   return "confirmed";
 }
 
-/** The ten rows of "اختر مقاطعتك" (nine districts + outside Nouakchott). */
-export function areaRows(): Array<{ id: string; title: string }> {
+/** The ten rows of "اختر مقاطعتك" (nine districts + outside Nouakchott), in the chat's language. */
+export function areaRows(lang: Lang = "ar"): Array<{ id: string; title: string }> {
+  const x = t(lang);
   return [
-    ...NOUAKCHOTT_DISTRICTS.map((title, i) => ({ id: encodePayload({ kind: "area", index: i + 1 }), title })),
-    { id: encodePayload({ kind: "area_out" }), title: OUTSIDE_NOUAKCHOTT },
+    ...x.districts.map((title, i) => ({ id: encodePayload({ kind: "area", index: i + 1 }), title })),
+    { id: encodePayload({ kind: "area_out" }), title: x.outsideNouakchott },
   ];
 }

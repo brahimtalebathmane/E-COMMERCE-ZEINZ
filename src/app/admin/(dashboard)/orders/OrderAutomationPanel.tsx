@@ -137,7 +137,7 @@ export function OrderAutomationPanel({
             حفظ
           </button>
         </div>
-        {info.stationFee ? <p className="mt-1 text-xs text-[var(--muted)]">منها {info.stationFee} رسوم المحطة (داخل البلاد).</p> : null}
+        {info.stationFee ? <p className="mt-1 text-xs text-[var(--muted)]">رسوم المحطة {info.stationFee} علينا (داخل البلاد): ضمن تكلفة التوصيل، لا يدفعها الزبون.</p> : null}
         {info.priceChanges.length ? (
           <ul className="mt-2 space-y-0.5 text-xs text-[var(--muted)]">
             {info.priceChanges.map((c, i) => (

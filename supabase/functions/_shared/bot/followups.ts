@@ -22,10 +22,10 @@ import {
   confirmQuestionBody,
   encodePayload,
   mayAutoSend,
-  SAY_BUTTONS,
   type AutomationSettings,
 } from "../automation/logic.ts";
 import { areaRows } from "../automation/customer.ts";
+import { langOf, t, type Lang } from "../automation/texts.ts";
 import { gate } from "./engine.ts";
 import { isNight } from "./prompt.ts";
 import { normalizeForMatch, parseTemplates, productMentioned, productMessageNames } from "./rules-text.ts";
@@ -157,11 +157,13 @@ export function followupInteractive(
   plan: { stage: FollowupStage; text: string },
   auto: AutomationSettings,
   waId: string | null,
+  lang: Lang = "ar",
 ): InteractiveMessage | null {
   if (!mayAutoSend(auto, waId)) return null;
+  const x = t(lang);
   if (plan.stage === "A" && auto.area_list_enabled) {
     const body = areaListBody(plan.text);
-    if (body) return { type: "list", body, button: "اختر مقاطعتك", sectionTitle: "المقاطعات", rows: areaRows() };
+    if (body) return { type: "list", body, button: x.areaListButton, sectionTitle: x.areaListSection, rows: areaRows(lang) };
   }
   if (plan.stage === "B" && auto.confirm_buttons_enabled) {
     const body = confirmQuestionBody(plan.text);
@@ -170,8 +172,8 @@ export function followupInteractive(
         type: "buttons",
         body,
         buttons: [
-          { id: encodePayload({ kind: "say", what: "yes" }), title: SAY_BUTTONS.yes },
-          { id: encodePayload({ kind: "say", what: "question" }), title: SAY_BUTTONS.question },
+          { id: encodePayload({ kind: "say", what: "yes" }), title: x.buttons.sayYes },
+          { id: encodePayload({ kind: "say", what: "question" }), title: x.buttons.sayQuestion },
         ],
       };
     }
@@ -232,7 +234,7 @@ export async function runFollowups(deps: FollowupDeps, limit = FOLLOWUP_LIMIT): 
       }
       const to = { phone: c.wa_id, userId: c.wa_user_id };
       const externalId = `followup-${c.id}-${plan.stage}${plan.count + 1}`;
-      const interactive = followupInteractive(plan, auto, c.wa_id);
+      const interactive = followupInteractive(plan, auto, c.wa_id, langOf(c.language));
       let r: SendResult | null = null;
       let sentText = plan.text;
       let sentType = "text";

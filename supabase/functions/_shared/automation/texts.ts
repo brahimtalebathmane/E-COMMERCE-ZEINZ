@@ -1,0 +1,167 @@
+/**
+ * Every automatic text the automation sends to a CUSTOMER, in Arabic and in
+ * French (owner brief 2026-12-03, section 1): a chat whose
+ * wa_conversations.language is "fr" gets everything in French. No customer
+ * text is written inside the logic — only here. Agents' messages stay Arabic
+ * (agents.ts). tests/automation-texts.test.ts checks every key has both
+ * languages and every button / row title fits WhatsApp's limits.
+ */
+
+export type Lang = "ar" | "fr";
+
+/** wa_conversations.language → the language of our automatic messages (Arabic unless clearly French). */
+export function langOf(language: string | null | undefined): Lang {
+  return (language ?? "").trim().toLowerCase().startsWith("fr") ? "fr" : "ar";
+}
+
+export type CustomerTexts = {
+  currency: string;
+  summaryHeading: string;
+  reminder1: string;
+  reminder2: string;
+  pressConfirm: string;
+  /** Interior order summary: where and when it goes (never "1 to 3 days"). */
+  interiorDelivery: string;
+  /** Nouakchott delivery time, by the time of day (08:00–21:59 / 22:00–23:59 / 00:00–07:59). */
+  deliveryDay: string;
+  deliveryLateEvening: string;
+  deliveryNight: string;
+  deliveryFree: (when: string) => string;
+  buttons: {
+    confirm: string;
+    edit: string;
+    sayYes: string;
+    sayQuestion: string;
+    upsellYes: string;
+    upsellNo: string;
+    cancelYes: string;
+    cancelNo: string;
+  };
+  confirmed: string;
+  alreadyConfirmed: string;
+  notOpen: string;
+  edit: string;
+  editAgain: string;
+  failed: string;
+  upsellDeclined: string;
+  upsellAlready: string;
+  upsellAdded: (product: string) => string;
+  upsellNewTotal: (total: string) => string;
+  upsellFreeDelivery: string;
+  areaOut: string;
+  areaListButton: string;
+  areaListSection: string;
+  areaListLine: string;
+  outsideNouakchott: string;
+  districts: string[];
+  agentCalling: string;
+  cancelQuestion: (code: string, product: string) => string;
+  cancelDone: string;
+  cancelKept: string;
+  cancelAlready: string;
+  cancelDelivered: string;
+  videoCaption: string;
+};
+
+/** The nine districts, in the order of the list (same order in both languages). */
+const DISTRICTS_AR = ["تفرغ زينة", "لكصر", "السبخة", "الميناء", "عرفات", "دار النعيم", "توجنين", "الرياض", "تيارت"];
+const DISTRICTS_FR = ["Tevragh Zeina", "Ksar", "Sebkha", "El Mina", "Arafat", "Dar Naim", "Toujounine", "Riyad", "Teyarett"];
+
+export const TEXTS: Record<Lang, CustomerTexts> = {
+  ar: {
+    currency: "أوقية",
+    summaryHeading: "*ملخص طلبك* 📝",
+    reminder1: "⏰ *تذكير:* طلبك ينتظر تأكيدك",
+    reminder2: "⏰ *تذكير أخير:* طلبك ما زال ينتظر تأكيدك",
+    pressConfirm: "اضغط *تأكيد الطلب* ليصلك المندوب",
+    interiorDelivery: "سيتم إيصال طلبك إلى محطة النقل خلال ساعات",
+    deliveryDay: "خلال ساعة أو ساعتين",
+    deliveryLateEvening: "صباح الغد",
+    deliveryNight: "صباح اليوم",
+    deliveryFree: (when) => `التوصيل مجاني ${when}`,
+    buttons: {
+      confirm: "تأكيد الطلب ✅",
+      edit: "تعديل الطلب",
+      sayYes: "نعم، أكّد طلبي",
+      sayQuestion: "عندي سؤال",
+      upsellYes: "نعم، أضفه لطلبي",
+      upsellNo: "لا شكراً",
+      cancelYes: "نعم، ألغِ طلبي",
+      cancelNo: "لا، أريده",
+    },
+    confirmed: "تم تأكيد طلبك ✅\nسيتصل بك المندوب قبل الوصول 📞",
+    alreadyConfirmed: "طلبك مؤكد بالفعل 👍\nسيتصل بك المندوب قبل الوصول 📞",
+    notOpen: "هذا الطلب لم يعد مفتوحاً. لأي سؤال، راسلنا هنا وسيرد عليك فريقنا 🌷",
+    edit: "حسناً 👍 سيتواصل معك أحد أعضاء فريقنا لتعديل طلبك.",
+    editAgain: "طلب التعديل مسجّل، سيتواصل معك فريقنا قريباً 👍",
+    failed: "شكراً لك، سيتواصل معك أحد أعضاء فريقنا لتأكيد طلبك 🌷",
+    upsellDeclined: "حسناً، شكراً لك 🌷",
+    upsellAlready: "تم تسجيل ردك سابقاً 👍",
+    upsellAdded: (p) => `تمت إضافة *${p}* إلى طلبك ✅`,
+    upsellNewTotal: (t) => `💰 المجموع الجديد: *${t} أوقية*`,
+    upsellFreeDelivery: "🚚 التوصيل مجاني مع طلبك",
+    areaOut: "اكتب من فضلك اسم ولايتك أو مدينتك 📍",
+    areaListButton: "اختر مقاطعتك",
+    areaListSection: "المقاطعات",
+    areaListLine: "*لتأكيد طلبك، اختر مقاطعتك من القائمة* 👇",
+    outsideNouakchott: "خارج نواكشوط",
+    districts: DISTRICTS_AR,
+    agentCalling: "المندوب يحاول الاتصال بك، رد عليه من فضلك 📞",
+    cancelQuestion: (code, p) => `هل تريد إلغاء طلبك${code ? ` #${code}` : ""} (${p})؟`,
+    cancelDone: "تم إلغاء طلبك ✅\nإذا احتجت أي شيء، راسلنا هنا 🌷",
+    cancelKept: "حسناً 👍 طلبك قائم، وسيتصل بك المندوب قبل الوصول 📞",
+    cancelAlready: "هذا الطلب ملغى بالفعل 👍",
+    cancelDelivered: "طلبك سُلّم بالفعل، سيتواصل معك فريقنا 🌷",
+    videoCaption: "طريقة الاستخدام",
+  },
+  fr: {
+    currency: "MRU",
+    summaryHeading: "*Récapitulatif de votre commande* 📝",
+    reminder1: "⏰ *Rappel :* votre commande attend votre confirmation",
+    reminder2: "⏰ *Dernier rappel :* votre commande attend toujours votre confirmation",
+    pressConfirm: "Appuyez sur *Confirmer* pour recevoir le livreur",
+    interiorDelivery: "Votre commande sera déposée à la gare de transport dans quelques heures",
+    deliveryDay: "dans une à deux heures",
+    deliveryLateEvening: "demain matin",
+    deliveryNight: "ce matin",
+    deliveryFree: (when) => `Livraison gratuite ${when}`,
+    buttons: {
+      confirm: "Confirmer ✅",
+      edit: "Modifier",
+      sayYes: "Oui, je confirme",
+      sayQuestion: "J'ai une question",
+      upsellYes: "Oui, ajoutez-le",
+      upsellNo: "Non merci",
+      cancelYes: "Oui, annulez",
+      cancelNo: "Non, je la garde",
+    },
+    confirmed: "Votre commande est confirmée ✅\nLe livreur vous appelle avant d'arriver 📞",
+    alreadyConfirmed: "Votre commande est déjà confirmée 👍\nLe livreur vous appelle avant d'arriver 📞",
+    notOpen: "Cette commande n'est plus ouverte. Pour toute question, écrivez-nous ici, notre équipe vous répondra 🌷",
+    edit: "D'accord 👍 Un membre de notre équipe vous contacte pour modifier votre commande.",
+    editAgain: "Votre demande de modification est notée, notre équipe vous contacte bientôt 👍",
+    failed: "Merci, un membre de notre équipe vous contacte pour confirmer votre commande 🌷",
+    upsellDeclined: "D'accord, merci 🌷",
+    upsellAlready: "Votre réponse est déjà enregistrée 👍",
+    upsellAdded: (p) => `*${p}* est ajouté à votre commande ✅`,
+    upsellNewTotal: (t) => `💰 Nouveau total : *${t} MRU*`,
+    upsellFreeDelivery: "🚚 Livraison gratuite, avec votre commande",
+    areaOut: "Écrivez le nom de votre wilaya ou de votre ville 📍",
+    areaListButton: "Votre quartier",
+    areaListSection: "Quartiers",
+    areaListLine: "*Pour confirmer, choisissez votre quartier dans la liste* 👇",
+    outsideNouakchott: "Hors Nouakchott",
+    districts: DISTRICTS_FR,
+    agentCalling: "Le livreur essaie de vous appeler, merci de lui répondre 📞",
+    cancelQuestion: (code, p) => `Voulez-vous annuler votre commande${code ? ` #${code}` : ""} (${p}) ?`,
+    cancelDone: "Votre commande est annulée ✅\nSi vous avez besoin de quoi que ce soit, écrivez-nous ici 🌷",
+    cancelKept: "D'accord 👍 Votre commande est maintenue, le livreur vous appelle avant d'arriver 📞",
+    cancelAlready: "Cette commande est déjà annulée 👍",
+    cancelDelivered: "Votre commande a déjà été livrée, notre équipe vous contacte 🌷",
+    videoCaption: "Mode d'emploi",
+  },
+};
+
+export function t(lang: Lang): CustomerTexts {
+  return TEXTS[lang] ?? TEXTS.ar;
+}
