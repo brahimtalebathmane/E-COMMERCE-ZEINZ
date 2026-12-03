@@ -341,3 +341,10 @@ behaviour the least), and why. Brief of 2026-12-02.
     the video stays sent. The customer asked for it, so this is accepted.
 70. **The automation page shows only the switches whose column exists**, so a
     switch whose migration is not applied cannot be saved by mistake.
+71. **Targeted backup instead of pg_dump** (deployment 2026-12-03). This
+    session had no database password, so pg_dump could not run. Before the
+    migrations, the only existing data that 102–106 change was saved:
+    the 4 replaced functions, the 27 `bot_rules` rows and the
+    `automation_settings` row. That file is `backups/pre-102-106-backup.json`,
+    which is kept out of git. Everything else the migrations do is additive
+    (new columns, functions and keys), and `supabase/rollbacks/` reverses it.
