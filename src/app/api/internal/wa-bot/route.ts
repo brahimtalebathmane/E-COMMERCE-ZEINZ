@@ -6,6 +6,7 @@ import { createServiceClient, normalizeEnv } from "@/lib/supabase/service";
 import { getPublicSiteUrl } from "@/lib/site-url";
 import { createBotOrder, parseBotOrderInput } from "@/lib/whatsapp/bot-orders";
 import { applyAutomationOrderAction, sendAutomationAlert, setOrderPrice } from "@/lib/automation/orders";
+import { handoffKind, notifyAllowed } from "@/lib/automation/notify";
 
 /**
  * POST /api/internal/wa-bot — what the wa-bot Edge Function asks the app to do:
@@ -65,9 +66,13 @@ export async function POST(request: Request) {
         const reason = typeof body.reason === "string" ? body.reason.trim().slice(0, 160) : "";
         // "notice": the team should know (cancellation, other number…) while the bot keeps the chat.
         const notice = body.kind === "notice";
+        const kind = handoffKind(body.kind);
+        if (!(await notifyAllowed(kind))) return NextResponse.json({ ok: true, sent: false, skipped: "notify_kind_off" });
         const siteUrl = getPublicSiteUrl();
         const result = await notifyAdminsPush({
-          headings: notice
+          headings: kind === "voice"
+            ? { en: "WhatsApp: a voice note", ar: "واتساب: رسالة صوتية تحتاج من يسمعها" }
+            : notice
             ? { en: "WhatsApp: a note from the bot", ar: "واتساب: تنبيه من البوت" }
             : { en: "WhatsApp: a customer needs a person", ar: "واتساب: عميل يحتاج موظفاً" },
           contents: notice
@@ -110,7 +115,8 @@ export async function POST(request: Request) {
         if (!title || !text) return NextResponse.json({ error: "title and body required" }, { status: 400 });
         const orderId = typeof body.orderId === "string" && UUID.test(body.orderId) ? body.orderId : null;
         const conversationId = typeof body.conversationId === "string" && UUID.test(body.conversationId) ? body.conversationId : null;
-        const result = await sendAutomationAlert({ title, body: text, orderId, conversationId });
+        const kind = typeof body.kind === "string" && /^[a-z_]{1,40}$/.test(body.kind) ? body.kind : null;
+        const result = await sendAutomationAlert({ title, body: text, orderId, conversationId, kind });
         return NextResponse.json({ ok: true, sent: result.sent });
       }
 

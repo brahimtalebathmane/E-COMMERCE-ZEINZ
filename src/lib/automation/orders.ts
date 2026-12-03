@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { updateOrderStatusWithEffects } from "@/lib/orders/update-status";
 import { notifyAdminsPush } from "@/lib/onesignal/post-order-notify";
+import { notifyAllowed, notifyLink } from "./notify";
 import { getPublicSiteUrl } from "@/lib/site-url";
 import { callWaBot } from "@/lib/whatsapp/wa-bot-client";
 
@@ -100,13 +101,17 @@ export async function setOrderPrice(
 }
 
 /** A push to the team for something automation could not do (OneSignal, like every admin push). */
-export async function sendAutomationAlert(input: { title: string; body: string; orderId?: string | null; conversationId?: string | null }) {
+export async function sendAutomationAlert(input: {
+  title: string;
+  body: string;
+  orderId?: string | null;
+  conversationId?: string | null;
+  kind?: string | null;
+}) {
+  // Section 9: each kind can be turned off in the automation page.
+  if (!(await notifyAllowed(input.kind ?? "automation_error"))) return { sent: false as const, skipped: true as const, reason: "notify_kind_off" };
   const site = getPublicSiteUrl();
-  const url = input.conversationId
-    ? `${site}/admin/whatsapp/${input.conversationId}`
-    : input.orderId
-      ? `${site}/admin/orders`
-      : `${site}/admin/automation`;
+  const url = notifyLink(site, input);
   return notifyAdminsPush({
     headings: { en: "Automation", ar: `أتمتة: ${input.title}`.slice(0, 80) },
     contents: { en: input.body.slice(0, 160), ar: input.body.slice(0, 160) },

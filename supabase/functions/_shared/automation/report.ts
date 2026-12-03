@@ -56,8 +56,35 @@ export function reportText(r: DailyReport): string {
   return lines.join("\n");
 }
 
+/** 105: the rebuilt report (the panel shows every section; WhatsApp gets the summary). */
+export type DailyReportV2 = {
+  day: string;
+  summary: {
+    orders: number; confirmed: number; confirmation_rate: number | null; delivered: number; delivery_rate: number | null;
+    cancelled: number; sales: number; profit: number;
+  };
+  problems: { total: number } & Record<string, unknown>;
+  staff: Record<string, unknown[]>;
+};
+
+/** Section 10: the owner's WhatsApp text — a short summary, the open problems, the link. */
+export function reportTextV2(r: DailyReportV2, siteUrl?: string | null): string {
+  const s = r.summary;
+  const staffErrors = Object.entries(r.staff ?? {}).filter(([k]) => k !== "waiting_now").reduce((n, [, v]) => n + (Array.isArray(v) ? v.length : 0), 0);
+  const lines = [
+    `*ملخص اليوم ${r.day}* 📊`,
+    `الطلبات: ${s.orders} — مؤكدة ${s.confirmed} (${pct(s.confirmation_rate)})`,
+    `التسليم: ${s.delivered} (${pct(s.delivery_rate)}) — ملغاة: ${s.cancelled}`,
+    `المبيعات: ${fmtAmount(Number(s.sales))} — الربح التقريبي: ${fmtAmount(Number(s.profit))}`,
+    Number(r.problems?.total) > 0 ? `⚠️ مشاكل مفتوحة: ${r.problems.total}` : "✅ لا مشاكل مفتوحة",
+  ];
+  if (staffErrors > 0) lines.push(`أخطاء وتأخيرات الفريق: ${staffErrors}`);
+  if (siteUrl) lines.push(`التفاصيل: ${siteUrl.replace(/\/$/, "")}/admin/whatsapp/report?day=${r.day}`);
+  return lines.join("\n");
+}
+
 /** Tick part: at the hour, once per day. */
-export async function runReportTick(settings: AutomationSettings, deps: SendDeps & { store: AutomationStore }): Promise<Record<string, unknown>> {
+export async function runReportTick(settings: AutomationSettings, deps: SendDeps & { store: AutomationStore; siteUrl?: string }): Promise<Record<string, unknown>> {
   if (!settings.daily_report_enabled || !settings.owner_report_phone) return { state: "off" };
   const now = deps.now();
   const day = dayKey(now);
@@ -65,11 +92,14 @@ export async function runReportTick(settings: AutomationSettings, deps: SendDeps
   if (settings.last_report_on && settings.last_report_on >= day) return { state: "done" };
   if (!deps.store.dailyReport || !deps.store.markReportSent) return { state: "unsupported" };
   if (!(await deps.store.markReportSent(day))) return { state: "done" };
-  const r = (await deps.store.dailyReport(day)) as unknown as DailyReport;
+  const v2 = (await deps.store.dailyReportV2?.(day)) as unknown as DailyReportV2 | null;
+  const r = v2?.summary
+    ? { day, orders: v2.summary.orders, confirmed: v2.summary.confirmed, delivered: v2.summary.delivered, cancelled: v2.summary.cancelled }
+    : ((await deps.store.dailyReport(day)) as unknown as DailyReport);
   const sent = await autoSend(
     {
       to: { phone: settings.owner_report_phone, userId: null },
-      text: reportText(r),
+      text: v2?.summary ? reportTextV2(v2, deps.siteUrl) : reportText(r as DailyReport),
       purpose: "daily_report",
       externalId: `report-${day}`,
       template: { name: "zeinz_daily_report", language: "ar", bodyParams: [day, String(r.orders), String(r.confirmed), String(r.delivered), String(r.cancelled)] },

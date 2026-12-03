@@ -83,6 +83,7 @@ function automationFor(provider: WhatsAppProvider): AutomationRuntime {
     app,
     now: () => Date.now(),
     log,
+    siteUrl: env("ZEINZ_APP_URL") || "https://zeinee.com",
     extend: extendAutomation,
   });
   return automation;

@@ -92,6 +92,22 @@ export async function sendOrderConfirmation(
   return r;
 }
 
+/** Section 9: an order that needs a call (the customer never tapped «تأكيد الطلب»). */
+async function callListAlert(orderId: string, deps: CustomerDeps): Promise<void> {
+  const o = await deps.store.orderBrief(orderId).catch(() => null);
+  if (!o) return;
+  const code = o.short_code ? `#${o.short_code}` : `#${o.id.slice(0, 6).toUpperCase()}`;
+  await deps.app
+    .alert?.({
+      title: "قائمة الاتصال",
+      body: `📞 ${code}، ${o.product_name}${o.delivery_area ? `، ${o.delivery_area}` : ""}: لم يؤكد الزبون، اتصل به`,
+      orderId: o.id,
+      conversationId: o.wa_conversation_id,
+      kind: "call_list",
+    })
+    .catch((e) => deps.log("automation: call list push failed", { orderId: o.id, error: e instanceof Error ? e.message : String(e) }));
+}
+
 export type ConfirmTickSummary = { reminded: number; call_list: number; skipped: number };
 
 /** Reminders after 5 / 30 minutes, then the call list (orders the team calls). */
@@ -103,7 +119,10 @@ export async function runConfirmReminders(settings: AutomationSettings, deps: Cu
     if (!step) continue;
     try {
       if (step === "call_list") {
-        if (await deps.store.setConfirmState(o.id, ["awaiting", "reminded_1", "reminded_2"], "call_list")) out.call_list += 1;
+        if (await deps.store.setConfirmState(o.id, ["awaiting", "reminded_1", "reminded_2"], "call_list")) {
+          out.call_list += 1;
+          await callListAlert(o.id, deps);
+        }
         continue;
       }
       const r = await sendOrderConfirmation(o.id, settings, deps, { reminder: step === "remind_1" ? 1 : 2 });
@@ -112,7 +131,7 @@ export async function runConfirmReminders(settings: AutomationSettings, deps: Cu
         out.skipped += 1;
         // No reminder possible (window closed, opted out, test mode): straight to the call list.
         if (r.reason !== "not_pending" && r.reason !== "already_sent") {
-          await deps.store.setConfirmState(o.id, ["awaiting", "reminded_1", "reminded_2"], "call_list");
+          if (await deps.store.setConfirmState(o.id, ["awaiting", "reminded_1", "reminded_2"], "call_list")) await callListAlert(o.id, deps);
         }
       }
     } catch (e) {

@@ -189,6 +189,7 @@ before(async () => {
     app,
     now: () => Date.now(),
     log: () => {},
+    siteUrl: "https://example.test",
     extend: extendAutomation,
   });
   bot = {
@@ -470,6 +471,9 @@ test("G — daily report: sent to the owner once, at the hour, only while the sw
   assert.equal(reports.length, 1, JSON.stringify(r1));
   assert.equal(reports[0].to, CUSTOMER);
   assert.match(reports[0].body, /الطلبات: \d+ — مؤكدة \d+/);
+  // 105: the rebuilt report — open problems and the link to the panel page.
+  assert.match(reports[0].body, /مشاكل مفتوحة|لا مشاكل مفتوحة/);
+  assert.match(reports[0].body, /\/admin\/whatsapp\/report\?day=\d{4}-\d{2}-\d{2}/);
   await db.query(`update public.automation_settings set daily_report_enabled = false, owner_report_phone = null, last_report_on = null`);
 });
 

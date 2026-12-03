@@ -444,6 +444,8 @@ type Props = {
   products: { id: string; name: string }[];
   /** «المؤكدة» / «المؤجلة» (section 7b). */
   queues?: Queues;
+  /** ?open=<order id> (a push): the order opens on arrival. */
+  openOrderId?: string | null;
 };
 
 export function OrdersAdminView({
@@ -455,6 +457,7 @@ export function OrdersAdminView({
   dateBounds,
   products,
   queues = EMPTY_QUEUES,
+  openOrderId = null,
 }: Props) {
   const router = useRouter();
   const access = useAdminAccess();
@@ -463,7 +466,9 @@ export function OrdersAdminView({
     useHasPermission(PERMISSIONS.confirm_orders) && canRecordWhatsAppSale;
   const [manualSaleOpen, setManualSaleOpen] = useState(false);
   const [rows, setRows] = useState<AdminOrderRow[]>(orders);
-  const [active, setActive] = useState<AdminOrderRow | null>(null);
+  const [active, setActive] = useState<AdminOrderRow | null>(() =>
+    openOrderId ? (orders.find((o) => o.id === openOrderId) ?? null) : null,
+  );
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [bulkDeleting, setBulkDeleting] = useState(false);
   const [selectionMode, setSelectionMode] = useState(false);

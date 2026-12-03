@@ -231,7 +231,7 @@ export interface AppClient {
   createOrder(input: CreateOrderInput): Promise<CreateOrderResult>;
   leadSubmitted(conversationId: string): Promise<{ state: string; reason?: string }>;
   /** kind "handoff": the chat went to a person; "notice": the team should know, the bot keeps going. */
-  notifyHandoff(input: { conversationId: string; customerName: string | null; reason: string; kind?: "handoff" | "notice" }): Promise<void>;
+  notifyHandoff(input: { conversationId: string; customerName: string | null; reason: string; kind?: "handoff" | "notice" | "voice" }): Promise<void>;
   /**
    * Automation: an order status change through the SAME path as the admin
    * panel (updateOrderStatusWithEffects: stock, treasury hooks, Meta events).

@@ -30,7 +30,7 @@ export function extendAutomation(base: AutomationRuntime): Partial<AutomationRun
       { name: "dispatch", run: (settings) => runDispatchTick(settings, agentDeps) },
       // Section 7b: always on (staff postponements too); the push is claimed once.
       { name: "postponed", run: (settings) => runPostponedDue(settings, agentDeps) },
-      { name: "report", run: (settings) => runReportTick(settings, base.customer) },
+      { name: "report", run: (settings) => runReportTick(settings, { ...base.customer, siteUrl: base.siteUrl }) },
     ],
   };
 }

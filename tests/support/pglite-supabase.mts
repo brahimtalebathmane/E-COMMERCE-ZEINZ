@@ -38,7 +38,7 @@ export function pgliteSupabase(db: Db, hooks: PgliteSupabaseHooks = {}) {
     rpc(fn, args = {}) {
       return guard(async () => {
         hooks.beforeRpc?.(fn);
-        if (!/^[a-z_]+$/.test(fn)) throw new Error("bad function name");
+        if (!/^[a-z_][a-z0-9_]*$/.test(fn)) throw new Error("bad function name");
         const keys = Object.keys(args);
         const res = await db.query(
           `select * from public.${fn}(${keys.map((k, i) => `${k} => $${i + 1}`).join(", ")})`,

@@ -1,6 +1,7 @@
 import { normalizeEnv } from "@/lib/supabase/service";
 import { getPublicSiteUrl } from "@/lib/site-url";
 import { ONESIGNAL_APP_ID } from "@/lib/onesignal/constants";
+import { notifyAllowed } from "@/lib/automation/notify";
 
 // Kept under Netlify's ~10s synchronous-function budget so a slow/hung OneSignal call can
 // never run long enough to get the whole POST /api/orders invocation killed before it
@@ -213,6 +214,7 @@ export async function notifyAdminsOfMetaFailure(params: {
   reason: string;
   eventId?: string;
 }): Promise<OneSignalNotifyResult> {
+  if (!(await notifyAllowed("meta_failure"))) return { sent: false, skipped: true, reason: "notify_kind_off" };
   const labels = META_EVENT_LABELS[params.eventType] ?? {
     en: params.eventType,
     ar: params.eventType,
@@ -254,6 +256,8 @@ export async function notifyAdminsOfNewOrder(params: {
   /** Arabic country name (countries.name_ar) — every order gets one, MR included, so no push is ambiguous about its market. */
   countryNameAr?: string | null;
 }): Promise<OneSignalNotifyResult> {
+  // Section 9 (brief 2026-12-03): a normal new order is not pushed unless the owner turns it on.
+  if (!(await notifyAllowed("new_order"))) return { sent: false, skipped: true, reason: "notify_kind_off" };
   const productName = params.productName.trim() || "منتج غير معروف";
   const siteUrl = getPublicSiteUrl();
   const countryTag = params.countryNameAr?.trim() || null;

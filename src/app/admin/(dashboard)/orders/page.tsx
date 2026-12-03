@@ -118,6 +118,7 @@ export default async function AdminOrdersPage({
         deletedCount={canViewDeleted ? deletedCount : 0}
         canRecordWhatsAppSale={hasLocalOperations(selectedCountry)}
         queues={queues}
+        openOrderId={typeof params.open === "string" && /^[0-9a-f-]{36}$/i.test(params.open) ? params.open : null}
       />
     </>
   );

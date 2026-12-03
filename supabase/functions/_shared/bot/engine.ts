@@ -624,6 +624,12 @@ async function lockedRun(
   const firstContact = sentCount === 0;
   const voice = newest.type === "audio";
   const voiceFlag = voice ? { needs_attention: true, attention_reason: "رسالة صوتية من العميل" } : {};
+  // Section 9: a voice note needs a person to listen to it (push kind «voice», on/off in the automation page).
+  if (voice) {
+    background.push(
+      deps.app.notifyHandoff({ conversationId: convId, customerName: conv.customer_name ?? null, reason: "رسالة صوتية تحتاج من يسمعها", kind: "voice" }),
+    );
+  }
 
   // Voice notes: the bot cannot listen. Once the chat has started, ask for text
   // (fixed message, no model call). As the very first message, the model still

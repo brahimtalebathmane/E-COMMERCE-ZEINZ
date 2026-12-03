@@ -807,6 +807,7 @@ export const NOTIFY_KINDS = [
   { kind: "delivered", label: "✅ تسليم طلب", on: true },
   { kind: "automation_error", label: "تعذّر تنفيذ خطوة آلية (تأكيد، تسليم، إلغاء)", on: true },
   { kind: "new_order", label: "كل طلب جديد عادي", on: false },
+  { kind: "meta_failure", label: "فشل إرسال حدث إلى Meta", on: false },
 ] as const;
 
 export type NotifyKind = (typeof NOTIFY_KINDS)[number]["kind"];

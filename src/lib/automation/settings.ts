@@ -1,3 +1,15 @@
+import { NOTIFY_KINDS } from "./logic";
+
+/** Report thresholds (105), editable in the automation page. */
+export const REPORT_THRESHOLDS = [
+  { key: "human_reply_minutes", label: "رد بشري متأخر بعد (دقائق)", def: 15, min: 1, max: 1440 },
+  { key: "confirmed_unassigned_minutes", label: "مؤكد دون مندوب بعد (دقائق)", def: 30, min: 1, max: 2880 },
+  { key: "pending_hours", label: "قيد الانتظار طويلاً بعد (ساعات)", def: 2, min: 1, max: 168 },
+  { key: "agent_cash_days", label: "نقد غير مُسوّى عند المندوب بعد (أيام)", def: 1, min: 1, max: 60 },
+  { key: "stale_hours", label: "طلب بلا تحديث بعد (ساعات)", def: 24, min: 1, max: 720 },
+] as const;
+export type ReportThresholdKey = (typeof REPORT_THRESHOLDS)[number]["key"];
+
 /**
  * automation_settings (098) as the admin form edits it. Pure validation, so
  * it is unit-tested; the server action writes the row with the service role.
@@ -30,6 +42,9 @@ export type AutomationSettingsRow = {
   daily_report_hour: number;
   owner_report_phone: string | null;
   agents_dispatch_enabled_at: string | null;
+  /** 105; absent before 105. */
+  notify_kinds?: Record<string, boolean> | null;
+  report_thresholds?: Partial<Record<ReportThresholdKey, number>> | null;
   updated_at?: string;
 } & Record<AutomationSwitch, boolean>;
 
@@ -45,6 +60,9 @@ export type AutomationSettingsInput = Partial<Record<AutomationSwitch | "test_mo
   owner_report_phone?: string | null;
   confirm_voice_clip_id?: string | null;
   no_answer_voice_clip_id?: string | null;
+  /** Only known kinds; true / false each. */
+  notify_kinds?: Record<string, unknown>;
+  report_thresholds?: Record<string, unknown>;
 };
 
 function int(v: unknown, min: number, max: number, name: string): number | string {
@@ -98,6 +116,25 @@ export function validateAutomationSettings(input: AutomationSettingsInput, curre
   }
   for (const key of ["confirm_voice_clip_id", "no_answer_voice_clip_id"] as const) {
     if (input[key] !== undefined) row[key] = (input[key] ?? "").trim().slice(0, 200) || null;
+  }
+  if (input.notify_kinds !== undefined) {
+    const out: Record<string, boolean> = {};
+    for (const k of NOTIFY_KINDS) if (typeof input.notify_kinds?.[k.kind] === "boolean") out[k.kind] = input.notify_kinds[k.kind] as boolean;
+    row.notify_kinds = out;
+  }
+  if (input.report_thresholds !== undefined) {
+    const out: Record<string, number> = {};
+    for (const t of REPORT_THRESHOLDS) {
+      const raw = input.report_thresholds?.[t.key];
+      if (raw === undefined || raw === null || String(raw).trim() === "") {
+        out[t.key] = t.def;
+        continue;
+      }
+      const v = int(String(raw).trim(), t.min, t.max, t.label);
+      if (typeof v === "string") return v;
+      out[t.key] = v;
+    }
+    row.report_thresholds = out;
   }
   // Agents dispatch starts from the moment it is switched on: older confirmed orders are never offered.
   if (row.agents_dispatch_enabled === true && !current.agents_dispatch_enabled) row.agents_dispatch_enabled_at = now.toISOString();

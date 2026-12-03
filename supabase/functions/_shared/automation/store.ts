@@ -95,6 +95,8 @@ export interface AutomationStore {
   postponedDueClaim?(limit: number): Promise<PostponedDue[]>;
   // phase 4 (101)
   dailyReport?(day: string): Promise<Record<string, unknown>>;
+  /** 105: the rebuilt report (sections); null before 105. */
+  dailyReportV2?(day: string): Promise<Record<string, unknown> | null>;
   markReportSent?(day: string): Promise<boolean>;
 }
 
@@ -235,6 +237,14 @@ export function createAutomationStore(db: AutomationDb): AutomationStore {
     },
     async dailyReport(day) {
       return (await call<Record<string, unknown>>(db, "automation_daily_report", { p_day: day })) ?? {};
+    },
+    async dailyReportV2(day) {
+      try {
+        return await call<Record<string, unknown>>(db, "automation_daily_report_v2", { p_day: day });
+      } catch {
+        // Before 105 (or on a report error): the tick falls back to the first report.
+        return null;
+      }
     },
     async markReportSent(day) {
       return (await call<boolean>(db, "automation_mark_report_sent", { p_day: day })) === true;

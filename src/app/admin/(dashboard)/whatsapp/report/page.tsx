@@ -1,3 +1,5 @@
+import Link from "next/link";
+import type { ReactNode } from "react";
 import { assertPermission } from "@/lib/auth/admin";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { createServiceClient } from "@/lib/supabase/service";
@@ -7,39 +9,94 @@ import { WhatsAppTabs } from "../WhatsAppTabs";
 
 export const dynamic = "force-dynamic";
 
+/** automation_daily_report_v2 (105). Section 10 of the owner brief, in its order. */
+type Row = Record<string, unknown> & { id?: string; code?: string | null; product?: string | null; conversation_id?: string | null };
 type Report = {
   day: string;
-  orders: number;
-  confirmed: number;
-  delivered: number;
-  cancelled: number;
-  pending: number;
-  confirmation_rate: number | null;
-  delivery_rate: number | null;
-  cancellations_by_reason: Record<string, number>;
-  postponed: number;
-  unaccepted: number;
-  discounted: Array<{ product_id: string; product_name: string; orders: number; avg_discount: number }>;
-  agents: Array<{ id: string; name: string; cash_held: number; fees_due: number; delivered_today: number }>;
-  cash_held_total: number;
-  fees_due_total: number;
+  thresholds: { reply_min: number; unassigned_min: number; pending_h: number; cash_days: number; stale_h: number };
+  summary: { orders: number; confirmed: number; confirmation_rate: number | null; delivered: number; delivery_rate: number | null; cancelled: number; sales: number; profit: number };
+  problems: Record<"needs_attention" | "voice" | "call_list" | "unaccepted" | "overdue_postponed" | "awaiting_payment" | "old_pending", Row[]> & { total: number };
+  staff: Record<
+    "slow_replies" | "waiting_now" | "unassigned" | "price_edits" | "cancels_without_reason" | "shipped_incomplete" | "stock_negative" | "stock_missing" | "agent_cash_late" | "stale",
+    Row[]
+  >;
+  agents: Array<{ id: string; name: string; accepted: number; delivered: number; cancelled: number; no_answer: number; postponed: number; cash_due: number; fees_due: number }>;
+  cancellations: { by_reason: Record<string, number>; list: Row[] };
+  negotiation: Array<{ product_id: string; product_name: string; orders: number; avg_discount: number }>;
+  video?: Array<{ product_name: string; with_video: number; with_video_delivered: number; without_video: number; without_video_delivered: number }>;
 };
 
 const REASON: Record<string, string> = { ...Object.fromEntries(CANCEL_REASONS.map((r) => [r.code, r.title])), unknown: "غير محدد" };
+const SOURCE: Record<string, string> = { customer: "الزبون", agent: "المندوب", staff: "الفريق" };
+const STATUS: Record<string, string> = { pending: "قيد الانتظار", confirmed: "مؤكد", requires_human_intervention: "يحتاج تدخلاً" };
 const pct = (v: number | null) => (v === null || v === undefined ? "—" : `${v}%`);
-const money = (v: number) => `${Number(v).toLocaleString("en-US")} أوقية`;
+const money = (v: unknown) => `${Number(v ?? 0).toLocaleString("en-US")} أوقية`;
+const when = (v: unknown) => {
+  if (typeof v !== "string") return "";
+  const d = new Date(v);
+  return `${d.getUTCDate()}/${d.getUTCMonth() + 1} ${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
+};
+const orderHref = (id: unknown) => `/admin/orders?open=${String(id)}`;
+const chatHref = (id: unknown) => `/admin/whatsapp/${String(id)}`;
+const code = (r: Row) => (r.code ? `#${r.code}` : r.id ? `#${String(r.id).slice(0, 6).toUpperCase()}` : "");
+
+function Section({ n, title, children }: { n: number; title: string; children: ReactNode }) {
+  return (
+    <AdminCard>
+      <h2 className="mb-3 font-semibold">
+        {n}. {title}
+      </h2>
+      <div className="space-y-4">{children}</div>
+    </AdminCard>
+  );
+}
+
+/** One list of rows; each opens the order (or the chat). Empty lists are hidden unless `always`. */
+function Items({ title, rows, render, chat, always }: { title: string; rows: Row[]; render: (r: Row) => ReactNode; chat?: boolean; always?: boolean }) {
+  if (!rows?.length && !always) return null;
+  return (
+    <div>
+      <h3 className="mb-1 text-sm font-semibold">
+        {title} <span className="text-[var(--muted)]">({rows?.length ?? 0})</span>
+      </h3>
+      {rows?.length ? (
+        <ul className="space-y-1 text-sm">
+          {rows.map((r, i) => {
+            const href = chat || (!r.id && r.conversation_id) ? (r.conversation_id ? chatHref(r.conversation_id) : null) : r.id ? orderHref(r.id) : null;
+            return (
+              <li key={`${String(r.id ?? r.conversation_id ?? "")}-${i}`} className="rounded-lg border border-[var(--border)] px-3 py-1.5">
+                {href ? (
+                  <Link href={href} className="block hover:underline">
+                    {render(r)}
+                  </Link>
+                ) : (
+                  render(r)
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <p className="text-sm text-[var(--muted)]">لا شيء.</p>
+      )}
+    </div>
+  );
+}
 
 export default async function DailyReportPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await assertPermission(PERMISSIONS.view_orders);
   const sp = await searchParams;
   const today = new Date().toISOString().slice(0, 10);
   const day = typeof sp.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(sp.day) ? sp.day : today;
-  const { data, error } = await createServiceClient().rpc("automation_daily_report", { p_day: day });
+  const { data, error } = await createServiceClient().rpc("automation_daily_report_v2", { p_day: day });
   const r = data as Report | null;
 
   return (
     <div className="space-y-6">
-      <AdminPageHeader title="التقرير اليومي" subtitle="التأكيد والتسليم والإلغاء والتوصيل ليوم واحد (توقيت نواكشوط). رسالة الملخص للمالك على واتساب تعمل فقط عند تفعيل مفتاحها." />
+      <AdminPageHeader
+        title="التقرير اليومي"
+        subtitle="ملخص اليوم، المشاكل المفتوحة، أخطاء الفريق، المندوبون، الإلغاءات، التفاوض (توقيت نواكشوط). كل سطر يفتح طلبه أو محادثته. حدود التأخير تُعدَّل في صفحة الأتمتة."
+      />
       <WhatsAppTabs active="report" />
       <form className="flex items-end gap-2">
         <label className="block space-y-1 text-xs font-semibold">
@@ -50,88 +107,154 @@ export default async function DailyReportPage({ searchParams }: { searchParams: 
           عرض
         </button>
       </form>
-      {error || !r ? (
+      {error || !r?.summary ? (
         <AdminCard>
           <p className="text-sm text-[var(--danger)]">تعذّر تحميل التقرير{error ? `: ${error.message}` : ""}.</p>
         </AdminCard>
       ) : (
-        <>
-          <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
-            <AdminKpiTile label="الطلبات" value={String(r.orders)} />
-            <AdminKpiTile label="نسبة التأكيد" value={pct(r.confirmation_rate)} hint={`${r.confirmed} مؤكدة`} />
-            <AdminKpiTile label="نسبة التسليم" value={pct(r.delivery_rate)} hint={`${r.delivered} مسلّمة`} />
-            <AdminKpiTile label="ملغاة" value={String(r.cancelled)} />
-            <AdminKpiTile label="مؤجلة الآن" value={String(r.postponed)} />
-            <AdminKpiTile label="لم يقبلها مندوب" value={String(r.unaccepted)} />
-          </div>
-
-          <div className="grid gap-4 lg:grid-cols-2">
-            <AdminCard>
-              <h2 className="mb-2 font-semibold">الإلغاءات حسب السبب</h2>
-              {Object.keys(r.cancellations_by_reason ?? {}).length === 0 ? (
-                <p className="text-sm text-[var(--muted)]">لا إلغاءات.</p>
-              ) : (
-                <ul className="space-y-1 text-sm">
-                  {Object.entries(r.cancellations_by_reason).map(([k, n]) => (
-                    <li key={k} className="flex justify-between">
-                      <span>{REASON[k] ?? k}</span>
-                      <span className="tabular-nums">{n}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </AdminCard>
-
-            <AdminCard>
-              <h2 className="mb-2 font-semibold">الطلبات المخفّضة ومتوسط الخصم</h2>
-              {(r.discounted ?? []).length === 0 ? (
-                <p className="text-sm text-[var(--muted)]">لا طلبات مخفّضة.</p>
-              ) : (
-                <ul className="space-y-1 text-sm">
-                  {r.discounted.map((d) => (
-                    <li key={d.product_id} className="flex justify-between gap-2">
-                      <span>{d.product_name}</span>
-                      <span className="tabular-nums">
-                        {d.orders} طلب · خصم متوسط {money(d.avg_discount)}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </AdminCard>
-          </div>
-
-          <AdminCard>
-            <h2 className="mb-2 font-semibold">المندوبون: النقد المستحق ورسوم التوصيل</h2>
-            <table className="w-full text-sm">
-              <thead className="text-xs text-[var(--muted)]">
-                <tr>
-                  <th className="p-2 text-start">المندوب</th>
-                  <th className="p-2 text-start">سلّم اليوم</th>
-                  <th className="p-2 text-start">النقد المستحق عليه</th>
-                  <th className="p-2 text-start">رسوم التوصيل المستحقة له</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(r.agents ?? []).map((a) => (
-                  <tr key={a.id} className="border-t border-[var(--accent-muted)]">
-                    <td className="p-2">{a.name}</td>
-                    <td className="p-2 tabular-nums">{a.delivered_today}</td>
-                    <td className="p-2 tabular-nums">{money(a.cash_held)}</td>
-                    <td className="p-2 tabular-nums">{money(a.fees_due)}</td>
-                  </tr>
-                ))}
-                <tr className="border-t border-[var(--accent-muted)] font-semibold">
-                  <td className="p-2">المجموع</td>
-                  <td className="p-2" />
-                  <td className="p-2 tabular-nums">{money(r.cash_held_total)}</td>
-                  <td className="p-2 tabular-nums">{money(r.fees_due_total)}</td>
-                </tr>
-              </tbody>
-            </table>
-          </AdminCard>
-        </>
+        <ReportBody r={r} />
       )}
     </div>
+  );
+}
+
+function ReportBody({ r }: { r: Report }) {
+  const s = r.summary;
+  const p = r.problems;
+  const st = r.staff;
+  const t = r.thresholds;
+  return (
+    <>
+      <Section n={1} title="الملخص">
+        <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-7">
+          <AdminKpiTile label="طلبات جديدة" value={String(s.orders)} />
+          <AdminKpiTile label="نسبة التأكيد" value={pct(s.confirmation_rate)} hint={`${s.confirmed} مؤكدة`} />
+          <AdminKpiTile label="مسلّمة" value={String(s.delivered)} />
+          <AdminKpiTile label="نسبة التسليم" value={pct(s.delivery_rate)} />
+          <AdminKpiTile label="ملغاة" value={String(s.cancelled)} />
+          <AdminKpiTile label="المبيعات" value={money(s.sales)} />
+          <AdminKpiTile label="الربح التقريبي" value={money(s.profit)} />
+        </div>
+      </Section>
+
+      <Section n={2} title={`المشاكل المفتوحة (${p.total})`}>
+        {p.total === 0 ? <p className="text-sm text-[var(--muted)]">لا مشاكل مفتوحة.</p> : null}
+        <Items title="محادثات تنتظر شخصاً" rows={p.needs_attention} chat render={(x) => <>{String(x.name ?? "")} — {String(x.reason ?? "")} · {when(x.since)}</>} />
+        <Items title="رسائل صوتية بلا رد" rows={p.voice} chat render={(x) => <>{String(x.name ?? "")} · {when(x.since)}</>} />
+        <Items title="قائمة الاتصال (لم يُتصل بهم)" rows={p.call_list} render={(x) => <>{code(x)} {x.product} — {String(x.customer ?? "")} · {when(x.since)}</>} />
+        <Items title="مؤكدة بلا مندوب" rows={p.unaccepted} render={(x) => <>{code(x)} {x.product} — {String(x.area ?? "")} · {when(x.confirmed_at)}</>} />
+        <Items title="مؤجلة فات موعدها" rows={p.overdue_postponed} render={(x) => <>{code(x)} {x.product} — {when(x.until)} · {String(x.agent ?? "بلا مندوب")}</>} />
+        <Items title="دفع الداخل لم يُؤكَّد" rows={p.awaiting_payment} render={(x) => <>{code(x)} {x.product} — {money(x.total)} · {String(x.area ?? "")}</>} />
+        <Items title={`قيد الانتظار أكثر من ${t.pending_h} ساعة`} rows={p.old_pending} render={(x) => <>{code(x)} {x.product} — {String(x.customer ?? "")} · {when(x.ordered_at)}</>} />
+      </Section>
+
+      <Section n={3} title="أخطاء الفريق وتأخيراته">
+        <Items title={`رد بشري بعد أكثر من ${t.reply_min} دقيقة`} rows={st.slow_replies} chat render={(x) => <>{String(x.name ?? "")} — {String(x.minutes)} دقيقة · {when(x.replied_at)}</>} />
+        <Items title="محادثات تنتظر الآن" rows={st.waiting_now} chat render={(x) => <>{String(x.name ?? "")} — منذ {String(x.minutes)} دقيقة</>} />
+        <Items title={`مؤكد دون تعيين أكثر من ${t.unassigned_min} دقيقة`} rows={st.unassigned} render={(x) => <>{code(x)} {x.product} — {String(x.minutes)} دقيقة · أكّده {String(x.confirmed_by ?? "—")}</>} />
+        <Items title="تعديلات السعر" rows={st.price_edits} render={(x) => <>{code(x)} {x.product} — {money(x.old_total)} ← {money(x.new_total)} · {String(x.by ?? "—")}</>} />
+        <Items title="إلغاء بلا سبب ولا ملاحظة" rows={st.cancels_without_reason} render={(x) => <>{code(x)} {x.product} · {String(x.by ?? "—")}</>} />
+        <Items
+          title="شحن بلا مندوب أو بلا تكلفة"
+          rows={st.shipped_incomplete}
+          render={(x) => <>{code(x)} {x.product} — {[x.no_agent ? "بلا مندوب" : "", x.no_cost ? "بلا تكلفة" : ""].filter(Boolean).join("، ")} · {String(x.by ?? "—")}</>}
+        />
+        <Items title="مخزون سالب" rows={st.stock_negative} render={(x) => <>{x.product} — {String(x.on_hand)}</>} />
+        <Items title="شُحن دون خصم من المخزون" rows={st.stock_missing} render={(x) => <>{code(x)} {x.product}</>} />
+        <Items title={`نقد عند المندوب أكثر من ${t.cash_days} يوم`} rows={st.agent_cash_late} render={(x) => <>{String(x.agent ?? "")} — {money(x.amount)} ({String(x.orders)} طلب) · منذ {when(x.oldest)}</>} />
+        <Items title={`بلا تحديث أكثر من ${t.stale_h} ساعة`} rows={st.stale} render={(x) => <>{code(x)} {x.product} — {STATUS[String(x.status)] ?? String(x.status)} · {String(x.hours)} ساعة</>} />
+        {Object.values(st).every((v) => !v?.length) ? <p className="text-sm text-[var(--muted)]">لا أخطاء ولا تأخيرات.</p> : null}
+      </Section>
+
+      <Section n={4} title="المندوبون">
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[640px] text-sm">
+            <thead className="text-xs text-[var(--muted)]">
+              <tr>
+                {["المندوب", "قبل", "سلّم", "ألغى", "لا يرد", "أجّل", "النقد المستحق عليه", "رسومه"].map((h) => (
+                  <th key={h} className="p-2 text-start">
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {r.agents.map((a) => (
+                <tr key={a.id} className="border-t border-[var(--accent-muted)]">
+                  <td className="p-2">{a.name}</td>
+                  {[a.accepted, a.delivered, a.cancelled, a.no_answer, a.postponed].map((v, i) => (
+                    <td key={i} className="p-2 tabular-nums">
+                      {v}
+                    </td>
+                  ))}
+                  <td className="p-2 tabular-nums">{money(a.cash_due)}</td>
+                  <td className="p-2 tabular-nums">{money(a.fees_due)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Section>
+
+      <Section n={5} title="الإلغاءات حسب السبب">
+        {Object.keys(r.cancellations.by_reason ?? {}).length === 0 ? (
+          <p className="text-sm text-[var(--muted)]">لا إلغاءات.</p>
+        ) : (
+          <ul className="flex flex-wrap gap-2 text-sm">
+            {Object.entries(r.cancellations.by_reason).map(([k, n]) => (
+              <li key={k} className="rounded-full border border-[var(--border)] px-3 py-1">
+                {REASON[k] ?? k}: <span className="tabular-nums">{n}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <Items
+          title="التفاصيل والملاحظات"
+          rows={r.cancellations.list}
+          render={(x) => (
+            <>
+              {code(x)} {x.product} — {REASON[String(x.reason)] ?? String(x.reason)}
+              {x.source ? ` · ${SOURCE[String(x.source)] ?? String(x.source)}` : ""}
+              {x.agent ? ` · ${String(x.agent)}` : ""}
+              {x.note ? <span className="block text-[var(--muted)]">«{String(x.note)}»</span> : <span className="block text-[var(--danger)]">بلا ملاحظة</span>}
+            </>
+          )}
+        />
+      </Section>
+
+      <Section n={6} title="التفاوض">
+        {r.negotiation.length === 0 ? (
+          <p className="text-sm text-[var(--muted)]">لا طلبات مخفّضة.</p>
+        ) : (
+          <ul className="space-y-1 text-sm">
+            {r.negotiation.map((d) => (
+              <li key={d.product_id} className="flex justify-between gap-2">
+                <span>{d.product_name}</span>
+                <span className="tabular-nums">
+                  {d.orders} طلب · خصم متوسط {money(d.avg_discount)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
+
+      <Section n={7} title="مقارنة فيديو الاستخدام">
+        {!r.video?.length ? (
+          <p className="text-sm text-[var(--muted)]">لا بيانات (يعمل بعد تفعيل مفتاح فيديو الاستخدام).</p>
+        ) : (
+          <ul className="space-y-1 text-sm">
+            {r.video.map((v) => (
+              <li key={v.product_name} className="flex flex-wrap justify-between gap-2">
+                <span>{v.product_name}</span>
+                <span className="tabular-nums">
+                  مع الفيديو: {v.with_video_delivered}/{v.with_video} مسلّمة · بدونه: {v.without_video_delivered}/{v.without_video}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
+    </>
   );
 }

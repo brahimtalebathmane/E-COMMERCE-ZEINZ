@@ -23,6 +23,8 @@ export type RuntimeDeps = {
   app: AppClient;
   now: () => number;
   log: (message: string, fields?: Record<string, unknown>) => void;
+  /** The admin panel's address (links in the owner's report). */
+  siteUrl?: string;
   /** Phase modules (agents, negotiation, report) plug in here. */
   extend?: (base: AutomationRuntime) => Partial<AutomationRuntime>;
 };
@@ -35,6 +37,7 @@ export type AutomationRuntime = {
   engine: EngineAutomation;
   handlers: AutomationHandlers;
   tickPhases: NonNullable<TickDeps["phases"]>;
+  siteUrl?: string;
 };
 
 export function createAutomationRuntime(deps: RuntimeDeps): AutomationRuntime {
@@ -65,6 +68,7 @@ export function createAutomationRuntime(deps: RuntimeDeps): AutomationRuntime {
     settings,
     db: deps.db,
     customer,
+    siteUrl: deps.siteUrl,
     tickPhases: [],
     engine: {
       settings,

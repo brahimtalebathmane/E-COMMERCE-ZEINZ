@@ -3,7 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { AdminBadge, AdminButton, AdminCard, AdminInput } from "@/components/admin/ui";
-import { AUTOMATION_SWITCHES, type AutomationSettingsRow, type AutomationSwitch } from "@/lib/automation/settings";
+import { AUTOMATION_SWITCHES, REPORT_THRESHOLDS, type AutomationSettingsRow, type AutomationSwitch } from "@/lib/automation/settings";
+import { NOTIFY_KINDS, notifyOn } from "@/lib/automation/logic";
 import { saveAutomationSettingsAction } from "./actions";
 
 export function AutomationSettingsForm({ settings, whitelist }: { settings: AutomationSettingsRow; whitelist: string[] }) {
@@ -25,6 +26,15 @@ export function AutomationSettingsForm({ settings, whitelist }: { settings: Auto
     owner_report_phone: settings.owner_report_phone ?? "",
   });
 
+  // 105: absent before the migration — then these two sections are hidden (nothing to save into).
+  const has105 = settings.notify_kinds !== undefined && settings.report_thresholds !== undefined;
+  const [kinds, setKinds] = useState<Record<string, boolean>>(
+    Object.fromEntries(NOTIFY_KINDS.map((k) => [k.kind, notifyOn(settings.notify_kinds ?? {}, k.kind)])),
+  );
+  const [thresholds, setThresholds] = useState<Record<string, string>>(
+    Object.fromEntries(REPORT_THRESHOLDS.map((t) => [t.key, String(settings.report_thresholds?.[t.key] ?? t.def)])),
+  );
+
   const save = () =>
     start(async () => {
       const r = await saveAutomationSettingsAction({
@@ -38,6 +48,7 @@ export function AutomationSettingsForm({ settings, whitelist }: { settings: Auto
         max_open_orders_per_agent: nums.max_open_orders_per_agent.trim() || null,
         daily_report_hour: Number(nums.daily_report_hour),
         owner_report_phone: nums.owner_report_phone,
+        ...(has105 ? { notify_kinds: kinds, report_thresholds: thresholds } : {}),
       });
       setMessage(r.ok ? { ok: true, text: "تم الحفظ." } : { ok: false, text: r.error });
       if (r.ok) router.refresh();
@@ -101,6 +112,44 @@ export function AutomationSettingsForm({ settings, whitelist }: { settings: Auto
           {num("owner_report_phone", "رقم واتساب المالك للتقرير", "8 أرقام أو بالمفتاح الدولي")}
         </div>
       </AdminCard>
+
+      {has105 ? (
+        <>
+          <AdminCard>
+            <h2 className="mb-1 font-semibold">الإشعارات</h2>
+            <p className="mb-3 text-sm text-[var(--muted)]">كل إشعار يفتح طلبه أو محادثته. ما لم يُذكر هنا لا يُرسل.</p>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {NOTIFY_KINDS.map((k) => (
+                <label key={k.kind} className="flex items-start gap-3 text-sm">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5 h-5 w-5"
+                    checked={kinds[k.kind] === true}
+                    onChange={(e) => setKinds((x) => ({ ...x, [k.kind]: e.target.checked }))}
+                  />
+                  <span>{k.label}</span>
+                </label>
+              ))}
+            </div>
+          </AdminCard>
+
+          <AdminCard>
+            <h2 className="mb-3 font-semibold">حدود أخطاء الفريق في التقرير اليومي</h2>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {REPORT_THRESHOLDS.map((t) => (
+                <AdminInput
+                  key={t.key}
+                  label={t.label}
+                  hint={`الافتراضي ${t.def}`}
+                  inputMode="numeric"
+                  value={thresholds[t.key]}
+                  onChange={(e) => setThresholds((x) => ({ ...x, [t.key]: e.target.value }))}
+                />
+              ))}
+            </div>
+          </AdminCard>
+        </>
+      ) : null}
 
       <div className="flex items-center gap-3">
         <AdminButton onClick={save} disabled={pending}>
