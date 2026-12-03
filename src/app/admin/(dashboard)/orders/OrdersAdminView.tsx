@@ -370,10 +370,24 @@ function NoteEditor({
   }
 
   return (
-    <div className="flex items-start gap-2" onClick={(e) => e.stopPropagation()}>
+    // Typing must never reach the mobile card (role="button"): its Enter / Space handler
+    // called preventDefault and opened the order, so a space could not be typed on phones.
+    <div
+      className="flex flex-col gap-2 sm:flex-row sm:items-start"
+      onClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => e.stopPropagation()}
+      onPointerDown={(e) => e.stopPropagation()}
+    >
       <textarea
         autoFocus
-        rows={2}
+        rows={3}
+        dir="auto"
+        enterKeyHint="done"
+        onFocus={(e) => {
+          // Keep the field above the phone keyboard.
+          const el = e.currentTarget;
+          window.setTimeout(() => el.scrollIntoView({ block: "center", behavior: "smooth" }), 250);
+        }}
         disabled={saving}
         value={draft}
         placeholder={a.orders.notePlaceholder}
@@ -386,13 +400,16 @@ function NoteEditor({
             setEditing(false);
           }
         }}
-        className="admin-input flex-1 !text-xs"
+        // 16px (admin-input): a smaller font makes iOS Safari zoom into the field on focus.
+        className="admin-input min-h-[88px] w-full flex-1 resize-y"
       />
       <AdminButton
         type="button"
         variant="primary"
         disabled={saving}
-        className="!min-h-0 !px-2.5 !py-1.5 !text-[11px]"
+        className="!min-h-[44px] w-full !px-3 !py-2 !text-sm sm:w-auto"
+        // Touch: keep the focus in the field so blur does not save twice before the tap.
+        onPointerDown={(e) => e.preventDefault()}
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => void save()}
       >
@@ -1050,6 +1067,8 @@ export function OrdersAdminView({
                   tabIndex={0}
                   onClick={() => setActive(o)}
                   onKeyDown={(e) => {
+                    // Only the card itself: keys typed in a field inside it (the note) are text.
+                    if (e.target !== e.currentTarget) return;
                     if (e.key === "Enter" || e.key === " ") {
                       e.preventDefault();
                       setActive(o);
