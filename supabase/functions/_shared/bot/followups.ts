@@ -11,7 +11,10 @@
  *       B  ends with "هل نؤكد طلبك؟": +30 min [تذكير التأكيد], +20 h [تذكير التأكيد الأخير]
  *       C  the rules' [نشوف] text: +20 h [تذكير أخير]
  *     only 08:00–21:59 Nouakchott; never after [لا] or a handoff text
- *   → lock, wa_followup_mark() (at most once), send, record (raw.purpose = followup).
+ *   → lock, never the same reminder (label or text) twice in one chat,
+ *     wa_followup_mark() (at most once), send, record (raw.purpose = followup).
+ * The greeting of a follow-up is picked from the time AT SENDING (timeGreeting),
+ * never hard-coded.
  * A customer reply (or a new real message from us) resets the count.
  * The team can override a text by writing the same [label] in the shop rules.
  */
@@ -27,7 +30,7 @@ import {
 import { areaRows } from "../automation/customer.ts";
 import { langOf, t, type Lang } from "../automation/texts.ts";
 import { gate } from "./engine.ts";
-import { isNight } from "./prompt.ts";
+import { isNight, nouakchottHour } from "./prompt.ts";
 import { normalizeForMatch, parseTemplates, productMentioned, productMessageNames } from "./rules-text.ts";
 import type { BotLanguage, BotProduct, BotRule, BotSettings, BotStore } from "./types.ts";
 
@@ -62,6 +65,8 @@ export interface FollowupStore extends Pick<BotStore, "tryLock" | "unlock" | "re
   followupCandidates(limit: number): Promise<FollowupBatch>;
   /** Records the follow-up only if last_followup_at is still `expectedLast`; false = someone else did. */
   followupMark(conversationId: string, stage: FollowupStage, count: number, expectedLast: string | null, at: string): Promise<boolean>;
+  /** The follow-ups already sent in this chat (label + text); absent = no duplicate check. */
+  followupsSent?(conversationId: string): Promise<{ label: string | null; text: string | null }[]>;
 }
 
 type Label = "first" | "morning" | "last" | "confirm" | "confirmLast";
@@ -70,14 +75,14 @@ type Label = "first" | "morning" | "last" | "confirm" | "confirmLast";
 export const FOLLOWUP_TEXTS: Record<BotLanguage, Record<Label, { label: string; text: string }>> = {
   ar: {
     first: { label: "تذكير 1", text: "ما زال بإمكانك طلب *{المنتج}*\n🚚 توصيل مجاني ودفع عند الاستلام\n*لتأكيد طلبك، أرسل اسم مقاطعتك*" },
-    morning: { label: "تذكير الصباح", text: "صباح الخير، التوصيل اليوم مجاني\n*لتأكيد طلبك، أرسل اسم مقاطعتك*" },
+    morning: { label: "تذكير الصباح", text: "{التحية}، التوصيل اليوم مجاني\n*لتأكيد طلبك، أرسل اسم مقاطعتك*" },
     last: { label: "تذكير أخير", text: "تذكير أخير بخصوص *{المنتج}*\n*لتأكيد طلبك، أرسل اسم مقاطعتك*" },
     confirm: { label: "تذكير التأكيد", text: '*هل نؤكد طلبك؟*\nاكتب "نعم" فقط' },
     confirmLast: { label: "تذكير التأكيد الأخير", text: 'تذكير أخير: *هل نؤكد طلبك؟*\nاكتب "نعم" فقط' },
   },
   fr: {
     first: { label: "rappel 1", text: "Vous pouvez toujours commander *{produit}*\n🚚 Livraison gratuite, paiement à la livraison\n*Pour confirmer, envoyez votre quartier*" },
-    morning: { label: "rappel matin", text: "Bonjour, la livraison est gratuite aujourd'hui\n*Pour confirmer, envoyez votre quartier*" },
+    morning: { label: "rappel matin", text: "{salutation}, la livraison est gratuite aujourd'hui\n*Pour confirmer, envoyez votre quartier*" },
     last: { label: "dernier rappel", text: "Dernier rappel pour *{produit}*\n*Pour confirmer, envoyez votre quartier*" },
     confirm: { label: "rappel confirmation", text: '*On confirme votre commande ?*\nRépondez simplement "oui"' },
     confirmLast: { label: "dernier rappel confirmation", text: 'Dernier rappel : *on confirme votre commande ?*\nRépondez simplement "oui"' },
@@ -96,6 +101,31 @@ const CONFIRM_QUESTION = ["هل نؤكد طلبك", "on confirme votre commande"
 
 function bare(text: string | null | undefined): string {
   return normalizeForMatch(text).replace(/[?؟!.\s]+$/u, "").toLowerCase();
+}
+
+/**
+ * The greeting for the time in Nouakchott (UTC+0) at the moment of sending.
+ * Arabic: 05:00–11:59 «صباح النور», 12:00–04:59 «مساء النور».
+ * French: 05:00–17:59 «Bonjour», 18:00–04:59 «Bonsoir».
+ */
+export function greetingFor(nowMs: number, lang: BotLanguage): string {
+  const h = nouakchottHour(nowMs);
+  if (lang === "fr") return h >= 5 && h < 18 ? "Bonjour" : "Bonsoir";
+  return h >= 5 && h < 12 ? "صباح النور" : "مساء النور";
+}
+
+/**
+ * Fills {التحية} / {salutation} and replaces any morning/evening greeting in a
+ * text (ours or a shop-rules override) by the one for the current time.
+ */
+export function timeGreeting(text: string, nowMs: number): string {
+  const ar = greetingFor(nowMs, "ar");
+  const fr = greetingFor(nowMs, "fr");
+  return text
+    .replace(/\{التحية\}/gu, ar)
+    .replace(/\{salutation\}/giu, fr)
+    .replace(/(صباح|مساء)\s+(الخير|النور)/gu, ar)
+    .replace(/\b(Bonjour|Bonsoir)\b/giu, (m) => (m[0] === m[0].toLowerCase() ? fr.toLowerCase() : fr));
 }
 
 export type FollowupPlan =
@@ -145,6 +175,7 @@ export function planFollowup(
     if (!ctx.productName) return { send: false, reason: "no_product" };
     text = text.replace(/\{(المنتج|produit)\}/g, ctx.productName);
   }
+  text = timeGreeting(text, nowMs);
   return { send: true, stage, count, label: def.label, text };
 }
 
@@ -228,13 +259,30 @@ export async function runFollowups(deps: FollowupDeps, limit = FOLLOWUP_LIMIT): 
       continue;
     }
     try {
+      const interactive = followupInteractive(plan, auto, c.wa_id, langOf(c.language));
+      if (deps.store.followupsSent) {
+        let sent: { label: string | null; text: string | null }[];
+        try {
+          sent = await deps.store.followupsSent(c.id);
+        } catch (e) {
+          skip("dedupe_error");
+          deps.log("followup: duplicate check failed, not sent", { conversationId: c.id, error: e instanceof Error ? e.message : String(e) });
+          continue;
+        }
+        const texts = new Set([bare(plan.text), interactive ? bare(interactive.body) : ""].filter(Boolean));
+        if (sent.some((m) => m.label === plan.label || texts.has(bare(m.text)))) {
+          // Already sent in this chat: count the step as done (a later stage can still come), send nothing.
+          await deps.store.followupMark(c.id, plan.stage, plan.count + 1, c.last_followup_at, new Date(now).toISOString());
+          skip("duplicate");
+          continue;
+        }
+      }
       if (!(await deps.store.followupMark(c.id, plan.stage, plan.count + 1, c.last_followup_at, new Date(now).toISOString()))) {
         skip("already_marked");
         continue;
       }
       const to = { phone: c.wa_id, userId: c.wa_user_id };
       const externalId = `followup-${c.id}-${plan.stage}${plan.count + 1}`;
-      const interactive = followupInteractive(plan, auto, c.wa_id, langOf(c.language));
       let r: SendResult | null = null;
       let sentText = plan.text;
       let sentType = "text";

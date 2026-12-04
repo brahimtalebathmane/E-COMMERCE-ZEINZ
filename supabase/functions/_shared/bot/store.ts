@@ -11,6 +11,9 @@ type DbResult<T = unknown> = PromiseLike<{ data: T | null; error: DbError }>;
 
 export type BotDb = {
   rpc(fn: string, args?: Record<string, unknown>): DbResult;
+  /** supabase-js table access; absent (PGlite tests) = no follow-up duplicate check. */
+  // deno-lint-ignore no-explicit-any
+  from?(table: string): any;
   storage: {
     from(bucket: string): {
       createSignedUrl?(path: string, expiresIn: number): DbResult<{ signedUrl: string }>;
@@ -41,6 +44,20 @@ export function createBotStore(db: BotDb, now: () => number = Date.now): BotStor
         (await call<boolean>(db, "wa_followup_mark", { p_conversation: conversationId, p_stage: stage, p_count: count, p_expected_last: expectedLast, p_at: at })) === true
       );
     },
+    ...(db.from
+      ? {
+          async followupsSent(conversationId: string) {
+            const { data, error } = await db.from!("wa_messages")
+              .select("text, label:raw->>label")
+              .eq("conversation_id", conversationId)
+              .eq("direction", "out")
+              .eq("raw->>purpose", "followup")
+              .limit(100);
+            if (error) throw new Error(`wa_messages followups: ${error.message}`);
+            return (data ?? []) as { label: string | null; text: string | null }[];
+          },
+        }
+      : {}),
     async latest(conversationId) {
       const r = await call<BotLatest>(db, "wa_bot_latest", { p_conversation: conversationId });
       return r?.conversation ? r : null;
