@@ -42,6 +42,9 @@ type Props = {
         | "quantity"
         | "total_price"
         | "ordered_at"
+        | "delivery_state"
+        | "delivery_agent_id"
+        | "treasury_parties"
       >
     >,
   ) => void;
@@ -404,6 +407,9 @@ type SectionsProps = {
         | "quantity"
         | "total_price"
         | "ordered_at"
+        | "delivery_state"
+        | "delivery_agent_id"
+        | "treasury_parties"
       >
     >,
   ) => void;
@@ -702,6 +708,7 @@ function OrderDetailSections({
           <OrderAutomationPanel
             orderId={order.id}
             onPriceSaved={(total) => onOrderUpdated(order.id, { total_price: total })}
+            onResent={() => onOrderUpdated(order.id, { delivery_state: "offered", delivery_agent_id: null, treasury_parties: null })}
           />
         </div>
         {canDeleteOrders ? (

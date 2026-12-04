@@ -50,6 +50,43 @@ export function pgliteSupabase(db: Db, hooks: PgliteSupabaseHooks = {}) {
     },
     from(table) {
       return {
+        /** select("a, alias:col->>key").eq(col, v)….limit(n) — enough for the stores' reads. */
+        select(columns: string) {
+          const filters: Array<[string, unknown]> = [];
+          let limit: number | null = null;
+          const ref = (c: string) => {
+            const m = /^([a-z_][a-z0-9_]*)(?:->>([a-z_][a-z0-9_]*))?$/.exec(c.trim());
+            if (!m) throw new Error(`unsupported column ${c}`);
+            return m[2] ? `${m[1]}->>'${m[2]}'` : m[1];
+          };
+          const list = columns
+            .split(",")
+            .map((part) => {
+              const [alias, col] = part.includes(":") ? part.split(":") : [null, part];
+              return alias ? `${ref(col)} as ${alias.trim()}` : ref(col);
+            })
+            .join(", ");
+          const run = () =>
+            guard(async () => {
+              const where = filters.length ? ` where ${filters.map(([c], i) => `${ref(c)} = $${i + 1}`).join(" and ")}` : "";
+              const res = await db.query(`select ${list} from public.${table}${where}${limit === null ? "" : ` limit ${limit}`}`, filters.map(([, v]) => v));
+              return res.rows;
+            });
+          const builder = {
+            eq(column: string, value: unknown) {
+              filters.push([column, value]);
+              return builder;
+            },
+            limit(n: number) {
+              limit = Math.max(0, Math.floor(n));
+              return builder;
+            },
+            then(onFulfilled: (v: unknown) => unknown, onRejected?: (e: unknown) => unknown) {
+              return run().then(onFulfilled, onRejected);
+            },
+          };
+          return builder as never;
+        },
         insert(values) {
           return guard(async () => {
             hooks.beforeInsert?.(table);

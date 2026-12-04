@@ -2,7 +2,7 @@
  * The automation phases that plug into the runtime: agents (E/F),
  * negotiation (C) and the daily report (G).
  */
-import { handleAgentMessage, notifyPriceUpdate, runDispatchTick, runPostponedDue, type AgentDeps } from "./agents.ts";
+import { handleAgentMessage, notifyPriceUpdate, resendOrder, runDispatchTick, runPostponedDue, type AgentDeps } from "./agents.ts";
 import { createNegotiation } from "./negotiation.ts";
 import { runReportTick } from "./report.ts";
 import type { AutomationRuntime } from "./runtime.ts";
@@ -25,6 +25,7 @@ export function extendAutomation(base: AutomationRuntime): Partial<AutomationRun
         return handleAgentMessage(input, settings, agentDeps);
       },
       priceUpdated: async (orderId) => notifyPriceUpdate(orderId, await base.settings(), agentDeps),
+      resend: async (input) => resendOrder(input, await base.settings(), agentDeps),
     },
     tickPhases: [
       { name: "dispatch", run: (settings) => runDispatchTick(settings, agentDeps) },

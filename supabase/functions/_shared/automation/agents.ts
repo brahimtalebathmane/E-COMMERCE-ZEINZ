@@ -23,12 +23,14 @@ import {
   agentMayAct,
   agentStartWord,
   agentStopWord,
+  canResendToAgents,
   CANCEL_REASONS,
   detailsText,
   encodePayload,
   fmtAmount,
   fmtWhenLong,
   langOf,
+  mayAutoSend,
   myOrdersWord,
   offerText,
   parseAgentWhen,
@@ -66,6 +68,7 @@ const T = {
   taken: "أخذه مندوب آخر 🙏 شكراً لك.",
   notOpen: "هذا الطلب لم يعد متاحاً.",
   notYours: "هذا الطلب ليس عندك.",
+  withdrawn: "هذا الطلب لم يعد مسنداً إليك",
   stale: "تم تسجيل هذا سابقاً 👍",
   rejected: "حسناً 👍",
   noAnswerDone: "تم ✅ أرسلنا للزبون أنك تحاول الاتصال به.",
@@ -143,7 +146,7 @@ export async function sendDetails(agent: Agent, o: AgentOrder, settings: Automat
   return say(agent, detailsText(o, heading), settings, deps, { interactive: statusList(o.id), purpose: "agent_details", template: template ?? null }, o.id);
 }
 
-async function offerTo(agent: Agent, o: AgentOrder, settings: AutomationSettings, deps: AgentDeps): Promise<void> {
+async function offerTo(agent: Agent, o: AgentOrder, settings: AutomationSettings, deps: AgentDeps): Promise<boolean> {
   const r = await say(agent, offerText(o), settings, deps, {
     purpose: "agent_offer",
     interactive: {
@@ -155,6 +158,103 @@ async function offerTo(agent: Agent, o: AgentOrder, settings: AutomationSettings
     },
   }, o.id);
   await deps.store.recordOffer?.(o.id, agent.id, r.ok ? r.wamid : null, r.ok ? null : `${r.reason}${r.error ? `: ${r.error}` : ""}`);
+  return r.ok;
+}
+
+function orderCode(o: Pick<AgentOrder, "id" | "short_code">): string {
+  return o.short_code ? `#${o.short_code}` : `#${o.id.slice(0, 6).toUpperCase()}`;
+}
+
+/** The agents a new offer may go to now: dispatch on, available, under their limit, reachable (test mode). */
+async function offerableAgents(settings: AutomationSettings, deps: AgentDeps, except: string | null): Promise<Agent[]> {
+  const s = deps.store;
+  const list = s.dispatchableAgents ? await s.dispatchableAgents() : ((await s.availableAgents?.()) ?? []);
+  return list.filter((a) => a.id !== except && mayAutoSend(settings, a.whatsapp_phone));
+}
+
+export type ResendInput = { orderId: string; userId: string | null; expectedAgentId: string | null };
+
+export type ResendResult =
+  | { ok: true; sent: number; agents: number; previousAgent: string | null; previousNotified: boolean }
+  | { ok: false; error: "agents_off" | "not_found" | "not_open" | "no_agent" | "changed" | "rate_limited"; retryIn?: number };
+
+/**
+ * «إعادة الإرسال للمندوبين» (staff, 108). Withdraws the order from the agent
+ * who holds it (he is told, his later taps on it are refused), puts it back on
+ * offer (offered_at = now: the «nobody accepted» timeout restarts) and offers
+ * it to every available agent except him — with offerTo, the same message and
+ * buttons as the first offer; older offers stay valid while nobody holds it,
+ * and dispatch_claim_order still lets exactly one accept win.
+ */
+export async function resendOrder(input: ResendInput, settings: AutomationSettings, deps: AgentDeps): Promise<ResendResult> {
+  const s = deps.store;
+  if (!settings.agents_dispatch_enabled) return { ok: false, error: "agents_off" };
+  if (!s.reofferPrepare || !s.agentOrder) return { ok: false, error: "agents_off" };
+  const before = await s.agentOrder(input.orderId);
+  if (!before) return { ok: false, error: "not_found" };
+  if (!canResendToAgents(before.status, before.delivery_state)) return { ok: false, error: "not_open" };
+  const agents = await offerableAgents(settings, deps, before.delivery_agent_id);
+  if (!agents.length) return { ok: false, error: "no_agent" };
+
+  const prep = await s.reofferPrepare(input.orderId, input.userId, input.expectedAgentId);
+  if (!prep.ok) return { ok: false, error: prep.error, ...(prep.retry_in !== undefined ? { retryIn: prep.retry_in } : {}) };
+
+  const o = (await s.agentOrder(input.orderId)) ?? before;
+  let previousAgent: Agent | null = null;
+  let previousNotified = false;
+  if (prep.previous_agent_id) {
+    previousAgent = await agentById(prep.previous_agent_id, deps);
+    if (previousAgent) {
+      const r = await say(
+        previousAgent,
+        `سُحب الطلب ${orderCode(o)}: ${o.product_name}، ${o.customer_name?.trim() || "—"}، ${o.delivery_area?.trim() || "—"}`,
+        settings,
+        deps,
+        { purpose: "agent_withdrawn" },
+      );
+      previousNotified = r.ok;
+    }
+  }
+  let sent = 0;
+  for (const a of agents) {
+    if (a.id === prep.previous_agent_id) continue;
+    if (await offerTo(a, o, settings, deps)) sent += 1;
+  }
+  await s
+    .reofferLog?.(input.orderId, input.userId, "re-offered", {
+      agents: sent,
+      offered_to: agents.length,
+      previous_agent_id: prep.previous_agent_id,
+      previous_agent: previousAgent?.name ?? null,
+    })
+    .catch((e) => deps.log("automation: re-offer log failed", { orderId: input.orderId, error: String(e) }));
+  return { ok: true, sent, agents: agents.length, previousAgent: previousAgent?.name ?? null, previousNotified };
+}
+
+/**
+ * «بدء العمل» with auto_reoffer_on_available (108): every confirmed order on
+ * offer that nobody holds, oldest first, as many as his open-order limit
+ * leaves room for; never one withdrawn from him in the last hour.
+ */
+async function autoReoffer(agent: Agent, settings: AutomationSettings, deps: AgentDeps): Promise<number> {
+  const s = deps.store;
+  if (!settings.auto_reoffer_on_available || !s.reofferCandidates || !s.agentOrder) return 0;
+  if (!agent.dispatch_enabled || !mayAutoSend(settings, agent.whatsapp_phone)) return 0;
+  const limit = settings.max_open_orders_per_agent;
+  const open = limit === null ? 0 : ((await s.agentOpenOrders?.(agent.id)) ?? []).length;
+  const room = limit === null ? 20 : Math.max(0, limit - open);
+  if (room === 0) return 0;
+  let offered = 0;
+  for (const id of await s.reofferCandidates(agent.id, room)) {
+    const o = await s.agentOrder(id);
+    if (!o || o.delivery_agent_id || o.status !== "confirmed") continue;
+    if (!(await offerTo({ ...agent, is_available: true }, o, settings, deps))) continue;
+    offered += 1;
+    await s
+      .reofferLog?.(id, null, "auto re-offered on availability", { agents: 1, agent_id: agent.id, agent: agent.name })
+      .catch((e) => deps.log("automation: auto re-offer log failed", { orderId: id, error: String(e) }));
+  }
+  return offered;
 }
 
 /** F.3 — offers a confirmed order to every available agent (once). */
@@ -290,15 +390,10 @@ export async function handleAgentMessage(input: AgentInput, settings: Automation
     await say(agent, T.nowOn, settings, deps, {
       interactive: { type: "buttons", buttons: [{ id: encodePayload({ kind: "agent_off" }), title: "إنهاء العمل" }] },
     });
-    // Orders nobody took yet go to the agent who just started (unless he is at his open-order limit).
-    const limit = settings.max_open_orders_per_agent;
-    const open = limit === null ? 0 : ((await s.agentOpenOrders?.(agent.id)) ?? []).length;
-    if (limit === null || open < limit) {
-      for (const id of (await s.openOffers?.()) ?? []) {
-        const o = await s.agentOrder?.(id);
-        if (o) await offerTo({ ...agent, is_available: true }, o, settings, deps);
-      }
-    }
+    // Orders nobody took yet go to the agent who just started (108: switch, limit, withdrawals).
+    await autoReoffer(agent, settings, deps).catch((e) =>
+      deps.log("automation: auto re-offer failed", { agentId: agent.id, error: e instanceof Error ? e.message : String(e) }),
+    );
     return "available";
   };
   const goOff = async () => {
@@ -343,6 +438,10 @@ export async function handleAgentMessage(input: AgentInput, settings: Automation
 
   if (p.kind === "agent" && p.action === "acc") {
     const r = (await s.claim?.(orderId, agent.id)) ?? "not_open";
+    if (r === "withdrawn") {
+      await say(agent, T.withdrawn, settings, deps);
+      return "withdrawn";
+    }
     if (r === "taken") {
       await say(agent, T.taken, settings, deps);
       return "taken";
@@ -360,7 +459,17 @@ export async function handleAgentMessage(input: AgentInput, settings: Automation
     if (o) await sendDetails(agent, o, settings, deps);
     return "won";
   }
+  // 108: the staff withdrew this order from him (and did not offer it to him again).
+  const withdrawnFromHim = async () => {
+    if (!(await s.agentWithdrawn?.(orderId, agent.id))) return false;
+    const holder = (await s.agentOrder?.(orderId))?.delivery_agent_id ?? null;
+    return holder !== agent.id;
+  };
   if (p.kind === "agent" && p.action === "rej") {
+    if (await withdrawnFromHim()) {
+      await say(agent, T.withdrawn, settings, deps);
+      return "withdrawn";
+    }
     await s.rejectOffer?.(orderId, agent.id);
     await say(agent, T.rejected, settings, deps);
     return "rejected";
@@ -378,6 +487,10 @@ export async function handleAgentMessage(input: AgentInput, settings: Automation
     return "not_open";
   }
   if (o.delivery_agent_id !== agent.id) {
+    if (await withdrawnFromHim()) {
+      await say(agent, T.withdrawn, settings, deps);
+      return "withdrawn";
+    }
     await say(agent, T.notYours, settings, deps);
     return "not_yours";
   }
@@ -499,6 +612,10 @@ async function typedAnswer(
   const orderId = replyOrderId ?? session?.order_id;
   if (!orderId) return "ignored";
   const o = await s.agentOrder?.(orderId);
+  if (o && o.delivery_agent_id !== agent.id && (await s.agentWithdrawn?.(orderId, agent.id))) {
+    await say(agent, T.withdrawn, settings, deps);
+    return "withdrawn";
+  }
   if (!o || o.delivery_agent_id !== agent.id) {
     await say(agent, o ? T.notYours : T.notOpen, settings, deps);
     return o ? "not_yours" : "not_open";

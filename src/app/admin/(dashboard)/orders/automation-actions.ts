@@ -6,6 +6,8 @@ import { canEditOrderDetails, PERMISSIONS } from "@/lib/auth/permissions";
 import { createServiceClient } from "@/lib/supabase/service";
 import { setOrderPrice } from "@/lib/automation/orders";
 import { pickerToIso } from "@/lib/orders/delivery-queues";
+import { mayAutoSend, readSettings } from "@/lib/automation/logic";
+import { callWaBot } from "@/lib/whatsapp/wa-bot-client";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -18,6 +20,8 @@ export type OrderAutomationInfo = {
   confirmState: string | null;
   deliveryState: string | null;
   agentName: string | null;
+  /** 108: the agent holding the order (the resend asks before withdrawing it from him). */
+  agentId: string | null;
   cancelReason: string | null;
   postponedUntil: string | null;
   /** 103: the order's short code (#A17), who cancelled and the cancel note. */
@@ -72,6 +76,7 @@ export async function loadOrderAutomationAction(orderId: string): Promise<OrderA
         confirmState: (row.confirm_state as string | null) ?? null,
         deliveryState: (row.delivery_state as string | null) ?? null,
         agentName: (agent.data as { name?: string } | null)?.name ?? null,
+        agentId: (row.delivery_agent_id as string | null) ?? null,
         cancelReason: (row.cancel_reason as string | null) ?? null,
         postponedUntil: (row.postponed_until as string | null) ?? null,
         shortCode: (row.short_code as string | null) ?? null,
@@ -147,6 +152,77 @@ export async function confirmWalletPaymentAction(orderId: string, accountId: str
     return { ok: true, data: { amount: Number(r.amount) } };
   } catch (error) {
     return fail(error, "تعذّر تأكيد الدفع.");
+  }
+}
+
+export type DispatchAvailability = {
+  /** Agent dispatch is on (without it agents' taps never reach the agents handler). */
+  enabled: boolean;
+  /** Agents a new offer would reach now: available, dispatch on, under their limit, allowed by test mode. */
+  agentIds: string[];
+};
+
+/** 108: how many agents «إعادة الإرسال للمندوبين» would reach right now (same filter as wa-bot). */
+export async function dispatchAvailabilityAction(): Promise<OrderAutomationResult<DispatchAvailability>> {
+  try {
+    await assertPermission(PERMISSIONS.view_orders);
+    const supabase = createServiceClient();
+    const [settings, agents] = await Promise.all([
+      supabase.rpc("automation_settings_get"),
+      supabase.rpc("automation_dispatchable_agents"),
+    ]);
+    if (settings.error) return { ok: false, error: settings.error.message };
+    if (agents.error) return { ok: false, error: agents.error.message };
+    const s = readSettings(settings.data);
+    const list = (Array.isArray(agents.data) ? agents.data : []) as Array<{ id: string; whatsapp_phone: string | null }>;
+    return {
+      ok: true,
+      data: {
+        enabled: s.agents_dispatch_enabled,
+        agentIds: s.agents_dispatch_enabled ? list.filter((x) => mayAutoSend(s, x.whatsapp_phone)).map((x) => x.id) : [],
+      },
+    };
+  } catch (error) {
+    return fail(error, "تعذّر التحميل.");
+  }
+}
+
+const RESEND_ERRORS: Record<string, string> = {
+  agents_off: "توزيع الطلبات على المندوبين متوقف.",
+  not_found: "الطلب غير موجود.",
+  not_open: "الطلب ليس مؤكداً أو سُلّم أو أُلغي.",
+  no_agent: "لا يوجد مندوب متاح الآن",
+  changed: "تغيّر مندوب الطلب للتو، حدّث الصفحة وحاول مجدداً.",
+  rate_limited: "أُعيد إرسال هذا الطلب قبل أقل من دقيقة.",
+};
+
+/**
+ * 108 — «إعادة الإرسال للمندوبين»: wa-bot withdraws the order from its agent
+ * (when `expectedAgentId` still holds it) and offers it to every available
+ * agent. `expectedAgentId` is the agent the staff member saw and confirmed.
+ */
+export async function resendToAgentsAction(
+  orderId: string,
+  expectedAgentId: string | null,
+): Promise<OrderAutomationResult<{ sent: number; previousAgent: string | null }>> {
+  try {
+    if (!UUID.test(orderId) || (expectedAgentId !== null && !UUID.test(expectedAgentId))) return { ok: false, error: "طلب غير صالح." };
+    const session = await assertAdminUser();
+    if (!canEditOrderDetails(session.access)) throw new AuthError(403, "Forbidden");
+    const r = await callWaBot<Record<string, unknown>>(
+      { action: "resend_to_agents", order_id: orderId, user_id: session.access.userId, expected_agent_id: expectedAgentId },
+      45_000,
+    );
+    if (r.ok !== true) {
+      const code = String(r.error ?? "");
+      const base = RESEND_ERRORS[code] ?? "تعذّرت إعادة الإرسال.";
+      const retry = code === "rate_limited" && Number(r.retryIn) > 0 ? ` حاول بعد ${Number(r.retryIn)} ثانية.` : "";
+      return { ok: false, error: base + retry };
+    }
+    revalidatePath("/admin/orders");
+    return { ok: true, data: { sent: Number(r.sent ?? 0), previousAgent: typeof r.previousAgent === "string" ? r.previousAgent : null } };
+  } catch (error) {
+    return fail(error, "تعذّرت إعادة الإرسال.");
   }
 }
 

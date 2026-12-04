@@ -9,6 +9,7 @@ import {
   setOrderFinalPriceAction,
   type OrderAutomationInfo,
 } from "./automation-actions";
+import { canResendToAgents, ResendToAgentsButton } from "./ResendToAgentsButton";
 
 export const DELIVERY_STATE_LABEL: Record<string, string> = {
   offered: "معروض على المندوبين",
@@ -50,9 +51,12 @@ const OPEN_STATUSES = ["pending", "confirmed", "requires_human_intervention"];
 export function OrderAutomationPanel({
   orderId,
   onPriceSaved,
+  onResent,
 }: {
   orderId: string;
   onPriceSaved: (total: number) => void;
+  /** 108: the order went back on offer (the list shows it unassigned). */
+  onResent?: () => void;
 }) {
   const [info, setInfo] = useState<OrderAutomationInfo | null>(null);
   const [draft, setDraft] = useState("");
@@ -216,6 +220,25 @@ export function OrderAutomationPanel({
             </p>
           ) : null}
           {info.automationAlert ? <p className="mt-1 text-[var(--danger)]">⚠️ {info.automationAlert}</p> : null}
+        </div>
+      ) : null}
+
+      {canResendToAgents(info.status, info.deliveryState) ? (
+        <div className="border-t border-[var(--accent-muted)] pt-3">
+          <label className="text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">المندوبون</label>
+          <div className="mt-2">
+            <ResendToAgentsButton
+              orderId={orderId}
+              agentId={info.agentId}
+              agentName={info.agentName}
+              onResent={() => {
+                void loadOrderAutomationAction(orderId).then((again) => {
+                  if (again.ok) setInfo(again.data);
+                });
+                onResent?.();
+              }}
+            />
+          </div>
         </div>
       ) : null}
 

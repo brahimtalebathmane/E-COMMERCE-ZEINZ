@@ -33,6 +33,7 @@ import {
 import { OrderFiltersBar } from "./OrderFiltersBar";
 import { ChatIcon, PhoneIcon, SearchIcon } from "@/components/admin/AdminIcons";
 import { DELIVERY_STATE_LABEL } from "./OrderAutomationPanel";
+import { canResendToAgents, ResendToAgentsButton } from "./ResendToAgentsButton";
 import { DeliveryQueues } from "./DeliveryQueues";
 import { EMPTY_QUEUES, type DeliveryQueues as Queues } from "@/lib/orders/delivery-queues";
 import {
@@ -661,6 +662,9 @@ export function OrdersAdminView({
         | "quantity"
         | "total_price"
         | "ordered_at"
+        | "delivery_state"
+        | "delivery_agent_id"
+        | "treasury_parties"
       >
     >,
   ) {
@@ -1137,6 +1141,15 @@ export function OrdersAdminView({
                           <OrderStatusBadge status={o.status} />
                           {o.source === "manual" ? <ManualSaleBadge /> : null}
                           <DeliveryBadge state={o.delivery_state} agent={o.treasury_parties?.name ?? null} />
+                          {canResendToAgents(o.status, o.delivery_state) ? (
+                            <ResendToAgentsButton
+                              compact
+                              orderId={o.id}
+                              agentId={o.delivery_agent_id ?? null}
+                              agentName={o.treasury_parties?.name ?? null}
+                              onResent={() => patchOrder(o.id, { delivery_state: "offered", delivery_agent_id: null, treasury_parties: null })}
+                            />
+                          ) : null}
                         </div>
                         <div className="flex items-center gap-3">
                           <span className="text-xs font-medium text-[var(--accent)]">
@@ -1221,6 +1234,15 @@ export function OrdersAdminView({
                           <OrderStatusBadge status={o.status} />
                           {o.source === "manual" ? <ManualSaleBadge /> : null}
                           <DeliveryBadge state={o.delivery_state} agent={o.treasury_parties?.name ?? null} />
+                          {canResendToAgents(o.status, o.delivery_state) ? (
+                            <ResendToAgentsButton
+                              compact
+                              orderId={o.id}
+                              agentId={o.delivery_agent_id ?? null}
+                              agentName={o.treasury_parties?.name ?? null}
+                              onResent={() => patchOrder(o.id, { delivery_state: "offered", delivery_agent_id: null, treasury_parties: null })}
+                            />
+                          ) : null}
                           <span className="text-xs text-[var(--muted)]">
                             {a.orders.openDetailHint}
                           </span>

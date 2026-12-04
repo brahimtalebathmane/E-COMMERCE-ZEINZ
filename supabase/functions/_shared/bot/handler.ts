@@ -12,6 +12,8 @@
  *   followups_tick → sends the due automatic follow-ups (Netlify, every 10 min); a summary
  *   upsell_confirmed { order_id } → 202; the add-on offer of an order the team just confirmed
  *             (orders trigger via pg_net, 097; see upsell.ts)
+ *   resend_to_agents { order_id, user_id?, expected_agent_id? } → 200 { ok, sent | error }
+ *             (staff «إعادة الإرسال للمندوبين», 108; see automation/agents.ts resendOrder)
  */
 import { gate, runBot, testBot, type BotDeps, type RunResult, type TestTurn } from "./engine.ts";
 import type { BotLatest } from "./types.ts";
@@ -44,6 +46,8 @@ export type AutomationHandlers = {
   tick: () => Promise<Record<string, unknown>>;
   /** The app changed an order's price: tell its agent (automation B/F). */
   priceUpdated: (orderId: string) => Promise<string>;
+  /** 108: staff «إعادة الإرسال للمندوبين» (synchronous: the panel shows how many agents got it). */
+  resend?: (input: { orderId: string; userId: string | null; expectedAgentId: string | null }) => Promise<Record<string, unknown>>;
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -166,6 +170,23 @@ export async function handleBotRequest(req: Request, deps: BotHandlerDeps): Prom
         .catch((e) => bot.log("automation: price update failed", { orderId, error: e instanceof Error ? e.message : String(e) })),
     );
     return json(202, { accepted: true });
+  }
+
+  if (body.action === "resend_to_agents") {
+    const orderId = typeof body.order_id === "string" ? body.order_id : "";
+    if (!UUID.test(orderId)) return json(400, { error: "order_id required" });
+    const userId = typeof body.user_id === "string" && UUID.test(body.user_id) ? body.user_id : null;
+    const expectedAgentId = typeof body.expected_agent_id === "string" && UUID.test(body.expected_agent_id) ? body.expected_agent_id : null;
+    const resend = deps.automation?.resend;
+    if (!resend) return json(503, { error: "not configured" });
+    try {
+      const r = await resend({ orderId, userId, expectedAgentId });
+      bot.log("automation: re-offered", { orderId, ...r });
+      return json(200, r);
+    } catch (e) {
+      bot.log("automation: re-offer failed", { orderId, error: e instanceof Error ? e.message : String(e) });
+      return json(500, { error: "re-offer failed" });
+    }
   }
 
   if (body.action === "followups_tick") {

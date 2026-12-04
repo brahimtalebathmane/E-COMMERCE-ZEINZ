@@ -58,7 +58,7 @@ test("stage A: customer came at night → [تذكير الصباح] from 08:00, 
   assert.deepEqual(planFollowup(night, day(7, 50), ctx), { send: false, reason: "night" });
   const p = planFollowup(night, day(8, 0), ctx);
   assert.equal(p.send && p.label, "تذكير الصباح");
-  assert.equal(p.send && p.text, "صباح الخير، التوصيل اليوم مجاني\n*لتأكيد طلبك، أرسل اسم مقاطعتك*");
+  assert.equal(p.send && p.text, "صباح النور، التوصيل اليوم مجاني\n*لتأكيد طلبك، أرسل اسم مقاطعتك*");
 });
 
 test("stage A needs no area yet; B on 'هل نؤكد طلبك؟' after 30 min; C on [نشوف] after 20 h only once", () => {

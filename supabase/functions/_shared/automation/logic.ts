@@ -35,6 +35,8 @@ export type AutomationSettings = {
   usage_video_enabled: boolean;
   /** Section 6.4 (103): an agent holding this many open orders gets no new offer (null = no limit). */
   max_open_orders_per_agent: number | null;
+  /** 108: an agent pressing «بدء العمل» is offered every confirmed order nobody holds (default on). */
+  auto_reoffer_on_available: boolean;
   /** Rule sentences replaced while a switch is on: { customer_cancel: [{find, replace}], … } (103). */
   switch_rule_patches: Record<string, Array<{ find: string; replace: string }>>;
   daily_report_enabled: boolean;
@@ -69,6 +71,7 @@ export const AUTOMATION_OFF: AutomationSettings = {
   customer_cancel_enabled: false,
   usage_video_enabled: false,
   max_open_orders_per_agent: 5,
+  auto_reoffer_on_available: false,
   switch_rule_patches: {},
   daily_report_enabled: false,
   daily_report_hour: 22,
@@ -112,6 +115,7 @@ export function readSettings(raw: unknown): AutomationSettings {
     customer_cancel_enabled: bool("customer_cancel_enabled", false),
     usage_video_enabled: bool("usage_video_enabled", false),
     max_open_orders_per_agent: r.max_open_orders_per_agent === null ? null : num("max_open_orders_per_agent", 5),
+    auto_reoffer_on_available: bool("auto_reoffer_on_available", true),
     switch_rule_patches: readPatchMap(r.switch_rule_patches),
     daily_report_enabled: bool("daily_report_enabled", false),
     daily_report_hour: num("daily_report_hour", 22),
@@ -728,6 +732,11 @@ export const AGENT_ALLOWED_FROM: Record<"na" | "pp" | "dl" | "cx", DeliveryState
   dl: ["accepted", "no_answer", "postponed"],
   cx: ["accepted", "no_answer", "postponed"],
 };
+
+/** 108: «إعادة الإرسال للمندوبين» is offered for every confirmed order not yet delivered or cancelled. */
+export function canResendToAgents(status: string, deliveryState: string | null | undefined): boolean {
+  return status === "confirmed" && deliveryState !== "delivered" && deliveryState !== "cancelled";
+}
 
 export function agentMayAct(action: keyof typeof AGENT_ALLOWED_FROM, state: string | null | undefined): boolean {
   return !!state && (AGENT_ALLOWED_FROM[action] as string[]).includes(state);

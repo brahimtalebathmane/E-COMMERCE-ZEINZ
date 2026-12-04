@@ -583,7 +583,16 @@ with c(num, file, kind, obj, detail, extra) as (values
   ('101','101_automation_daily_report.sql','anon_no_exec','public.automation_daily_report(date)',null,null),
   -- 107
   ('107','107_wa_ingest_unsupported_upgrade.sql','fn_body','wa_ingest_message',null,'%v_upgraded%'),
-  ('107','107_wa_ingest_unsupported_upgrade.sql','anon_no_exec','public.wa_ingest_message(jsonb)',null,null)
+  ('107','107_wa_ingest_unsupported_upgrade.sql','anon_no_exec','public.wa_ingest_message(jsonb)',null,null),
+  -- 108
+  ('108','108_dispatch_reoffer.sql','column','automation_settings','auto_reoffer_on_available',null),
+  ('108','108_dispatch_reoffer.sql','column','orders','reoffered_at',null),
+  ('108','108_dispatch_reoffer.sql','column','order_dispatch_offers','withdrawn_at',null),
+  ('108','108_dispatch_reoffer.sql','column','order_status_history','detail',null),
+  ('108','108_dispatch_reoffer.sql','fn_body','dispatch_claim_order',null,'%withdrawn%'),
+  ('108','108_dispatch_reoffer.sql','function','automation_reoffer_prepare',null,null),
+  ('108','108_dispatch_reoffer.sql','anon_no_exec','public.automation_reoffer_prepare(uuid, uuid, uuid)',null,null),
+  ('108','108_dispatch_reoffer.sql','anon_no_exec','public.automation_reoffer_candidates(uuid, integer)',null,null)
 ),
 notes(file, note) as (values
   ('004_product_whatsapp_e164.sql', 'Was deleted from the repo; restored from git 2026-10-06.'),

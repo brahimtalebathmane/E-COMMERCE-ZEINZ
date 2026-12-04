@@ -30,7 +30,11 @@ export type DispatchDue = {
   postponed_due: string[];
 };
 
-export type ClaimResult = "won" | "taken" | "not_open";
+export type ClaimResult = "won" | "taken" | "not_open" | "withdrawn";
+
+export type ReofferPrepare =
+  | { ok: true; previous_agent_id: string | null; from_state: string | null }
+  | { ok: false; error: "not_found" | "not_open" | "changed" | "rate_limited"; retry_in?: number };
 
 export type AgentOpenOrder = {
   id: string;
@@ -98,6 +102,11 @@ export interface AutomationStore {
   usageVideoMark?(orderId: string): Promise<boolean>;
   messageStatus?(wamid: string): Promise<string | null>;
   postponedDueClaim?(limit: number): Promise<PostponedDue[]>;
+  // 108: staff re-offer, withdrawal, auto re-offer on «بدء العمل»
+  reofferPrepare?(orderId: string, userId: string | null, expectedAgentId: string | null): Promise<ReofferPrepare>;
+  reofferLog?(orderId: string, userId: string | null, label: "re-offered" | "auto re-offered on availability", detail: Record<string, unknown>): Promise<void>;
+  agentWithdrawn?(orderId: string, agentId: string): Promise<boolean>;
+  reofferCandidates?(agentId: string, limit: number): Promise<string[]>;
   // phase 4 (101)
   dailyReport?(day: string): Promise<Record<string, unknown>>;
   /** 105: the rebuilt report (sections); null before 105. */
@@ -183,7 +192,7 @@ export function createAutomationStore(db: AutomationDb): AutomationStore {
     },
     async claim(orderId, agentId) {
       const r = await call<string>(db, "dispatch_claim_order", { p_order: orderId, p_agent: agentId });
-      return r === "won" || r === "taken" ? r : "not_open";
+      return r === "won" || r === "taken" || r === "withdrawn" ? r : "not_open";
     },
     async rejectOffer(orderId, agentId) {
       await call(db, "automation_reject_offer", { p_order: orderId, p_agent: agentId });
@@ -241,6 +250,27 @@ export function createAutomationStore(db: AutomationDb): AutomationStore {
     },
     async postponedDueClaim(limit) {
       return (await call<PostponedDue[]>(db, "automation_postponed_due_claim", { p_limit: limit })) ?? [];
+    },
+    async reofferPrepare(orderId, userId, expectedAgentId) {
+      const r = await call<Record<string, unknown>>(db, "automation_reoffer_prepare", { p_order: orderId, p_user: userId, p_expected_agent: expectedAgentId });
+      if (r?.ok === true) {
+        return { ok: true, previous_agent_id: (r.previous_agent_id as string | null) ?? null, from_state: (r.from_state as string | null) ?? null };
+      }
+      const error = String(r?.error ?? "not_found");
+      return {
+        ok: false,
+        error: error === "not_open" || error === "changed" || error === "rate_limited" ? error : "not_found",
+        ...(r?.retry_in !== undefined && r?.retry_in !== null ? { retry_in: num(r.retry_in) } : {}),
+      };
+    },
+    async reofferLog(orderId, userId, label, detail) {
+      await call(db, "automation_reoffer_log", { p_order: orderId, p_user: userId, p_label: label, p_detail: detail });
+    },
+    async agentWithdrawn(orderId, agentId) {
+      return (await call<boolean>(db, "automation_agent_withdrawn", { p_order: orderId, p_agent: agentId })) === true;
+    },
+    async reofferCandidates(agentId, limit) {
+      return (await call<string[]>(db, "automation_reoffer_candidates", { p_agent: agentId, p_limit: limit })) ?? [];
     },
     async usageVideo(productId, conversationId) {
       const r = await call<UsageVideo>(db, "automation_usage_video", { p_product: productId, p_conversation: conversationId });
