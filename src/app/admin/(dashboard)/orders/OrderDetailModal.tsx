@@ -45,6 +45,7 @@ type Props = {
         | "delivery_state"
         | "delivery_agent_id"
         | "treasury_parties"
+        | "customer_language"
       >
     >,
   ) => void;
@@ -410,6 +411,7 @@ type SectionsProps = {
         | "delivery_state"
         | "delivery_agent_id"
         | "treasury_parties"
+        | "customer_language"
       >
     >,
   ) => void;
@@ -709,6 +711,7 @@ function OrderDetailSections({
             orderId={order.id}
             onPriceSaved={(total) => onOrderUpdated(order.id, { total_price: total })}
             onResent={() => onOrderUpdated(order.id, { delivery_state: "offered", delivery_agent_id: null, treasury_parties: null })}
+            onLanguageChanged={(language) => onOrderUpdated(order.id, { customer_language: language })}
           />
         </div>
         {canDeleteOrders ? (

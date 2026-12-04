@@ -4,7 +4,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { useAdminAccess } from "@/components/admin/AdminPermissionsContext";
 import { canEditOrderDetails } from "@/lib/auth/permissions";
-import { canResendToAgents } from "@/lib/automation/logic";
+import { agentSpeaks, canResendToAgents, LANGUAGE_LABEL, type DeliveryLanguage } from "@/lib/automation/logic";
 import { dispatchAvailabilityAction, resendToAgentsAction, type DispatchAvailability } from "./automation-actions";
 
 export { canResendToAgents };
@@ -64,12 +64,15 @@ export function ResendToAgentsButton({
   orderId,
   agentId,
   agentName,
+  language = "ar",
   onResent,
   compact = false,
 }: {
   orderId: string;
   agentId: string | null;
   agentName: string | null;
+  /** 109: the order's customer_language (only agents who speak it count). */
+  language?: DeliveryLanguage;
   onResent?: () => void;
   compact?: boolean;
 }) {
@@ -84,15 +87,23 @@ export function ResendToAgentsButton({
     return () => clearTimeout(t);
   }, [cooldown]);
 
-  const count = availability ? availability.agentIds.filter((id) => id !== agentId).length : null;
-  const none = availability !== null && (!availability.enabled || count === 0);
+  const { speaking: count, others } = availability
+    ? resendCounts(availability.agents, agentId, language)
+    : { speaking: null, others: 0 };
+  const off = availability !== null && !availability.enabled;
+  const none = availability !== null && (off || count === 0);
   const disabled = busy || cooldown || availability === null || none;
+  // Nobody speaks the order's language but other agents are available: a second, explicit choice.
+  const canOverride = !off && count === 0 && others > 0 && !busy && !cooldown;
 
-  async function resend() {
-    if (disabled) return;
-    if (agentId && !window.confirm(`سيُسحب الطلب من ${agentName ?? "المندوب"} ويُعرض على الجميع. متابعة؟`)) return;
+  async function resend(ignoreLanguage: boolean) {
+    if (ignoreLanguage ? !canOverride : disabled) return;
+    if (ignoreLanguage) {
+      const msg = `لا يوجد مندوب متاح يتحدث ${LANGUAGE_LABEL[language]}. سيُرسل الطلب إلى ${others} مندوبين لا يتحدثونها${agentId ? ` وسيُسحب من ${agentName ?? "المندوب"}` : ""}. متابعة؟`;
+      if (!window.confirm(msg)) return;
+    } else if (agentId && !window.confirm(`سيُسحب الطلب من ${agentName ?? "المندوب"} ويُعرض على الجميع. متابعة؟`)) return;
     setBusy(true);
-    const r = await resendToAgentsAction(orderId, agentId);
+    const r = await resendToAgentsAction(orderId, agentId, ignoreLanguage);
     setBusy(false);
     refresh(true);
     if (!r.ok) {
@@ -107,9 +118,11 @@ export function ResendToAgentsButton({
   if (!canEditOrderDetails(access)) return null;
 
   const label = none
-    ? availability && !availability.enabled
+    ? off
       ? "توزيع المندوبين متوقف"
-      : "لا يوجد مندوب متاح الآن"
+      : others > 0
+        ? `لا يوجد مندوب متاح يتحدث ${LANGUAGE_LABEL[language]}`
+        : "لا يوجد مندوب متاح الآن"
     : busy
       ? "جارٍ الإرسال…"
       : "إعادة الإرسال للمندوبين";
@@ -119,15 +132,37 @@ export function ResendToAgentsButton({
       <button
         type="button"
         disabled={disabled}
-        onClick={() => void resend()}
+        onClick={() => void resend(false)}
         title={cooldown ? "يمكن إعادة الإرسال بعد دقيقة" : undefined}
         className={`${compact ? "min-h-[32px] px-2.5 py-1 text-[11px]" : "min-h-[40px] px-3 py-2 text-xs"} rounded-xl border border-[var(--accent)] bg-[var(--accent)] font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:border-[var(--accent-muted)] disabled:bg-[var(--fill)] disabled:text-[var(--muted)]`}
       >
         🛵 {label}
       </button>
       {!none && count !== null ? (
-        <span className="text-[11px] text-[var(--muted)]">{count} متاح الآن</span>
+        <span className="text-[11px] text-[var(--muted)]">
+          {count} متاح الآن يتحدث {LANGUAGE_LABEL[language]}
+        </span>
+      ) : null}
+      {canOverride ? (
+        <button
+          type="button"
+          onClick={() => void resend(true)}
+          className={`${compact ? "min-h-[32px] px-2.5 py-1 text-[11px]" : "min-h-[40px] px-3 py-2 text-xs"} rounded-xl border border-[var(--danger)] font-semibold text-[var(--danger)] transition hover:bg-[var(--fill)]`}
+        >
+          إرسال لكل المندوبين رغم اللغة ({others})
+        </button>
       ) : null}
     </span>
   );
+}
+
+/** 109: agents speaking the order's language, and the other available ones (the holder excluded). */
+export function resendCounts(
+  agents: Array<{ id: string; languages: readonly string[] }>,
+  holderId: string | null,
+  language: DeliveryLanguage,
+): { speaking: number; others: number } {
+  const list = agents.filter((a) => a.id !== holderId);
+  const speaking = list.filter((a) => agentSpeaks({ delivery_languages: [...a.languages] }, language)).length;
+  return { speaking, others: list.length - speaking };
 }

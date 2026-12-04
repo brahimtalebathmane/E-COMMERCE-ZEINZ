@@ -6,7 +6,7 @@ import { canEditOrderDetails, PERMISSIONS } from "@/lib/auth/permissions";
 import { createServiceClient } from "@/lib/supabase/service";
 import { setOrderPrice } from "@/lib/automation/orders";
 import { pickerToIso } from "@/lib/orders/delivery-queues";
-import { mayAutoSend, readSettings } from "@/lib/automation/logic";
+import { agentLanguages, mayAutoSend, orderLanguage, readSettings, type DeliveryLanguage } from "@/lib/automation/logic";
 import { callWaBot } from "@/lib/whatsapp/wa-bot-client";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -22,6 +22,8 @@ export type OrderAutomationInfo = {
   agentName: string | null;
   /** 108: the agent holding the order (the resend asks before withdrawing it from him). */
   agentId: string | null;
+  /** 109: the customer's language (orders are offered only to agents who speak it). */
+  customerLanguage: DeliveryLanguage;
   cancelReason: string | null;
   postponedUntil: string | null;
   /** 103: the order's short code (#A17), who cancelled and the cancel note. */
@@ -77,6 +79,7 @@ export async function loadOrderAutomationAction(orderId: string): Promise<OrderA
         deliveryState: (row.delivery_state as string | null) ?? null,
         agentName: (agent.data as { name?: string } | null)?.name ?? null,
         agentId: (row.delivery_agent_id as string | null) ?? null,
+        customerLanguage: orderLanguage(row as { customer_language?: string | null }),
         cancelReason: (row.cancel_reason as string | null) ?? null,
         postponedUntil: (row.postponed_until as string | null) ?? null,
         shortCode: (row.short_code as string | null) ?? null,
@@ -160,6 +163,8 @@ export type DispatchAvailability = {
   enabled: boolean;
   /** Agents a new offer would reach now: available, dispatch on, under their limit, allowed by test mode. */
   agentIds: string[];
+  /** 109: the same agents with the languages they deliver in (the button counts only those who speak the order's language). */
+  agents: Array<{ id: string; languages: DeliveryLanguage[] }>;
 };
 
 /** 108: how many agents «إعادة الإرسال للمندوبين» would reach right now (same filter as wa-bot). */
@@ -174,12 +179,14 @@ export async function dispatchAvailabilityAction(): Promise<OrderAutomationResul
     if (settings.error) return { ok: false, error: settings.error.message };
     if (agents.error) return { ok: false, error: agents.error.message };
     const s = readSettings(settings.data);
-    const list = (Array.isArray(agents.data) ? agents.data : []) as Array<{ id: string; whatsapp_phone: string | null }>;
+    const list = (Array.isArray(agents.data) ? agents.data : []) as Array<{ id: string; whatsapp_phone: string | null; delivery_languages?: string[] }>;
+    const reachable = s.agents_dispatch_enabled ? list.filter((x) => mayAutoSend(s, x.whatsapp_phone)) : [];
     return {
       ok: true,
       data: {
         enabled: s.agents_dispatch_enabled,
-        agentIds: s.agents_dispatch_enabled ? list.filter((x) => mayAutoSend(s, x.whatsapp_phone)).map((x) => x.id) : [],
+        agentIds: reachable.map((x) => x.id),
+        agents: reachable.map((x) => ({ id: x.id, languages: agentLanguages(x) })),
       },
     };
   } catch (error) {
@@ -192,6 +199,7 @@ const RESEND_ERRORS: Record<string, string> = {
   not_found: "الطلب غير موجود.",
   not_open: "الطلب ليس مؤكداً أو سُلّم أو أُلغي.",
   no_agent: "لا يوجد مندوب متاح الآن",
+  no_language_agent: "لا يوجد مندوب متاح يتحدث لغة الزبون.",
   changed: "تغيّر مندوب الطلب للتو، حدّث الصفحة وحاول مجدداً.",
   rate_limited: "أُعيد إرسال هذا الطلب قبل أقل من دقيقة.",
 };
@@ -204,13 +212,21 @@ const RESEND_ERRORS: Record<string, string> = {
 export async function resendToAgentsAction(
   orderId: string,
   expectedAgentId: string | null,
+  /** 109: «إرسال لكل المندوبين رغم اللغة» (logged as a language override). */
+  ignoreLanguage = false,
 ): Promise<OrderAutomationResult<{ sent: number; previousAgent: string | null }>> {
   try {
     if (!UUID.test(orderId) || (expectedAgentId !== null && !UUID.test(expectedAgentId))) return { ok: false, error: "طلب غير صالح." };
     const session = await assertAdminUser();
     if (!canEditOrderDetails(session.access)) throw new AuthError(403, "Forbidden");
     const r = await callWaBot<Record<string, unknown>>(
-      { action: "resend_to_agents", order_id: orderId, user_id: session.access.userId, expected_agent_id: expectedAgentId },
+      {
+        action: "resend_to_agents",
+        order_id: orderId,
+        user_id: session.access.userId,
+        expected_agent_id: expectedAgentId,
+        ignore_language: ignoreLanguage === true,
+      },
       45_000,
     );
     if (r.ok !== true) {
@@ -223,6 +239,34 @@ export async function resendToAgentsAction(
     return { ok: true, data: { sent: Number(r.sent ?? 0), previousAgent: typeof r.previousAgent === "string" ? r.previousAgent : null } };
   } catch (error) {
     return fail(error, "تعذّرت إعادة الإرسال.");
+  }
+}
+
+/**
+ * 109 — the staff member changes the customer's language (order modal). One
+ * order_status_history row «customer language changed» {from, to} with them.
+ */
+export async function setOrderCustomerLanguageAction(
+  orderId: string,
+  language: string,
+): Promise<OrderAutomationResult<{ language: DeliveryLanguage; changed: boolean }>> {
+  try {
+    if (!UUID.test(orderId)) return { ok: false, error: "طلب غير صالح." };
+    if (language !== "ar" && language !== "fr") return { ok: false, error: "لغة غير صالحة." };
+    const session = await assertAdminUser();
+    if (!canEditOrderDetails(session.access)) throw new AuthError(403, "Forbidden");
+    const { data, error } = await createServiceClient().rpc("order_set_customer_language", {
+      p_order: orderId,
+      p_language: language,
+      p_user: session.access.userId,
+    });
+    if (error) return { ok: false, error: error.message };
+    const r = (data ?? {}) as Record<string, unknown>;
+    if (r.ok !== true) return { ok: false, error: r.error === "not_found" ? "الطلب غير موجود." : "تعذّر تغيير اللغة." };
+    revalidatePath("/admin/orders");
+    return { ok: true, data: { language, changed: r.changed === true } };
+  } catch (error) {
+    return fail(error, "تعذّر تغيير اللغة.");
   }
 }
 

@@ -733,6 +733,38 @@ export const AGENT_ALLOWED_FROM: Record<"na" | "pp" | "dl" | "cx", DeliveryState
   cx: ["accepted", "no_answer", "postponed"],
 };
 
+// ------------------------------------------------------------------ languages (109)
+
+/** The languages an agent delivers in / a customer speaks. */
+export type DeliveryLanguage = "ar" | "fr";
+export const DELIVERY_LANGUAGES: DeliveryLanguage[] = ["ar", "fr"];
+export const LANGUAGE_LABEL: Record<DeliveryLanguage, string> = { ar: "العربية", fr: "Français" };
+const LANGUAGE_WORDS: Record<DeliveryLanguage, { in: string; name: string }> = {
+  ar: { in: "بالعربية", name: "العربية" },
+  fr: { in: "بالفرنسية", name: "الفرنسية" },
+};
+
+/** An order's customer_language: 'fr' only when stored so; anything else (null, old rows) is Arabic. */
+export function orderLanguage(o: { customer_language?: string | null } | null | undefined): DeliveryLanguage {
+  return o?.customer_language === "fr" ? "fr" : "ar";
+}
+
+/** An agent's delivery_languages (unknown values dropped; none → Arabic, the column default). */
+export function agentLanguages(a: { delivery_languages?: readonly string[] | null } | null | undefined): DeliveryLanguage[] {
+  const list = DELIVERY_LANGUAGES.filter((l) => a?.delivery_languages?.includes(l));
+  return list.length ? list : ["ar"];
+}
+
+export function agentSpeaks(a: { delivery_languages?: readonly string[] | null }, lang: DeliveryLanguage): boolean {
+  return agentLanguages(a).includes(lang);
+}
+
+/** Team alert when no available agent speaks the order's language. */
+export function noLanguageAgentText(lang: DeliveryLanguage, code: string): string {
+  const w = LANGUAGE_WORDS[lang];
+  return `طلب ${w.in} ولا يوجد مندوب متاح يتحدث ${w.name} ${code}`;
+}
+
 /** 108: «إعادة الإرسال للمندوبين» is offered for every confirmed order not yet delivered or cancelled. */
 export function canResendToAgents(status: string, deliveryState: string | null | undefined): boolean {
   return status === "confirmed" && deliveryState !== "delivered" && deliveryState !== "cancelled";
@@ -772,6 +804,8 @@ export type AgentOrder = {
   upsell_items?: Array<{ name_ar?: string; quantity?: number }>;
   short_code?: string | null;
   wa_conversation_id?: string | null;
+  /** 109: ar / fr (null on old rows = ar). */
+  customer_language?: string | null;
   conversation?: { wa_id: string | null; wa_user_id: string | null; opted_out: boolean; language?: string | null } | null;
 };
 

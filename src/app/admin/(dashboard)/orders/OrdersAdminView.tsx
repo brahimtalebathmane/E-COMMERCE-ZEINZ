@@ -32,7 +32,8 @@ import {
 } from "@/lib/orders/list-filters";
 import { OrderFiltersBar } from "./OrderFiltersBar";
 import { ChatIcon, PhoneIcon, SearchIcon } from "@/components/admin/AdminIcons";
-import { DELIVERY_STATE_LABEL } from "./OrderAutomationPanel";
+import { CustomerLanguageBadge, DELIVERY_STATE_LABEL } from "./OrderAutomationPanel";
+import { orderLanguage } from "@/lib/automation/logic";
 import { canResendToAgents, ResendToAgentsButton } from "./ResendToAgentsButton";
 import { DeliveryQueues } from "./DeliveryQueues";
 import { EMPTY_QUEUES, type DeliveryQueues as Queues } from "@/lib/orders/delivery-queues";
@@ -665,6 +666,7 @@ export function OrdersAdminView({
         | "delivery_state"
         | "delivery_agent_id"
         | "treasury_parties"
+        | "customer_language"
       >
     >,
   ) {
@@ -1141,12 +1143,14 @@ export function OrdersAdminView({
                           <OrderStatusBadge status={o.status} />
                           {o.source === "manual" ? <ManualSaleBadge /> : null}
                           <DeliveryBadge state={o.delivery_state} agent={o.treasury_parties?.name ?? null} />
+                          {o.status === "confirmed" ? <CustomerLanguageBadge language={orderLanguage(o)} /> : null}
                           {canResendToAgents(o.status, o.delivery_state) ? (
                             <ResendToAgentsButton
                               compact
                               orderId={o.id}
                               agentId={o.delivery_agent_id ?? null}
                               agentName={o.treasury_parties?.name ?? null}
+                              language={orderLanguage(o)}
                               onResent={() => patchOrder(o.id, { delivery_state: "offered", delivery_agent_id: null, treasury_parties: null })}
                             />
                           ) : null}
@@ -1234,12 +1238,14 @@ export function OrdersAdminView({
                           <OrderStatusBadge status={o.status} />
                           {o.source === "manual" ? <ManualSaleBadge /> : null}
                           <DeliveryBadge state={o.delivery_state} agent={o.treasury_parties?.name ?? null} />
+                          {o.status === "confirmed" ? <CustomerLanguageBadge language={orderLanguage(o)} /> : null}
                           {canResendToAgents(o.status, o.delivery_state) ? (
                             <ResendToAgentsButton
                               compact
                               orderId={o.id}
                               agentId={o.delivery_agent_id ?? null}
                               agentName={o.treasury_parties?.name ?? null}
+                              language={orderLanguage(o)}
                               onResent={() => patchOrder(o.id, { delivery_state: "offered", delivery_agent_id: null, treasury_parties: null })}
                             />
                           ) : null}

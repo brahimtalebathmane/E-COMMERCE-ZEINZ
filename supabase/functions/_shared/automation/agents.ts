@@ -20,7 +20,9 @@ import type { AppClient } from "../bot/types.ts";
 import type { TemplateMessage } from "../provider/types.ts";
 import {
   agentHeader,
+  agentLanguages,
   agentMayAct,
+  agentSpeaks,
   agentStartWord,
   agentStopWord,
   canResendToAgents,
@@ -32,7 +34,9 @@ import {
   langOf,
   mayAutoSend,
   myOrdersWord,
+  noLanguageAgentText,
   offerText,
+  orderLanguage,
   parseAgentWhen,
   parseAmount,
   parsePayload,
@@ -172,11 +176,32 @@ async function offerableAgents(settings: AutomationSettings, deps: AgentDeps, ex
   return list.filter((a) => a.id !== except && mayAutoSend(settings, a.whatsapp_phone));
 }
 
-export type ResendInput = { orderId: string; userId: string | null; expectedAgentId: string | null };
+export type ResendInput = {
+  orderId: string;
+  userId: string | null;
+  expectedAgentId: string | null;
+  /** 109: «إرسال لكل المندوبين رغم اللغة» — honoured only when no available agent speaks the order's language. */
+  ignoreLanguage?: boolean;
+};
 
 export type ResendResult =
-  | { ok: true; sent: number; agents: number; previousAgent: string | null; previousNotified: boolean }
-  | { ok: false; error: "agents_off" | "not_found" | "not_open" | "no_agent" | "changed" | "rate_limited"; retryIn?: number };
+  | {
+      ok: true;
+      sent: number;
+      agents: number;
+      previousAgent: string | null;
+      previousNotified: boolean;
+      language: "ar" | "fr";
+      languageOverride: boolean;
+    }
+  | {
+      ok: false;
+      error: "agents_off" | "not_found" | "not_open" | "no_agent" | "no_language_agent" | "changed" | "rate_limited";
+      retryIn?: number;
+      /** no_language_agent: the order's language and how many other agents are available. */
+      language?: "ar" | "fr";
+      others?: number;
+    };
 
 /**
  * «إعادة الإرسال للمندوبين» (staff, 108). Withdraws the order from the agent
@@ -193,8 +218,15 @@ export async function resendOrder(input: ResendInput, settings: AutomationSettin
   const before = await s.agentOrder(input.orderId);
   if (!before) return { ok: false, error: "not_found" };
   if (!canResendToAgents(before.status, before.delivery_state)) return { ok: false, error: "not_open" };
-  const agents = await offerableAgents(settings, deps, before.delivery_agent_id);
-  if (!agents.length) return { ok: false, error: "no_agent" };
+  // 109: only agents who speak the order's language, unless the staff member
+  // explicitly chose «إرسال لكل المندوبين رغم اللغة» (only when none of them is available).
+  const language = orderLanguage(before);
+  const all = await offerableAgents(settings, deps, before.delivery_agent_id);
+  if (!all.length) return { ok: false, error: "no_agent" };
+  const speaking = all.filter((a) => agentSpeaks(a, language));
+  const override = input.ignoreLanguage === true && speaking.length === 0;
+  const agents = override ? all : speaking;
+  if (!agents.length) return { ok: false, error: "no_language_agent", language, others: all.length };
 
   const prep = await s.reofferPrepare(input.orderId, input.userId, input.expectedAgentId);
   if (!prep.ok) return { ok: false, error: prep.error, ...(prep.retry_in !== undefined ? { retryIn: prep.retry_in } : {}) };
@@ -221,14 +253,16 @@ export async function resendOrder(input: ResendInput, settings: AutomationSettin
     if (await offerTo(a, o, settings, deps)) sent += 1;
   }
   await s
-    .reofferLog?.(input.orderId, input.userId, "re-offered", {
+    .reofferLog?.(input.orderId, input.userId, override ? "language override" : "re-offered", {
       agents: sent,
       offered_to: agents.length,
       previous_agent_id: prep.previous_agent_id,
       previous_agent: previousAgent?.name ?? null,
+      language,
+      ...(override ? { speaking_agents: 0 } : {}),
     })
     .catch((e) => deps.log("automation: re-offer log failed", { orderId: input.orderId, error: String(e) }));
-  return { ok: true, sent, agents: agents.length, previousAgent: previousAgent?.name ?? null, previousNotified };
+  return { ok: true, sent, agents: agents.length, previousAgent: previousAgent?.name ?? null, previousNotified, language, languageOverride: override };
 }
 
 /**
@@ -238,16 +272,22 @@ export async function resendOrder(input: ResendInput, settings: AutomationSettin
  */
 async function autoReoffer(agent: Agent, settings: AutomationSettings, deps: AgentDeps): Promise<number> {
   const s = deps.store;
-  if (!settings.auto_reoffer_on_available || !s.reofferCandidates || !s.agentOrder) return 0;
+  if (!settings.auto_reoffer_on_available || !(s.reofferCandidatesLang || s.reofferCandidates) || !s.agentOrder) return 0;
   if (!agent.dispatch_enabled || !mayAutoSend(settings, agent.whatsapp_phone)) return 0;
   const limit = settings.max_open_orders_per_agent;
   const open = limit === null ? 0 : ((await s.agentOpenOrders?.(agent.id)) ?? []).length;
   const room = limit === null ? 20 : Math.max(0, limit - open);
   if (room === 0) return 0;
   let offered = 0;
-  for (const id of await s.reofferCandidates(agent.id, room)) {
+  // 109: only orders in a language he speaks (filtered in SQL, so the limit counts only those).
+  const languages = agentLanguages(agent);
+  const ids = s.reofferCandidatesLang
+    ? await s.reofferCandidatesLang(agent.id, room, languages)
+    : await s.reofferCandidates!(agent.id, room);
+  for (const id of ids) {
     const o = await s.agentOrder(id);
     if (!o || o.delivery_agent_id || o.status !== "confirmed") continue;
+    if (!agentSpeaks(agent, orderLanguage(o))) continue;
     if (!(await offerTo({ ...agent, is_available: true }, o, settings, deps))) continue;
     offered += 1;
     await s
@@ -257,18 +297,29 @@ async function autoReoffer(agent: Agent, settings: AutomationSettings, deps: Age
   return offered;
 }
 
-/** F.3 — offers a confirmed order to every available agent (once). */
-export async function dispatchOrder(orderId: string, settings: AutomationSettings, deps: AgentDeps): Promise<"offered" | "no_agent" | "skipped"> {
+/**
+ * F.3 — offers a confirmed order to every available agent who speaks the
+ * customer's language (once, 109). Nobody speaks it: nobody is offered, the
+ * team is alerted (same path as «nobody accepted»); an agent who speaks it and
+ * presses «بدء العمل» later gets it through the auto re-offer.
+ */
+export async function dispatchOrder(orderId: string, settings: AutomationSettings, deps: AgentDeps): Promise<"offered" | "no_agent" | "no_language_agent" | "skipped"> {
   const s = deps.store;
   if (!s.markOffered || !s.availableAgents || !s.agentOrder) return "skipped";
   if (!(await s.markOffered(orderId))) return "skipped";
   const o = await s.agentOrder(orderId);
   if (!o) return "skipped";
   // Section 6.4: an agent at his open-order limit gets no new offer.
-  const agents = s.dispatchableAgents ? await s.dispatchableAgents() : await s.availableAgents();
-  if (!agents.length) {
+  const all = s.dispatchableAgents ? await s.dispatchableAgents() : await s.availableAgents();
+  if (!all.length) {
     if (await s.markDispatchAlerted?.(orderId)) await alertTeam(orderId, `طلب مؤكد ولا يوجد مندوب متاح ${agentHeader(o, false)}`, deps, o.wa_conversation_id, "dispatch");
     return "no_agent";
+  }
+  const language = orderLanguage(o);
+  const agents = all.filter((a) => agentSpeaks(a, language));
+  if (!agents.length) {
+    if (await s.markDispatchAlerted?.(orderId)) await alertTeam(orderId, noLanguageAgentText(language, orderCode(o)), deps, o.wa_conversation_id, "dispatch");
+    return "no_language_agent";
   }
   for (const a of agents) await offerTo(a, o, settings, deps);
   return "offered";
@@ -284,7 +335,7 @@ export async function runDispatchTick(settings: AutomationSettings, deps: AgentD
   for (const id of due.to_offer) {
     const r = await dispatchOrder(id, settings, deps);
     if (r === "offered") out.offered += 1;
-    else if (r === "no_agent") out.no_agent += 1;
+    else if (r === "no_agent" || r === "no_language_agent") out.no_agent += 1;
   }
   for (const id of due.timed_out) {
     if (await s.markDispatchAlerted?.(id)) {

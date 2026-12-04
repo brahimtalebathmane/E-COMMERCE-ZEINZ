@@ -592,7 +592,16 @@ with c(num, file, kind, obj, detail, extra) as (values
   ('108','108_dispatch_reoffer.sql','fn_body','dispatch_claim_order',null,'%withdrawn%'),
   ('108','108_dispatch_reoffer.sql','function','automation_reoffer_prepare',null,null),
   ('108','108_dispatch_reoffer.sql','anon_no_exec','public.automation_reoffer_prepare(uuid, uuid, uuid)',null,null),
-  ('108','108_dispatch_reoffer.sql','anon_no_exec','public.automation_reoffer_candidates(uuid, integer)',null,null)
+  ('108','108_dispatch_reoffer.sql','anon_no_exec','public.automation_reoffer_candidates(uuid, integer)',null,null),
+  -- 109
+  ('109','109_agent_languages.sql','column','treasury_parties','delivery_languages',null),
+  ('109','109_agent_languages.sql','column','orders','customer_language',null),
+  ('109','109_agent_languages.sql','trigger','trg_orders_customer_language',null,null),
+  ('109','109_agent_languages.sql','fn_body','automation_agent_json',null,'%delivery_languages%'),
+  ('109','109_agent_languages.sql','fn_body','automation_reoffer_log',null,'%language override%'),
+  ('109','109_agent_languages.sql','function','automation_reoffer_candidates_lang',null,null),
+  ('109','109_agent_languages.sql','anon_no_exec','public.automation_reoffer_candidates_lang(uuid, integer, text[])',null,null),
+  ('109','109_agent_languages.sql','anon_no_exec','public.order_set_customer_language(uuid, text, uuid)',null,null)
 ),
 notes(file, note) as (values
   ('004_product_whatsapp_e164.sql', 'Was deleted from the repo; restored from git 2026-10-06.'),

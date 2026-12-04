@@ -12,7 +12,7 @@
  *   followups_tick → sends the due automatic follow-ups (Netlify, every 10 min); a summary
  *   upsell_confirmed { order_id } → 202; the add-on offer of an order the team just confirmed
  *             (orders trigger via pg_net, 097; see upsell.ts)
- *   resend_to_agents { order_id, user_id?, expected_agent_id? } → 200 { ok, sent | error }
+ *   resend_to_agents { order_id, user_id?, expected_agent_id?, ignore_language? } → 200 { ok, sent | error }
  *             (staff «إعادة الإرسال للمندوبين», 108; see automation/agents.ts resendOrder)
  */
 import { gate, runBot, testBot, type BotDeps, type RunResult, type TestTurn } from "./engine.ts";
@@ -47,7 +47,7 @@ export type AutomationHandlers = {
   /** The app changed an order's price: tell its agent (automation B/F). */
   priceUpdated: (orderId: string) => Promise<string>;
   /** 108: staff «إعادة الإرسال للمندوبين» (synchronous: the panel shows how many agents got it). */
-  resend?: (input: { orderId: string; userId: string | null; expectedAgentId: string | null }) => Promise<Record<string, unknown>>;
+  resend?: (input: { orderId: string; userId: string | null; expectedAgentId: string | null; ignoreLanguage?: boolean }) => Promise<Record<string, unknown>>;
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -180,7 +180,7 @@ export async function handleBotRequest(req: Request, deps: BotHandlerDeps): Prom
     const resend = deps.automation?.resend;
     if (!resend) return json(503, { error: "not configured" });
     try {
-      const r = await resend({ orderId, userId, expectedAgentId });
+      const r = await resend({ orderId, userId, expectedAgentId, ignoreLanguage: body.ignore_language === true });
       bot.log("automation: re-offered", { orderId, ...r });
       return json(200, r);
     } catch (e) {

@@ -5,6 +5,7 @@ import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { AdminBadge, AdminButton, AdminCard } from "@/components/admin/ui";
 import type { AgentRow } from "@/lib/automation/agents";
+import { agentLanguages, DELIVERY_LANGUAGES, LANGUAGE_LABEL, type DeliveryLanguage } from "@/lib/automation/logic";
 import { setAgentAvailableAction, updateAgentAction } from "./actions";
 
 function AgentCard({ agent }: { agent: AgentRow }) {
@@ -13,10 +14,17 @@ function AgentCard({ agent }: { agent: AgentRow }) {
   const [phone, setPhone] = useState(agent.whatsapp_phone ? `+${agent.whatsapp_phone}` : "");
   const [fee, setFee] = useState(agent.default_delivery_fee === null ? "" : String(agent.default_delivery_fee));
   const [dispatch, setDispatch] = useState(agent.dispatch_enabled);
+  const [languages, setLanguages] = useState<DeliveryLanguage[]>(agentLanguages(agent));
+  // At least one language stays checked: the last one cannot be unticked.
+  const toggleLanguage = (l: DeliveryLanguage, on: boolean) =>
+    setLanguages((cur) => {
+      const next = on ? DELIVERY_LANGUAGES.filter((x) => x === l || cur.includes(x)) : cur.filter((x) => x !== l);
+      return next.length ? next : cur;
+    });
 
   const save = () =>
     start(async () => {
-      const r = await updateAgentAction(agent.id, { whatsappPhone: phone, defaultDeliveryFee: fee, dispatchEnabled: dispatch });
+      const r = await updateAgentAction(agent.id, { whatsappPhone: phone, defaultDeliveryFee: fee, dispatchEnabled: dispatch, languages });
       if (r.ok) {
         toast.success("تم الحفظ.");
         router.refresh();
@@ -39,6 +47,11 @@ function AgentCard({ agent }: { agent: AgentRow }) {
         <AdminBadge hue={agent.is_available ? "emerald" : "slate"}>
           {agent.is_available ? `متاح منذ ${agent.available_since?.slice(11, 16) ?? ""}` : "غير متاح"}
         </AdminBadge>
+        {agentLanguages(agent).map((l) => (
+          <AdminBadge key={l} hue={l === "fr" ? "sky" : "slate"}>
+            {LANGUAGE_LABEL[l]}
+          </AdminBadge>
+        ))}
       </div>
       <div className="grid gap-3 sm:grid-cols-3">
         <label className="block space-y-1 text-xs font-semibold">
@@ -54,6 +67,21 @@ function AgentCard({ agent }: { agent: AgentRow }) {
           يستلم الطلبات على واتساب
         </label>
       </div>
+      <fieldset className="mt-3 flex flex-wrap items-center gap-4 text-sm">
+        <legend className="mb-1 text-xs font-semibold">لغات التوصيل (تصله فقط طلبات الزبائن بهذه اللغات)</legend>
+        {DELIVERY_LANGUAGES.map((l) => (
+          <label key={l} className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              className="h-5 w-5"
+              checked={languages.includes(l)}
+              disabled={pending || (languages.length === 1 && languages[0] === l)}
+              onChange={(e) => toggleLanguage(l, e.target.checked)}
+            />
+            <span lang={l}>{LANGUAGE_LABEL[l]}</span>
+          </label>
+        ))}
+      </fieldset>
       <div className="mt-3 flex flex-wrap gap-2">
         <AdminButton onClick={save} disabled={pending}>
           حفظ

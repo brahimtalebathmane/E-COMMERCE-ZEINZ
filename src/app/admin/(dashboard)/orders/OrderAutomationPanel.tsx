@@ -6,10 +6,28 @@ import {
   confirmWalletPaymentAction,
   loadOrderAutomationAction,
   postponeOrderAction,
+  setOrderCustomerLanguageAction,
   setOrderFinalPriceAction,
   type OrderAutomationInfo,
 } from "./automation-actions";
 import { canResendToAgents, ResendToAgentsButton } from "./ResendToAgentsButton";
+import { useAdminAccess } from "@/components/admin/AdminPermissionsContext";
+import { canEditOrderDetails } from "@/lib/auth/permissions";
+import { DELIVERY_LANGUAGES, LANGUAGE_LABEL, type DeliveryLanguage } from "@/lib/automation/logic";
+
+/** 109: the customer's language as a small badge (FR stands out: fewer agents speak it). */
+export function CustomerLanguageBadge({ language }: { language: DeliveryLanguage }) {
+  return (
+    <span
+      title={`لغة الزبون: ${LANGUAGE_LABEL[language]}`}
+      className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+        language === "fr" ? "bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200" : "bg-[var(--fill)] text-[var(--muted)]"
+      }`}
+    >
+      {language === "fr" ? "FR" : "ع"} · {LANGUAGE_LABEL[language]}
+    </span>
+  );
+}
 
 export const DELIVERY_STATE_LABEL: Record<string, string> = {
   offered: "معروض على المندوبين",
@@ -52,12 +70,16 @@ export function OrderAutomationPanel({
   orderId,
   onPriceSaved,
   onResent,
+  onLanguageChanged,
 }: {
   orderId: string;
   onPriceSaved: (total: number) => void;
   /** 108: the order went back on offer (the list shows it unassigned). */
   onResent?: () => void;
+  /** 109: the staff member changed the customer's language. */
+  onLanguageChanged?: (language: DeliveryLanguage) => void;
 }) {
+  const mayEdit = canEditOrderDetails(useAdminAccess());
   const [info, setInfo] = useState<OrderAutomationInfo | null>(null);
   const [draft, setDraft] = useState("");
   const [account, setAccount] = useState("");
@@ -116,6 +138,20 @@ export function OrderAutomationPanel({
     if (again.ok) setInfo(again.data);
   }
 
+  async function changeLanguage(value: string) {
+    if (!info || value === info.customerLanguage) return;
+    setBusy(true);
+    const r = await setOrderCustomerLanguageAction(orderId, value);
+    setBusy(false);
+    if (!r.ok) {
+      toast.error(r.error);
+      return;
+    }
+    toast.success(`لغة الزبون: ${LANGUAGE_LABEL[r.data.language]}`);
+    setInfo({ ...info, customerLanguage: r.data.language });
+    onLanguageChanged?.(r.data.language);
+  }
+
   async function postpone() {
     if (!when) {
       toast.error("اختر التاريخ والوقت.");
@@ -142,6 +178,26 @@ export function OrderAutomationPanel({
   return (
     <div className="space-y-3">
       {info.shortCode ? <p className="text-sm font-semibold">رمز الطلب: #{info.shortCode}</p> : null}
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">لغة الزبون</span>
+        <CustomerLanguageBadge language={info.customerLanguage} />
+        {mayEdit ? (
+          <select
+            aria-label="تغيير لغة الزبون"
+            value={info.customerLanguage}
+            disabled={busy}
+            onChange={(e) => void changeLanguage(e.target.value)}
+            className="min-h-[36px] rounded-xl border border-[var(--accent-muted)] bg-[var(--background)] px-2 py-1 text-xs"
+          >
+            {DELIVERY_LANGUAGES.map((l) => (
+              <option key={l} value={l}>
+                {LANGUAGE_LABEL[l]}
+              </option>
+            ))}
+          </select>
+        ) : null}
+        <span className="basis-full text-xs text-[var(--muted)]">يُعرض الطلب فقط على المندوبين الذين يتحدثون هذه اللغة.</span>
+      </div>
       <div>
         <label className="text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">السعر النهائي (المجموع)</label>
         <div className="mt-2 flex items-center gap-2">
@@ -231,6 +287,7 @@ export function OrderAutomationPanel({
               orderId={orderId}
               agentId={info.agentId}
               agentName={info.agentName}
+              language={info.customerLanguage}
               onResent={() => {
                 void loadOrderAutomationAction(orderId).then((again) => {
                   if (again.ok) setInfo(again.data);

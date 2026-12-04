@@ -17,6 +17,8 @@ export type Agent = {
   is_available: boolean;
   dispatch_enabled: boolean;
   is_active: boolean;
+  /** 109: languages he delivers in (ar / fr). Absent = ar. */
+  delivery_languages?: string[];
 };
 
 export type AgentSession = { order_id: string; kind: "amount" | "date"; failures: number } | null;
@@ -104,9 +106,11 @@ export interface AutomationStore {
   postponedDueClaim?(limit: number): Promise<PostponedDue[]>;
   // 108: staff re-offer, withdrawal, auto re-offer on «بدء العمل»
   reofferPrepare?(orderId: string, userId: string | null, expectedAgentId: string | null): Promise<ReofferPrepare>;
-  reofferLog?(orderId: string, userId: string | null, label: "re-offered" | "auto re-offered on availability", detail: Record<string, unknown>): Promise<void>;
+  reofferLog?(orderId: string, userId: string | null, label: "re-offered" | "auto re-offered on availability" | "language override", detail: Record<string, unknown>): Promise<void>;
   agentWithdrawn?(orderId: string, agentId: string): Promise<boolean>;
   reofferCandidates?(agentId: string, limit: number): Promise<string[]>;
+  /** 109: the same, only orders whose customer_language is one of `languages`. */
+  reofferCandidatesLang?(agentId: string, limit: number, languages: string[]): Promise<string[]>;
   // phase 4 (101)
   dailyReport?(day: string): Promise<Record<string, unknown>>;
   /** 105: the rebuilt report (sections); null before 105. */
@@ -271,6 +275,9 @@ export function createAutomationStore(db: AutomationDb): AutomationStore {
     },
     async reofferCandidates(agentId, limit) {
       return (await call<string[]>(db, "automation_reoffer_candidates", { p_agent: agentId, p_limit: limit })) ?? [];
+    },
+    async reofferCandidatesLang(agentId, limit, languages) {
+      return (await call<string[]>(db, "automation_reoffer_candidates_lang", { p_agent: agentId, p_limit: limit, p_languages: languages })) ?? [];
     },
     async usageVideo(productId, conversationId) {
       const r = await call<UsageVideo>(db, "automation_usage_video", { p_product: productId, p_conversation: conversationId });

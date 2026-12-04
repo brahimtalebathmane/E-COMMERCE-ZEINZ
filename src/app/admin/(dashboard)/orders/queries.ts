@@ -32,6 +32,7 @@ export const ADMIN_ORDER_SELECT = `
   affiliate_sell_price_at_order,
   delivery_state,
   delivery_agent_id,
+  customer_language,
   treasury_parties!orders_delivery_agent_id_fkey ( name ),
   wa_conversations!orders_wa_conversation_id_fkey ( wa_id ),
   products (

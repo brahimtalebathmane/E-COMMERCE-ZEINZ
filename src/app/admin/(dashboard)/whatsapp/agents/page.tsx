@@ -51,7 +51,7 @@ export default async function AgentsPage({ searchParams }: { searchParams: Promi
   const [agentsRes, boardRes] = await Promise.all([
     supabase
       .from("treasury_parties")
-      .select("id, name, phone, whatsapp_phone, default_delivery_fee, is_available, available_since, dispatch_enabled, is_active, is_default_delivery_agent")
+      .select("id, name, phone, whatsapp_phone, default_delivery_fee, is_available, available_since, dispatch_enabled, is_active, is_default_delivery_agent, delivery_languages")
       .eq("type", "delivery_agent")
       .order("name"),
     board,

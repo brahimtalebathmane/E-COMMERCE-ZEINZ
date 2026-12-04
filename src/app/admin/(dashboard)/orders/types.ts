@@ -49,6 +49,8 @@ export type AdminOrderRow = {
   /** Automation F (099): delivery agent progress and the agent holding the order. */
   delivery_state?: string | null;
   delivery_agent_id?: string | null;
+  /** 109: ar / fr (null on old rows = ar). */
+  customer_language?: string | null;
   treasury_parties?: { name: string } | null;
   /** The WhatsApp conversation the order came from (null without one or without view_whatsapp_conversations). */
   wa_conversations?: { wa_id: string | null } | null;
