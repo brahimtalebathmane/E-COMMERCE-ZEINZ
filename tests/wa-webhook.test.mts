@@ -358,3 +358,40 @@ test("typing hook: never called for a bad signature", async () => {
   assert.equal(res.status, 401);
   assert.equal(called, false);
 });
+
+test("107: a 131060 placeholder then its real version (same wamid): one row upgraded to text, ad click kept, bot started for both", async () => {
+  const started: Array<{ messageId: string; unavailable?: boolean }> = [];
+  const { d, settle } = deps({
+    onCustomerMessages: async (m) => {
+      started.push(...m.map((x) => ({ messageId: x.messageId, ...(x.unavailable ? { unavailable: true } : {}) })));
+    },
+  });
+  const wamid = "wamid.ad-131060";
+  const phone = "22246444429";
+  const r1 = await post(inbound("evt-u1", wamid, {
+    type: "unsupported",
+    unsupported: { type: "unknown" },
+    errors: [{ code: "131060", title: "This message is unavailable." }],
+  }, phone), d);
+  assert.equal(r1.status, 200);
+  await settle();
+  const r2 = await post(inbound("evt-u2", wamid, {
+    type: "text",
+    text: { body: "مصباح شمسي بحساس حركة" },
+    errors: [],
+    referral: { ctwa_clid: "clid-131060", source_id: "ad-7", source_type: "ad", source_url: "https://fb.me/x" },
+  }, phone), d);
+  assert.equal(r2.status, 200);
+  await settle();
+  const rows = (await db.query<{ id: string; type: string; text: string }>(`select id, type, text from public.wa_messages where wamid = $1`, [wamid])).rows;
+  assert.deepEqual(rows.map((r) => [r.type, r.text]), [["text", "مصباح شمسي بحساس حركة"]]);
+  const conv = await one<{ ctwa_clid: string }>(`select ctwa_clid from public.wa_conversations where wa_id = $1`, [phone]);
+  assert.equal(conv.ctwa_clid, "clid-131060");
+  const click = await one<{ phone: string }>(`select phone from public.whatsapp_ad_clicks where ctwa_clid = 'clid-131060'`);
+  assert.equal(click.phone, phone);
+  assert.deepEqual(started, [{ messageId: rows[0].id, unavailable: true }, { messageId: rows[0].id }]);
+  // A third delivery of the real version changes nothing and starts nothing.
+  await post(inbound("evt-u3", wamid, { type: "text", text: { body: "x" }, errors: [] }, phone), d);
+  await settle();
+  assert.equal(started.length, 2);
+});

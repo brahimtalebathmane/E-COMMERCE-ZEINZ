@@ -3,8 +3,9 @@
  * key is this runtime's service key, or Supabase accepts it as a service-role
  * credential — see _shared/service-auth.ts):
  *
- *   run       { conversation_id, message_id?, sent_at? }  → 202, runs in the background
- *             (called by ycloud-webhook for each new customer message)
+ *   run       { conversation_id, message_id?, sent_at?, typing_sent?, unavailable? }  → 202, runs in the background
+ *             (called by ycloud-webhook for each new customer message; unavailable = a 131060
+ *             placeholder: wait 60 s for its real version, see engine.ts)
  *   test      { turns: [{ role: "customer"|"bot", text }], customer_name?, area? } → the reply
  *             (the admin test chat; nothing is sent or created)
  *   ping_app  → checks that the Next.js internal endpoint accepts our calls
@@ -93,6 +94,7 @@ export async function handleBotRequest(req: Request, deps: BotHandlerDeps): Prom
     const messageId = typeof body.message_id === "string" && UUID.test(body.message_id) ? body.message_id : null;
     const sentAt = typeof body.sent_at === "string" && Number.isFinite(Date.parse(body.sent_at)) ? body.sent_at : null;
     const typingSent = body.typing_sent === true;
+    const unavailable = body.unavailable === true;
     // The gate read happens here (the run reuses it): the webhook learns whether this chat may get "typing…".
     let latest: BotLatest | null | undefined;
     try {
@@ -103,7 +105,7 @@ export async function handleBotRequest(req: Request, deps: BotHandlerDeps): Prom
     }
     const g = latest?.settings ? gate(latest.settings, latest.conversation, bot.now()) : null;
     deps.waitUntil(
-      runBot({ conversationId, messageId, sentAt, typingSent }, bot, latest)
+      runBot({ conversationId, messageId, sentAt, typingSent, ...(unavailable ? { unavailable } : {}) }, bot, latest)
         .then((r: RunResult) => bot.log("bot: run finished", { conversationId, outcome: r.outcome, reason: r.reason ?? null, runId: r.runId ?? null }))
         .catch((e) => bot.log("bot: run crashed", { conversationId, error: e instanceof Error ? e.message : String(e) })),
     );

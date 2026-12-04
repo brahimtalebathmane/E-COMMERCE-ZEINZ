@@ -939,3 +939,121 @@ test("typing: when the webhook already showed it, the run does not send it again
   assert.equal((await runBot({ ...m, typingSent: true }, local)).outcome, "replied");
   assert.deepEqual(typed, []);
 });
+
+// ---------- 107: Meta's 131060 "unavailable" placeholder ----------
+
+const UNAVAILABLE_RAW = { type: "unsupported", errors: [{ code: "131060", title: "This message is unavailable." }] };
+
+async function ingestRaw(event: Record<string, unknown>) {
+  const r = await db.query<{ r: { conversation_id: string; message_id: string; inserted: boolean; upgraded: boolean } }>(
+    `select public.wa_ingest_message($1::jsonb) as r`,
+    [JSON.stringify({ kind: "inbound", wa_id: WA, customer_name: "عائشة", ...event })],
+  );
+  return r.rows[0].r;
+}
+
+test("131060: the real version arrives during the 60 s wait → this run does nothing; the upgrade's run answers", async () => {
+  const at = new Date(clock - 1000).toISOString();
+  const wamid = `wamid.unavail-${++seq}`;
+  const first = await ingestRaw({ wamid, type: "unsupported", text: null, sent_at: at, raw: UNAVAILABLE_RAW });
+  const waits: number[] = [];
+  const realSleep = deps.sleep;
+  let upgraded: Awaited<ReturnType<typeof ingestRaw>> | null = null;
+  deps.sleep = async (ms) => {
+    waits.push(ms);
+    clock += ms;
+    if (!upgraded) {
+      upgraded = await ingestRaw({
+        wamid, type: "text", text: "مصباح شمسي بحساس حركة", sent_at: at,
+        referral: { ctwa_clid: `clid-${seq}`, source_id: "ad-1", source_type: "ad" },
+      });
+    }
+  };
+  try {
+    const r = await runBot({ conversationId: first.conversation_id, messageId: first.message_id, sentAt: at, unavailable: true }, deps);
+    assert.deepEqual(r, { outcome: "skipped", reason: "unavailable_upgraded" });
+    assert.equal(waits[0], 60_000);
+    assert.equal(sent.length, 0);
+    assert.equal(modelRequests.length, 0);
+    assert.equal(upgraded!.upgraded, true);
+    // The upgrade's own run (triggered by the webhook) answers the real text normally.
+    modelSteps = [[text("سعر المصباح 1200 أوقية")]];
+    const r2 = await runBot({ conversationId: first.conversation_id, messageId: first.message_id, sentAt: at }, deps);
+    assert.equal(r2.outcome, "replied");
+    assert.deepEqual(sent.map((s) => s.body), ["سعر المصباح 1200 أوقية"]);
+  } finally {
+    deps.sleep = realSleep;
+  }
+});
+
+test("131060: still unsupported after 60 s → neutral greeting, never «لم تصلنا رسالتك», no model call", async () => {
+  const at = new Date(clock - 1000).toISOString();
+  const m = await ingestRaw({ wamid: `wamid.unavail-${++seq}`, type: "unsupported", text: null, sent_at: at, raw: UNAVAILABLE_RAW });
+  const r = await runBot({ conversationId: m.conversation_id, messageId: m.message_id, sentAt: at, unavailable: true }, deps);
+  assert.equal(r.outcome, "replied");
+  assert.deepEqual(sent.map((s) => s.body), ["مرحباً بك، كيف يمكننا مساعدتك؟"]);
+  assert.equal(modelRequests.length, 0);
+  assert.ok(!sent.some((s) => s.body.includes("لم تصلنا")));
+  const [run] = await runs();
+  assert.equal(run.outcome, "replied");
+});
+
+test("131060: a newer customer message during the wait takes the turn", async () => {
+  const at = new Date(clock - 1000).toISOString();
+  const m = await ingestRaw({ wamid: `wamid.unavail-${++seq}`, type: "unsupported", text: null, sent_at: at, raw: UNAVAILABLE_RAW });
+  onSleep = async () => {
+    await inbound("بكم؟", { at: clock - 500 });
+  };
+  const r = await runBot({ conversationId: m.conversation_id, messageId: m.message_id, sentAt: at, unavailable: true }, deps);
+  assert.deepEqual(r, { outcome: "skipped", reason: "superseded" });
+  assert.equal(sent.length, 0);
+});
+
+test("history shows an unsupported message neutrally (no «لم تصلنا»)", () => {
+  const h = buildHistory([
+    { id: "1", direction: "in", sender: "customer", type: "unsupported", text: null, media_path: null, media_mime: null, media_status: null, sent_at: "2026-12-04T00:00:00Z", is_history: false },
+  ] as BotMessage[]);
+  assert.ok(!JSON.stringify(h).includes("لم تصلنا"));
+});
+
+test("webhook: an upgraded placeholder starts the bot; a 131060 placeholder is flagged unavailable", () => {
+  const base = { kind: "message" as const, conversationId: "c", messageId: "m", sentAt: "2026-12-04T00:05:48Z" };
+  assert.deepEqual(
+    newCustomerMessages([
+      { ...base, messageId: "new-unavail", inserted: true, unavailable: true, messageKind: "inbound" },
+      { ...base, messageId: "upgraded", inserted: false, upgraded: true, messageKind: "inbound" },
+      { ...base, messageId: "dup", inserted: false, upgraded: false, messageKind: "inbound" },
+    ]),
+    [
+      { conversationId: "c", messageId: "new-unavail", sentAt: base.sentAt, waId: null, typingSent: false, buttonPayload: null, unavailable: true },
+      { conversationId: "c", messageId: "upgraded", sentAt: base.sentAt, waId: null, typingSent: false, buttonPayload: null },
+    ],
+  );
+});
+
+test("handler: unavailable is passed to the run", async () => {
+  let gotUnavailable: boolean | undefined;
+  const waits: Promise<unknown>[] = [];
+  const realSleep = deps.sleep;
+  deps.sleep = async (ms) => {
+    if (ms === 60_000) gotUnavailable = true;
+    clock += ms;
+  };
+  try {
+    const at = new Date(clock - 1000).toISOString();
+    const m = await ingestRaw({ wamid: `wamid.unavail-${++seq}`, type: "unsupported", text: null, sent_at: at, raw: UNAVAILABLE_RAW });
+    const res = await handleBotRequest(
+      new Request("http://x", {
+        method: "POST",
+        body: JSON.stringify({ action: "run", conversation_id: m.conversation_id, message_id: m.message_id, sent_at: at, unavailable: true }),
+      }),
+      { authorize: async () => true, bot: deps, missing: [], waitUntil: (p) => waits.push(p), pingApp: async () => ({ ok: true, status: 200 }), log: () => {} },
+    );
+    assert.equal(res.status, 202);
+    await Promise.all(waits);
+    assert.equal(gotUnavailable, true);
+    assert.deepEqual(sent.map((s) => s.body), ["مرحباً بك، كيف يمكننا مساعدتك؟"]);
+  } finally {
+    deps.sleep = realSleep;
+  }
+});

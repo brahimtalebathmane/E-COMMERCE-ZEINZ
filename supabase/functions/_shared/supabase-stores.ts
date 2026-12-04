@@ -44,7 +44,12 @@ export function createInboxStore(db: SupabaseLike): InboxStore {
       if (typeof r.conversation_id !== "string" || typeof r.message_id !== "string") {
         throw new Error("wa_ingest_message returned no ids");
       }
-      return { conversationId: r.conversation_id, messageId: r.message_id, inserted: r.inserted === true } satisfies IngestResult;
+      return {
+        conversationId: r.conversation_id,
+        messageId: r.message_id,
+        inserted: r.inserted === true,
+        ...(r.upgraded === true ? { upgraded: true } : {}),
+      } satisfies IngestResult;
     },
     async applyStatus(s: NormalizedStatus) {
       const { data, error } = await db.rpc("wa_apply_message_status", {

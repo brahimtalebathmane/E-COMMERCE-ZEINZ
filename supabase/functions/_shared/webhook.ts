@@ -55,13 +55,29 @@ export type NewCustomerMessage = {
   typingSent?: boolean;
   /** Id of a tapped button / list row: automation buttons are routed apart from the sales bot. */
   buttonPayload?: string | null;
+  /** A 131060 placeholder: wa-bot waits for the real version instead of answering (see engine.ts). */
+  unavailable?: boolean;
 };
 
-/** Live inbound messages inserted by these outcomes (not redeliveries, echoes or history). */
+/**
+ * Live inbound messages stored for the first time by these outcomes, or
+ * upgraded from an "unsupported" placeholder to their real version (107) — not
+ * redeliveries, echoes or history.
+ */
 export function newCustomerMessages(outcomes: EventOutcome[], typingSent = false): NewCustomerMessage[] {
   return outcomes.flatMap((o) =>
-    o.kind === "message" && o.inserted && o.messageKind === "inbound"
-      ? [{ conversationId: o.conversationId, messageId: o.messageId, sentAt: o.sentAt, waId: o.waId ?? null, typingSent, buttonPayload: o.buttonPayload ?? null }]
+    o.kind === "message" && (o.inserted || o.upgraded === true) && o.messageKind === "inbound"
+      ? [
+          {
+            conversationId: o.conversationId,
+            messageId: o.messageId,
+            sentAt: o.sentAt,
+            waId: o.waId ?? null,
+            typingSent,
+            buttonPayload: o.buttonPayload ?? null,
+            ...(o.inserted && o.unavailable === true ? { unavailable: true } : {}),
+          },
+        ]
       : [],
   );
 }
@@ -232,7 +248,7 @@ export async function processStoredEvent(
   deps.log(failures.length ? "webhook: event failed, will retry" : "webhook: event processed", {
     eventId,
     outcomes: outcomes.map((o) =>
-      o.kind === "message" ? `${o.messageKind}:${o.inserted ? "new" : "dup"}${o.media ? `:${o.media}` : ""}` : o.kind === "status" ? `status:${o.changed}` : "ignored",
+      o.kind === "message" ? `${o.messageKind}:${o.inserted ? "new" : o.upgraded ? "upgraded" : "dup"}${o.unavailable ? ":unavailable" : ""}${o.media ? `:${o.media}` : ""}` : o.kind === "status" ? `status:${o.changed}` : "ignored",
     ),
     failures: failures.length,
   });

@@ -81,6 +81,12 @@ export type NormalizedMessage = {
   buttonPayload: string | null;
   /** ISO time WhatsApp says the message was sent. */
   sentAt: string;
+  /**
+   * WhatsApp delivered a placeholder (type "unsupported", error 131060 "This
+   * message is unavailable"); the real message with the same wamid usually
+   * follows ~10 s later (typical for the first message after an ad click).
+   */
+  unavailable?: boolean;
   /** The provider's message object, stored as-is for diagnostics. Never read outside the adapter. */
   raw: Record<string, unknown>;
 };

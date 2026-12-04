@@ -124,7 +124,20 @@ export type RunInput = {
   sentAt: string | null;
   /** ycloud-webhook already showed "typing…" on arrival: the run only refreshes it. */
   typingSent?: boolean;
+  /**
+   * The message is Meta's 131060 placeholder ("This message is unavailable",
+   * type unsupported). Never answered at once: the run waits
+   * UNAVAILABLE_WAIT_MS; if the real version (same wamid) arrived meanwhile,
+   * its own run answers and this one does nothing; if it is still unsupported,
+   * a neutral greeting is sent (no model call).
+   */
+  unavailable?: boolean;
 };
+
+/** How long a 131060 placeholder waits for its real version (usually ~10 s). */
+export const UNAVAILABLE_WAIT_MS = 60_000;
+/** Sent when the real version never came (never "لم تصلنا رسالتك"). */
+export const UNAVAILABLE_GREETING = "مرحباً بك، كيف يمكننا مساعدتك؟";
 
 export type RunResult = { outcome: BotRunRecord["outcome"]; reason?: string; runId?: string; reply?: string };
 
@@ -537,11 +550,18 @@ export async function runBot(input: RunInput, deps: BotDeps, prefetched?: BotLat
     return skip("already_handled");
   }
 
+  // A 131060 placeholder: wait for its real version (no "typing…", no lock held while waiting).
+  if (input.unavailable) {
+    deps.log("bot: unavailable message, waiting for its real version", { conversationId: convId, messageId: input.messageId });
+    await deps.sleep(UNAVAILABLE_WAIT_MS);
+    mark("unavailable_wait_ms");
+  }
+
   // The bot will answer: "typing…" now, before the debounce, until the reply is sent.
-  const stopTyping = startTyping(deps, first.last_customer_wamid, convId, input.typingSent === true);
+  const stopTyping = input.unavailable ? () => {} : startTyping(deps, first.last_customer_wamid, convId, input.typingSent === true);
   try {
     // Debounce: customers often send several short messages in a row (a newer one takes the turn).
-    const debounceMs = Math.max(0, first.settings.debounce_seconds) * 1000;
+    const debounceMs = input.unavailable ? 0 : Math.max(0, first.settings.debounce_seconds) * 1000;
     if (debounceMs) await deps.sleep(debounceMs);
     mark("debounce_ms");
 
@@ -623,6 +643,17 @@ async function lockedRun(
     stopTyping();
     return r;
   };
+
+  // The 131060 placeholder after its wait: upgraded → its own run answers; still unsupported → greeting.
+  if (input.unavailable) {
+    const target = input.messageId ? ctx.messages.find((m) => m.id === input.messageId) : newest;
+    if (!target || target.type !== "unsupported") return skip("unavailable_upgraded");
+    if (target.id !== newest.id) return skip("superseded");
+    const sent = await send({ images: [], text: UNAVAILABLE_GREETING });
+    const outcome = sent.error ? "failed" : "replied";
+    await finish(runRecord({ ...base, outcome, error: sent.error }), sent.messageIds, {});
+    return { outcome, runId, reply: UNAVAILABLE_GREETING };
+  }
 
   const sentCount = ctx.sent_count ?? ctx.messages.filter((m) => m.direction === "out").length;
   const firstContact = sentCount === 0;

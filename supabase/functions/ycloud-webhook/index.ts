@@ -94,6 +94,8 @@ function showTyping(rawBody: string, receivedAt: number): boolean {
   const event = provider.parseWebhook(rawBody).find((e) => e.kind === "message" && e.message.kind === "inbound");
   const m = event?.kind === "message" ? event.message : null;
   if (!m?.wamid) return false;
+  // A 131060 placeholder gets no immediate answer (wa-bot waits for the real version): no "typing…" for it.
+  if (m.unavailable) return false;
   if (receivedAt - Date.parse(m.sentAt) > TYPING_MAX_AGE_MS) return false;
   const decision = typingGate.decide(m.customer.phone);
   if (decision !== "fire") {
@@ -180,6 +182,7 @@ async function startBot(messages: NewCustomerMessage[]): Promise<void> {
             message_id: m.messageId,
             sent_at: m.sentAt,
             typing_sent: m.typingSent === true,
+            ...(m.unavailable ? { unavailable: true } : {}),
           }),
           signal: AbortSignal.timeout(10_000),
         });

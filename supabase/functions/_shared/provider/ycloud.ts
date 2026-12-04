@@ -238,6 +238,14 @@ function replyTo(msg: Json): string | null {
   return null;
 }
 
+/** Meta's "This message is unavailable" placeholder (the real message follows with the same wamid). */
+export const UNAVAILABLE_ERROR_CODE = "131060";
+
+function isUnavailable(type: string, msg: Json): boolean {
+  if (type !== "unsupported" || !Array.isArray(msg.errors)) return false;
+  return msg.errors.some((e) => isObject(e) && String(e.code ?? "") === UNAVAILABLE_ERROR_CODE);
+}
+
 /** A message the customer sent us (live or history). */
 function customerMessage(kind: "inbound" | "history", msg: Json, fallbackTime: string): NormalizedMessage | null {
   const type = str(msg.type) ?? "unknown";
@@ -258,6 +266,7 @@ function customerMessage(kind: "inbound" | "history", msg: Json, fallbackTime: s
     replyToWamid: replyTo(msg),
     buttonPayload: type === "button" && isObject(msg.button) ? str(msg.button.payload) : type === "interactive" ? interactiveReplyId(msg) : null,
     sentAt: isoTime(msg.sendTime, msg.createTime) ?? fallbackTime,
+    ...(isUnavailable(type, msg) ? { unavailable: true } : {}),
     raw: msg,
   };
 }

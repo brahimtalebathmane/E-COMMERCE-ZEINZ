@@ -580,7 +580,10 @@ with c(num, file, kind, obj, detail, extra) as (values
   -- 101
   ('101','101_automation_daily_report.sql','function','automation_daily_report',null,null),
   ('101','101_automation_daily_report.sql','function','automation_mark_report_sent',null,null),
-  ('101','101_automation_daily_report.sql','anon_no_exec','public.automation_daily_report(date)',null,null)
+  ('101','101_automation_daily_report.sql','anon_no_exec','public.automation_daily_report(date)',null,null),
+  -- 107
+  ('107','107_wa_ingest_unsupported_upgrade.sql','fn_body','wa_ingest_message',null,'%v_upgraded%'),
+  ('107','107_wa_ingest_unsupported_upgrade.sql','anon_no_exec','public.wa_ingest_message(jsonb)',null,null)
 ),
 notes(file, note) as (values
   ('004_product_whatsapp_e164.sql', 'Was deleted from the repo; restored from git 2026-10-06.'),

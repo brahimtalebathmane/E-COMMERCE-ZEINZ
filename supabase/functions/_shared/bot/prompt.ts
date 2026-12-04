@@ -141,7 +141,8 @@ function placeholder(type: string): string {
     case "reaction":
       return "[تفاعل]";
     case "unsupported":
-      return "[رسالة لم تصلنا]";
+      // Neutral: the model must not answer "لم تصلنا رسالتك" (owner, 2026-12-04).
+      return "[رسالة غير معروضة]";
     default:
       return type === "text" ? "" : `[${type}]`;
   }

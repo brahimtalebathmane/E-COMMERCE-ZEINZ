@@ -478,3 +478,20 @@ test("the API key is never sent to another host", async () => {
   await assert.rejects(p.downloadMedia("not a url"), /not a URL/);
   assert.equal(calls.length, 0);
 });
+
+// ------------------------------------------------------------- 107: 131060 placeholder
+
+test("an unsupported message with error 131060 is flagged unavailable; other messages are not", () => {
+  const { p } = provider();
+  const unavailable = onlyMessage(p.parseWebhook(inboundEvent({
+    type: "unsupported",
+    unsupported: { type: "unknown" },
+    errors: [{ code: "131060", title: "This message is unavailable." }],
+  })));
+  assert.equal(unavailable.type, "unsupported");
+  assert.equal(unavailable.unavailable, true);
+  const otherError = onlyMessage(p.parseWebhook(inboundEvent({ type: "unsupported", errors: [{ code: "131051", title: "Unsupported" }] })));
+  assert.equal(otherError.unavailable, undefined);
+  const textMsg = onlyMessage(p.parseWebhook(inboundEvent({ type: "text", text: { body: "مصباح" }, errors: [] })));
+  assert.equal(textMsg.unavailable, undefined);
+});

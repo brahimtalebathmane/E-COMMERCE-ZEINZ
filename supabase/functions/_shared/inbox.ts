@@ -13,7 +13,12 @@ export const MEDIA_BUCKET = "wa-media";
 /** Larger media is not copied (WhatsApp allows up to 100 MB documents; Edge Functions have little memory). */
 export const MAX_MEDIA_BYTES = 20 * 1024 * 1024;
 
-export type IngestResult = { conversationId: string; messageId: string; inserted: boolean };
+/**
+ * inserted: a new row. upgraded (107): the stored row was an "unsupported"
+ * placeholder and this event is its real version (same wamid) — treated like a
+ * new message (the bot runs, media is copied).
+ */
+export type IngestResult = { conversationId: string; messageId: string; inserted: boolean; upgraded?: boolean };
 
 export type MediaPatch = {
   media_path: string | null;
@@ -42,6 +47,10 @@ export type EventOutcome =
   | {
       kind: "message";
       inserted: boolean;
+      /** The stored "unsupported" placeholder was replaced by this real version (107). */
+      upgraded?: boolean;
+      /** A 131060 "unavailable" placeholder: the real version usually follows with the same wamid. */
+      unavailable?: boolean;
       messageKind: NormalizedMessage["kind"];
       /** The customer's WhatsApp number (digits), when known. */
       waId?: string | null;
@@ -139,6 +148,8 @@ export async function processEvent(event: NormalizedEvent, deps: InboxDeps): Pro
   const outcome: EventOutcome = {
     kind: "message",
     inserted: ids.inserted,
+    ...(ids.upgraded ? { upgraded: true } : {}),
+    ...(m.unavailable ? { unavailable: true } : {}),
     messageKind: m.kind,
     waId: m.customer.phone,
     conversationId: ids.conversationId,
@@ -147,8 +158,9 @@ export async function processEvent(event: NormalizedEvent, deps: InboxDeps): Pro
     buttonPayload: m.buttonPayload,
   };
   // History media is not copied (migration 085 marks it skipped); a
-  // redelivered message already had its media handled the first time.
-  if (ids.inserted && m.media && m.kind !== "history") {
+  // redelivered message already had its media handled the first time
+  // (an upgraded placeholder never had any).
+  if ((ids.inserted || ids.upgraded) && m.media && m.kind !== "history") {
     outcome.media = await storeMedia(deps, m, ids);
   }
   return outcome;
