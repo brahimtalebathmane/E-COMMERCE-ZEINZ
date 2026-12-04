@@ -17,7 +17,8 @@
  *     text), record messages, run row, cost, team notices.
  */
 import type Anthropic from "npm:@anthropic-ai/sdk@1.14.0";
-import type { InteractiveMessage, WhatsAppProvider } from "../provider/types.ts";
+import type { InteractiveMessage, InteractiveSpec, WhatsAppProvider } from "../provider/types.ts";
+import { matchWilaya, TRANSPORT_TOOL, transportListSpec } from "./transport.ts";
 import {
   applyRulePatches,
   AUTOMATION_OFF,
@@ -403,7 +404,7 @@ async function deliver(
     text: string;
     separate?: boolean;
     /** Send the text as these reply buttons (automation); plain text if WhatsApp refuses them. */
-    buttons?: Omit<Extract<InteractiveMessage, { type: "buttons" }>, "body"> | null;
+    buttons?: InteractiveSpec | null;
     /** The plain text sent when the buttons are refused (default: the text). */
     fallbackText?: string;
   },
@@ -705,6 +706,9 @@ async function lockedRun(
   const extras = factsExtras(ctx, sentCount, conversationProduct(conv, ctx.rules, ctx.products));
   extras.automationNotes = automationNotes(auto, autoHere, negotiation !== null, cancelHooks !== null, videoHooks !== null);
   const messages: Anthropic.MessageParam[] = [...history, { role: "system", content: buildFacts(conv, language, deps.now(), extras) }];
+  // Section 6 (2026-12-04): send_transport_list attaches the wilaya's companies as a list to the reply.
+  let transportList: InteractiveSpec | null = null;
+  const transportCompanies = deps.store.transportCompanies?.bind(deps.store) ?? null;
   const tools = new ToolRunner({
     dryRun: false,
     conversation: conv,
@@ -718,6 +722,28 @@ async function lockedRun(
     noReplyRefusal: () => noReplyRefusal(pending, firstContact, (ctx.orders ?? []).some((o) => o.status !== "cancelled")),
     extraTool: negotiation ? { name: negotiation.tool.name, run: (input) => negotiation.run(convId, conv.area ?? null, input) } : null,
     extraTools: [
+      ...(transportCompanies
+        ? [
+            {
+              name: TRANSPORT_TOOL.name,
+              run: async (input: Record<string, unknown>) => {
+                const asked = typeof input.wilaya === "string" ? input.wilaya.trim() : "";
+                if (!asked) return { ok: false, result: "Give the customer's wilaya." };
+                const all = await transportCompanies();
+                const wilaya = matchWilaya(asked, [...new Set(all.map((c) => c.wilaya))]);
+                const list = wilaya ? all.filter((c) => c.wilaya === wilaya) : [];
+                if (!wilaya || !list.length) {
+                  return { ok: false, result: `No transport company list for «${asked}». Ask the customer which transport company they use (no list).` };
+                }
+                transportList = transportListSpec(list, language === "fr" ? "fr" : "ar");
+                return {
+                  ok: true,
+                  result: `The list of ${list.length} companies for ${wilaya} (plus «other») is attached to your reply. Write one short line asking them to pick their transport company; do not list the names yourself.`,
+                };
+              },
+            },
+          ]
+        : []),
       ...(videoHooks
         ? [
             {
@@ -767,7 +793,7 @@ async function lockedRun(
       settings,
       system: buildSystem(negotiation ? negotiation.rulesPatch(rules, auto) : rules, ctx.products),
       messages,
-      tools: [...TOOLS, ...(negotiation ? [negotiation.tool] : []), ...(cancelHooks ? [CANCEL_TOOL] : []), ...(videoHooks ? [VIDEO_TOOL] : [])],
+      tools: [...TOOLS, ...(negotiation ? [negotiation.tool] : []), ...(cancelHooks ? [CANCEL_TOOL] : []), ...(videoHooks ? [VIDEO_TOOL] : []), ...(transportCompanies ? [TRANSPORT_TOOL] : [])],
     },
     tools,
     { ...deps, model },
@@ -875,7 +901,9 @@ async function lockedRun(
     sent = await send({
       images: fx.images,
       text: result.reply,
-      buttons: askButtons
+      buttons: transportList
+        ? transportList
+        : askButtons
         ? {
             type: "buttons",
             buttons: [

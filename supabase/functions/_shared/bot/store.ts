@@ -33,6 +33,7 @@ async function call<T>(db: BotDb, fn: string, args: Record<string, unknown>): Pr
 }
 
 export function createBotStore(db: BotDb, now: () => number = Date.now): BotStore & FollowupStore {
+  let transport: { at: number; rows: Array<{ wilaya: string; name_ar: string; sort_order: number | null }> } | null = null;
   let statics: { at: number; rules: BotContext["rules"]; products: BotContext["products"]; offers: NonNullable<BotContext["offers"]> } | null = null;
   return {
     async followupCandidates(limit) {
@@ -46,6 +47,16 @@ export function createBotStore(db: BotDb, now: () => number = Date.now): BotStor
     },
     ...(db.from
       ? {
+          async transportCompanies() {
+            if (transport && now() - transport.at < STATIC_CACHE_MS) return transport.rows;
+            const { data, error } = await db.from!("transport_companies")
+              .select("wilaya, name_ar, sort_order")
+              .eq("is_active", true)
+              .order("sort_order", { ascending: true });
+            if (error) throw new Error(`transport_companies: ${error.message}`);
+            transport = { at: now(), rows: (data ?? []) as Array<{ wilaya: string; name_ar: string; sort_order: number | null }> };
+            return transport.rows;
+          },
           async followupsSent(conversationId: string) {
             const { data, error } = await db.from!("wa_messages")
               .select("text, label:raw->>label")
