@@ -65,10 +65,16 @@ export type CustomerTexts = {
   usageVideo: string;
   /** Section 3: negotiation sentences the tool hands the model word for word. */
   negAskLocation: string;
-  negDiscount: (district: string, price: string) => string;
+  /** Nouakchott discount (brief 2026-12-04): the station fee, 100, off; price = the new price with its currency. */
+  negDiscount: (discount: string, price: string) => string;
   negInteriorFinal: (price: string) => string;
   negLastPrice: (price: string) => string;
   videoCaption: string;
+  /** Interior orders: not paid on delivery (brief 2026-12-04, section 1). Shown on every customer message about one. */
+  interiorNotice: string;
+  wilaya: string;
+  moughataa: string;
+  transportCompany: string;
 };
 
 /** The nine districts, in the order of the list (same order in both languages). */
@@ -123,10 +129,15 @@ export const TEXTS: Record<Lang, CustomerTexts> = {
     cancelTeam: "حسناً 👍 سيتواصل معك أحد أعضاء فريقنا بخصوص طلبك.",
     usageVideo: "طريقة الاستخدام",
     negAskLocation: "أين أنت؟ في نواكشوط أم في الداخل؟ حتى أعرف هل أستطيع أن أخفض لك السعر",
-    negDiscount: (d, p) => `بما أنك في ${d}، سنخفض لك السعر إلى ${p}، لأننا أصلاً ندفع هذا المبلغ لمحطات الشحن عند التوصيل للداخل`,
+    negDiscount: (d, p) => `بما أنك في نواكشوط، سنخصم لك رسوم محطة النقل ${d}، فيصبح السعر ${p}`,
     negInteriorFinal: (p) => `التوصيل إليك مجاني، ونحن من يدفع رسوم محطة النقل عنك، لذلك ${p} هو السعر النهائي 🙏`,
     negLastPrice: (p) => `هذا آخر سعر: ${p} 🙏`,
     videoCaption: "طريقة الاستخدام",
+    interiorNotice:
+      "تنبيه: الدفع ليس عند الاستلام. نرسل طلبك عبر شركة النقل. يتصل بك المندوب عند وصوله للمحطة ويرسل لك وصل شركة النقل، وتدفع عبر التطبيقات والطرد ما زال عند مندوبنا في المحطة.",
+    wilaya: "الولاية",
+    moughataa: "المقاطعة",
+    transportCompany: "شركة النقل",
   },
   fr: {
     currency: "MRU",
@@ -175,10 +186,15 @@ export const TEXTS: Record<Lang, CustomerTexts> = {
     cancelTeam: "D'accord 👍 Un membre de notre équipe vous contacte au sujet de votre commande.",
     usageVideo: "Mode d'emploi",
     negAskLocation: "Où êtes-vous ? À Nouakchott ou à l'intérieur du pays ? Pour savoir si je peux vous baisser le prix",
-    negDiscount: (d, p) => `Comme vous êtes à ${d}, nous vous baissons le prix à ${p}, car nous payons déjà ce montant aux gares de transport pour les livraisons à l'intérieur`,
+    negDiscount: (d, p) => `Comme vous êtes à Nouakchott, nous vous retirons les frais de la gare de transport, ${d}, le prix devient donc ${p}`,
     negInteriorFinal: (p) => `La livraison chez vous est gratuite et c'est nous qui payons les frais de la gare de transport, donc ${p} est le prix final 🙏`,
     negLastPrice: (p) => `C'est notre dernier prix : ${p} 🙏`,
     videoCaption: "Mode d'emploi",
+    interiorNotice:
+      "Attention : le paiement ne se fait pas à la livraison. Nous envoyons votre commande par la société de transport. Notre livreur vous appelle à son arrivée à la gare et vous envoie le reçu de la société de transport ; vous payez par les applications pendant que le colis est encore chez notre livreur à la gare.",
+    wilaya: "Wilaya",
+    moughataa: "Moughataa",
+    transportCompany: "Société de transport",
   },
 };
 

@@ -8,6 +8,7 @@ import { requireCountryScope } from "@/lib/auth/country-scope";
 import { createServiceClient } from "@/lib/supabase/service";
 import { updateOrderStatusWithEffects, type MetaSideEffect } from "@/lib/orders/update-status";
 import { createOrderPhoneSchema } from "@/lib/validation/phone";
+import { lineTotal, quantityTotals } from "@/lib/orders/quantity-prices";
 import { logOrderCommunicationEvent } from "@/lib/order-communication-log";
 import { sanitizePhoneForMetaE164 } from "@/lib/meta-user-data";
 import { dayKey } from "@/lib/analytics/daily-profit";
@@ -648,10 +649,12 @@ export async function createWhatsAppSaleAction(
 
     const manualSaleGroupId = lines.length > 1 ? crypto.randomUUID() : null;
     const metaSignals = await resolveWhatsAppSaleMetaSignals(supabase, normalizedPhone, phone);
+    const offers = await quantityTotals(supabase, lines);
     const rowsToInsert = lines.map((line) => {
       const product = productMap.get(line.productId)!;
-      const unitPrice = Number(product.discount_price ?? product.price);
-      const totalPrice = Math.round(unitPrice * line.quantity * 100) / 100;
+      // A quantity offer (product_quantity_prices) is the total; otherwise unit price × quantity.
+      const totalPrice = lineTotal(offers, line.productId, line.quantity, Number(product.discount_price ?? product.price));
+      const unitPrice = Math.round((totalPrice / line.quantity) * 100) / 100;
       return {
         product_id: line.productId,
         country_id: scope.countryId,

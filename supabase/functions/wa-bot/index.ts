@@ -27,6 +27,7 @@ import type { WhatsAppProvider } from "../_shared/provider/types.ts";
 import { createAutomationRuntime, type AutomationRuntime } from "../_shared/automation/runtime.ts";
 import { createAutomationStore, type AutomationDb } from "../_shared/automation/store.ts";
 import { extendAutomation } from "../_shared/automation/extend.ts";
+import { resumeStuckHuman } from "../_shared/bot/human-resume.ts";
 
 const env = (name: string) => (Deno.env.get(name) ?? "").trim();
 const REQUIRED = ["ANTHROPIC_API_KEY", "YCLOUD_API_KEY", "WA_BUSINESS_PHONE"];
@@ -132,6 +133,7 @@ Deno.serve((req) => {
       ? async (orderId) => sendConfirmedUpsell(orderId, db, bot, await (bot.automation?.settings() ?? Promise.resolve(undefined)))
       : undefined,
     automation: bot ? automationFor(bot.provider as WhatsAppProvider).handlers : null,
+    humanResume: bot ? () => resumeStuckHuman(db, bot, (p) => EdgeRuntime.waitUntil(p)) : undefined,
     log,
   });
 });

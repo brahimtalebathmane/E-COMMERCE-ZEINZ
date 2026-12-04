@@ -14,7 +14,7 @@ import type { AutomationDb } from "./store.ts";
 export const NEGOTIATION_TOOL: Anthropic.Tool = {
   name: "check_price_offer",
   description:
-    "Call it whenever the customer asks for a discount or says the price is high (واعر، غالي، نقص، خفض، آخر سعر، cher, réduction…) or proposes a price, and again when they answer «where are you?» with their place. It decides what you may say; say its sentence word for word, never another price.",
+    "Call it ONLY when the customer explicitly asks for a discount («انكص»، «خفض»، «آخر سعر»، «تخفيض»، réduction), says the price is high («واعر»، «غالي»، cher), or offers a lower price — and again when they answer «where are you?» with their place. NEVER for a price question («باش»، «بكم»، combien), «نشوف»، «نخمم»، «شكراً», hesitation or a question about the product: answer those with the full price, no discount. It decides what you may say; say its sentence word for word, never another price.",
   input_schema: {
     type: "object",
     properties: {
@@ -100,12 +100,6 @@ export function createNegotiation(db: AutomationDb, settings: () => Promise<Auto
       const lang = langOf(q.language);
       const x = t(lang);
       const fmt = (n: number) => `${n} ${q.currency === "MRU" ? (lang === "fr" ? "MRU" : "أوقية") : q.currency}`;
-      // The district in the chat's language (French chats: Tevragh Zeina, not تفرغ زينة).
-      const placeName = (d: string) => {
-        if (lang !== "fr") return d;
-        const i = t("ar").districts.indexOf(d);
-        return i >= 0 ? x.districts[i] : d === "نواكشوط" ? "Nouakchott" : d;
-      };
       const persuade = "Then persuade with the value (original product, guarantee, pay on delivery, free delivery) in one or two short sentences.";
       let say: string;
       switch (decision.action) {
@@ -119,11 +113,11 @@ export function createNegotiation(db: AutomationDb, settings: () => Promise<Auto
           say = `Say kindly: «${x.negInteriorFinal(fmt(decision.price))}». No discount for the interior. ${persuade}`;
           break;
         case "already_discounted":
-          say = `Say: «${x.negLastPrice(fmt(decision.price))}». No second discount in this chat. ${persuade}`;
+          say = `Say exactly: «${x.negDiscount(fmt(Math.max(0, Number(q.price) - decision.price)), fmt(decision.price))}». This is the last price: no second discount in this chat. ${persuade}`;
           break;
         default:
           say =
-            `Say exactly: «${x.negDiscount(placeName(decision.district), fmt(decision.price))}». ` +
+            `Say exactly: «${x.negDiscount(fmt(Math.max(0, Number(q.price) - decision.price)), fmt(decision.price))}». ` +
             (said
               ? "The customer just gave their place in answer to your question: that place is the confirmation (اسم المكان يعني التأكيد). Call create_order now with this area; the discounted price is applied by the shop."
               : "Then ask for their district to record the order at this price.");

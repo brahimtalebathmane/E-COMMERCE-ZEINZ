@@ -4,6 +4,7 @@
  * (dryRun) nothing leaves the function: no order, no Meta event, no push.
  */
 import type Anthropic from "npm:@anthropic-ai/sdk@1.14.0";
+import { TEXTS as AUTO_TEXTS } from "../automation/texts.ts";
 import type { AppClient, BotConversation, BotOrderRef, BotPendingUpsell, BotProduct, BotStore, ToolCallRecord } from "./types.ts";
 
 export const MAX_IMAGES_PER_RUN = 3;
@@ -367,7 +368,16 @@ export class ToolRunner {
         currency: r.currency,
         delivery: "free",
         // Interior: the total is the product price only (the station fee is the shop's cost, not the customer's).
-        ...(r.stationFee ? { interior: true, wilaya: r.wilaya ?? undefined } : {}),
+        ...(r.interior || r.stationFee
+          ? {
+              interior: true,
+              wilaya: r.wilaya ?? undefined,
+              // Interior orders are NOT paid on delivery: this notice goes in every message about the order.
+              payment_notice: { ar: AUTO_TEXTS.ar.interiorNotice, fr: AUTO_TEXTS.fr.interiorNotice },
+              instruction:
+                "Interior order: not paid on delivery. End your reply with payment_notice word for word, in the chat language (ar or fr), and repeat it in every later message about this order. Never say «الدفع عند الاستلام» for it.",
+            }
+          : {}),
       }),
     };
   }

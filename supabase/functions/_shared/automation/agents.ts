@@ -36,6 +36,7 @@ import {
   myOrdersWord,
   noLanguageAgentText,
   offerText,
+  withInteriorNotice,
   orderLanguage,
   parseAgentWhen,
   parseAmount,
@@ -750,7 +751,7 @@ async function noAnswer(agent: Agent, o: AgentOrder, settings: AutomationSetting
     const r = await autoSend(
       {
         to: { phone: customerPhone, userId: c?.wa_user_id ?? null },
-        text: customerTexts(langOf(c?.language)).agentCalling,
+        text: withInteriorNotice(customerTexts(langOf(c?.language)).agentCalling, o, langOf(c?.language)),
         purpose: "agent_calling",
         externalId: `calling-${o.id}-${attempts}`,
         template: { name: TEMPLATES.customerAgentCalling, language: "ar", bodyParams: [o.product_name] },

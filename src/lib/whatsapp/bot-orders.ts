@@ -6,6 +6,7 @@ import { notifyAdminsOfNewOrder } from "@/lib/onesignal/post-order-notify";
 import { createOrderPhoneSchema } from "@/lib/validation/phone";
 import { resolveWhatsAppSaleMetaSignals } from "@/lib/whatsapp/sale-meta-signals";
 import { interiorPlaces, interiorWilaya, mayAutoSend, readSettings } from "@/lib/automation/logic";
+import { lineTotal, quantityTotals } from "@/lib/orders/quantity-prices";
 
 /**
  * Orders created by the WhatsApp bot. They are WhatsApp sales like the ones
@@ -37,7 +38,7 @@ export type BotOrderInput = {
 };
 
 export type BotOrderResult =
-  | { ok: true; orderId: string; unitPrice: number; total: number; currency: string; duplicate?: boolean; stationFee?: number; wilaya?: string | null }
+  | { ok: true; orderId: string; unitPrice: number; total: number; currency: string; duplicate?: boolean; stationFee?: number; interior?: boolean; wilaya?: string | null }
   | { ok: false; error: string };
 
 function clean(v: unknown, max: number): string | null {
@@ -129,11 +130,18 @@ export async function createBotOrder(
   if (!Number.isFinite(catalogPrice) || catalogPrice <= 0) return { ok: false, error: "product has no price" };
   // Automation C / D (switches in automation_settings; both off = exactly as before).
   const extras = await automationOrderExtras(supabase, input, catalogPrice);
-  const unitPrice = extras.unitPrice;
   const stationFee = extras.stationFee;
   // The customer pays the product only: delivery is free to every wilaya and the
   // interior station fee is OUR cost (station_fee, counted in delivery_cost), never added here.
-  const total = Math.round(unitPrice * input.quantity * 100) / 100;
+  // A quantity offer (product_quantity_prices) is the total, unless a price agreed in the
+  // negotiation leaves the customer less to pay (they were told that price).
+  const offers = await quantityTotals(supabase, [{ productId: input.productId, quantity: input.quantity }]);
+  const byUnit = Math.round(extras.unitPrice * input.quantity * 100) / 100;
+  const total = Math.min(lineTotal(offers, input.productId, input.quantity, extras.unitPrice), byUnit);
+  const unitPrice = Math.round((total / input.quantity) * 100) / 100;
+  // Interior (an interior wilaya, or the «الولاية - المقاطعة - شركة النقل: X» address): the customer
+  // pays through the apps once the parcel is at the station, whatever the station fee (0 now).
+  const interior = !!extras.wilaya || input.address.includes("شركة النقل:");
 
   const recent = recentRes.data;
   if (recent) {
@@ -181,9 +189,8 @@ export async function createBotOrder(
       wa_conversation_id: input.conversationId,
       delivery_area: input.area,
       delivery_address: input.address,
-      ...(stationFee > 0
-        ? { is_interior: true, station_fee: stationFee, delivery_cost: stationFee, payment_state: "awaiting_payment" }
-        : {}),
+      ...(interior ? { is_interior: true, payment_state: "awaiting_payment" } : {}),
+      ...(stationFee > 0 ? { station_fee: stationFee, delivery_cost: stationFee } : {}),
       ...signals,
     })
     .select("id")
@@ -209,7 +216,8 @@ export async function createBotOrder(
     unitPrice,
     total,
     currency: product.currency,
-    ...(stationFee > 0 ? { stationFee, wilaya: extras.wilaya } : {}),
+    ...(stationFee > 0 ? { stationFee } : {}),
+    ...(interior ? { interior: true, wilaya: extras.wilaya } : {}),
   };
 }
 
@@ -241,10 +249,8 @@ async function automationOrderExtras(supabase: SupabaseClient, input: BotOrderIn
       .eq("is_active", true)
       .ilike("title", "%المقاطعات والولايات%");
     const wilaya = interiorWilaya(input.area, interiorPlaces((rules ?? []) as Array<{ title: string; content: string }>));
-    if (wilaya && s.interior_fee_enabled && s.interior_station_fee > 0) {
-      out.stationFee = s.interior_station_fee;
-      out.wilaya = wilaya;
-    }
+    out.wilaya = wilaya;
+    if (wilaya && s.interior_fee_enabled && s.interior_station_fee > 0) out.stationFee = s.interior_station_fee;
     if (s.bot_negotiation_enabled && !wilaya) {
       const { data: deal } = await supabase.rpc("wa_negotiation_agreed_price", {
         p_conversation: input.conversationId,

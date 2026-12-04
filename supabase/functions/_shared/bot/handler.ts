@@ -35,6 +35,8 @@ export type BotHandlerDeps = {
   upsellConfirmed?: (orderId: string) => Promise<ConfirmedUpsellResult>;
   /** Automation track 1 (see _shared/automation). */
   automation?: AutomationHandlers | null;
+  /** 110: chats stuck in human mode go back to the bot (run on every automation tick). */
+  humanResume?: () => Promise<Record<string, unknown>>;
 };
 
 export type AutomationHandlers = {
@@ -152,7 +154,15 @@ export async function handleBotRequest(req: Request, deps: BotHandlerDeps): Prom
   if (body.action === "automation_tick") {
     if (!deps.automation) return json(503, { error: "not configured" });
     try {
-      return json(200, { ok: true, ...(await deps.automation.tick()) });
+      const summary = await deps.automation.tick();
+      let human: Record<string, unknown> | null = null;
+      if (deps.humanResume) {
+        human = await deps.humanResume().catch((e) => {
+          bot.log("human resume: failed", { error: e instanceof Error ? e.message : String(e) });
+          return { error: true };
+        });
+      }
+      return json(200, { ok: true, ...summary, ...(human ? { human } : {}) });
     } catch (e) {
       bot.log("automation: tick failed", { error: e instanceof Error ? e.message : String(e) });
       return json(500, { error: "tick failed" });

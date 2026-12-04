@@ -223,7 +223,7 @@ export type CreateOrderInput = {
 };
 
 export type CreateOrderResult =
-  | { ok: true; orderId: string; unitPrice: number; total: number; currency: string; duplicate?: boolean; stationFee?: number; wilaya?: string | null }
+  | { ok: true; orderId: string; unitPrice: number; total: number; currency: string; duplicate?: boolean; stationFee?: number; interior?: boolean; wilaya?: string | null }
   | { ok: false; error: string };
 
 /** The Next.js side (/api/internal/wa-bot): orders, Meta events, admin push. */

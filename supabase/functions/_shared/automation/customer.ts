@@ -14,6 +14,8 @@ import {
   langOf,
   parsePayload,
   planConfirm,
+  productNameFor,
+  withInteriorNotice,
   type AutomationSettings,
   type OrderBrief,
 } from "./logic.ts";
@@ -207,6 +209,8 @@ export async function handleCustomerButton(input: ButtonInput, settings: Automat
 
   if (p.kind !== "confirm") return "not_ours";
   const o = await deps.store.orderBrief(p.orderId);
+  // Every message about an interior order carries the «not paid on delivery» notice (brief 2026-12-04).
+  const about = (text: string) => withInteriorNotice(text, o, lang);
   // The order must belong to the chat that tapped (an id copied elsewhere does nothing).
   if (!o || o.deleted || o.wa_conversation_id !== input.conversationId) {
     await reply(TEXTS.notOpen, "confirm_answer");
@@ -220,24 +224,24 @@ export async function handleCustomerButton(input: ButtonInput, settings: Automat
     }
     const changed = await deps.store.setConfirmState(o.id, OPEN_CONFIRM_STATES.concat(["confirmed"]), "edit_requested");
     if (!changed) {
-      await reply(TEXTS.editAgain, "confirm_answer");
+      await reply(about(TEXTS.editAgain), "confirm_answer");
       return "edit_requested";
     }
     await deps.store.flagOrder(o.id, "الزبون طلب تعديل الطلب");
     await deps.app
       .notifyHandoff({ conversationId: input.conversationId, customerName: null, reason: "الزبون ضغط «تعديل الطلب»", kind: "notice" })
       .catch((e) => deps.log("automation: edit push failed", { orderId: o.id, error: e instanceof Error ? e.message : String(e) }));
-    await reply(TEXTS.edit, "confirm_answer");
+    await reply(about(TEXTS.edit), "confirm_answer");
     return "edit_requested";
   }
 
   // "تأكيد الطلب"
   if (o.status === "confirmed" || o.status === "shipped") {
-    await reply(TEXTS.alreadyConfirmed, "confirm_answer");
+    await reply(about(TEXTS.alreadyConfirmed), "confirm_answer");
     return "already_confirmed";
   }
   if (o.status !== "pending" || (o.confirm_state && !OPEN_CONFIRM_STATES.includes(o.confirm_state))) {
-    await reply(o.confirm_state === "edit_requested" ? TEXTS.editAgain : TEXTS.notOpen, "confirm_answer");
+    await reply(o.confirm_state === "edit_requested" ? about(TEXTS.editAgain) : TEXTS.notOpen, "confirm_answer");
     return "not_open";
   }
   if (!deps.app.orderAction) return "failed";
@@ -245,16 +249,16 @@ export async function handleCustomerButton(input: ButtonInput, settings: Automat
   if (!r.ok) {
     const again = await deps.store.orderBrief(o.id);
     if (again?.status === "confirmed") {
-      await reply(TEXTS.alreadyConfirmed, "confirm_answer");
+      await reply(about(TEXTS.alreadyConfirmed), "confirm_answer");
       return "already_confirmed";
     }
     deps.log("automation: confirm refused", { orderId: o.id, error: r.error });
     await deps.store.flagOrder(o.id, `تعذر التأكيد الآلي: ${r.error}`);
-    await reply(TEXTS.failed, "confirm_answer");
+    await reply(about(TEXTS.failed), "confirm_answer");
     return "failed";
   }
   await deps.store.setConfirmState(o.id, OPEN_CONFIRM_STATES, "confirmed");
-  await reply(TEXTS.confirmed, "confirm_answer");
+  await reply(about(TEXTS.confirmed), "confirm_answer");
   return "confirmed";
 }
 
@@ -273,11 +277,12 @@ export async function sendCancelQuestion(
   const brief = await deps.store.orderBrief(o.id);
   const conv = brief?.conversation;
   if (!conv || conv.opted_out) return { ok: false, messageId: null, reason: "no_conversation" };
-  const x = t(langOf(c ?? conv.language));
+  const cl = langOf(c ?? conv.language);
+  const x = t(cl);
   const r = await autoSend(
     {
       to: { phone: conv.wa_id, userId: conv.wa_user_id },
-      text: x.cancelQuestion(o.short_code ?? "", o.product_name),
+      text: x.cancelQuestion(o.short_code ?? "", brief ? productNameFor(brief, cl) : o.product_name),
       interactive: {
         type: "buttons",
         buttons: [
@@ -334,7 +339,7 @@ async function customerCancel(
     return "cancel_delivered";
   }
   if (!confirm) {
-    await reply(x.cancelKept, "cancel_answer");
+    await reply(withInteriorNotice(x.cancelKept, o, lang), "cancel_answer");
     return "cancel_kept";
   }
   if (!settings.customer_cancel_enabled || !deps.app.orderAction) {

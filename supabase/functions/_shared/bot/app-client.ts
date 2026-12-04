@@ -42,6 +42,7 @@ export function createAppClient(opts: { baseUrl: string; serviceKey: string; fet
           total: Number(data.total),
           currency: String(data.currency ?? "MRU"),
           stationFee: Number(data.stationFee ?? 0) || 0,
+          interior: data.interior === true || Number(data.stationFee ?? 0) > 0,
           wilaya: typeof data.wilaya === "string" ? data.wilaya : null,
         };
       }

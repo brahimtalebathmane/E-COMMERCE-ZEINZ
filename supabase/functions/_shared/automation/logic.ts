@@ -572,14 +572,17 @@ export function negotiate(i: NegotiationInput): NegotiationDecision {
   const last = i.lastPrice;
   if (last === null || !(last > 0) || last >= price) return { action: "no_negotiation", price };
   if (i.offered !== null && Number.isFinite(i.offered) && i.offered >= price) return { action: "no_negotiation", price };
-  if (i.place?.kind === "interior") return { action: "interior_no_discount", price };
-  if (i.agreedPrice !== null && i.agreedPrice >= last) return { action: "already_discounted", price: i.agreedPrice };
+  // Brief 2026-12-04 §3: never a lower price before the customer's area is known.
   if (!i.place) return { action: "ask_location" };
-  if (i.offered !== null && Number.isFinite(i.offered) && i.offered >= last) {
-    return { action: "accept_offer_with_reason", price: Math.round(i.offered), district: i.place.district };
-  }
-  return { action: "give_discount_with_reason", price: last, district: i.place.district };
+  if (i.place.kind === "interior") return { action: "interior_no_discount", price };
+  // Nouakchott: exactly the station fee off (NOUAKCHOTT_DISCOUNT = 100), never more, once per chat.
+  const discounted = Math.max(last, price - NOUAKCHOTT_DISCOUNT);
+  if (i.agreedPrice !== null && i.agreedPrice >= last) return { action: "already_discounted", price: Math.max(i.agreedPrice, discounted) };
+  return { action: "give_discount_with_reason", price: discounted, district: i.place.district };
 }
+
+/** The Nouakchott discount: the transport station fee we do not pay for a Nouakchott order. */
+export const NOUAKCHOTT_DISCOUNT = 100;
 
 // ------------------------------------------------------ confirmation (A)
 
@@ -642,6 +645,12 @@ export type OrderBrief = {
   upsell_items?: Array<{ name_ar?: string; quantity?: number; unit_price?: number }>;
   /** Short order code shown to the customer, agents and the panel (102); null on older orders. */
   short_code?: string | null;
+  /** 110: the product name for French chats (rule «ملاحظات بيع المنتجات» line «الاسم بالفرنسية:», else products.name_fr). */
+  product_name_fr?: string | null;
+  /** Interior orders: parsed from «الولاية - المقاطعة - شركة النقل: X» by trg_orders_parse_interior. */
+  delivery_wilaya?: string | null;
+  delivery_moughataa?: string | null;
+  transport_company?: string | null;
   conversation: {
     id: string;
     wa_id: string | null;
@@ -664,13 +673,53 @@ export function confirmSummaryText(o: OrderBrief, nowMs: number, reminder: 0 | 1
   else if (reminder === 2) lines.push(x.reminder2);
   else lines.push(x.summaryHeading);
   const code = o.short_code ? ` (#${o.short_code})` : "";
-  lines.push(`📦 ${o.product_name}${o.quantity > 1 ? ` × ${o.quantity}` : ""}${code}`);
+  lines.push(`📦 ${productNameFor(o, lang)}${o.quantity > 1 ? ` × ${o.quantity}` : ""}${code}`);
   for (const i of o.upsell_items ?? []) if (i.name_ar) lines.push(`➕ ${i.name_ar}${(i.quantity ?? 1) > 1 ? ` × ${i.quantity}` : ""}`);
   lines.push(`💰 *${fmtAmount(Number(o.total_price))} ${x.currency}*`);
-  if (o.delivery_area) lines.push(`📍 ${o.delivery_area}`);
-  lines.push(o.is_interior ? `🚚 ${x.interiorDelivery}` : `🚚 ${x.deliveryFree(deliveryTimeText(nowMs, false, lang))}`);
+  if (isInteriorOrder(o)) {
+    lines.push(...interiorLines(o, lang));
+    lines.push(`🚚 ${x.interiorDelivery}`, "", `⚠️ ${x.interiorNotice}`);
+  } else {
+    if (o.delivery_area) lines.push(`📍 ${o.delivery_area}`);
+    lines.push(`🚚 ${x.deliveryFree(deliveryTimeText(nowMs, false, lang))}`);
+  }
   lines.push("", x.pressConfirm);
   return lines.join("\n");
+}
+
+/** An interior order: flagged, or its address names a wilaya / transport company (110). */
+export function isInteriorOrder(o: { is_interior?: boolean | null; delivery_wilaya?: string | null; transport_company?: string | null }): boolean {
+  return o.is_interior === true || !!o.delivery_wilaya?.trim() || !!o.transport_company?.trim();
+}
+
+/** Wilaya, moughataa and transport company lines (the delivery area when none was parsed). */
+export function interiorLines(
+  o: { delivery_area?: string | null; delivery_wilaya?: string | null; delivery_moughataa?: string | null; transport_company?: string | null },
+  lang: Lang = "ar",
+): string[] {
+  const x = t(lang);
+  const out: string[] = [];
+  if (o.delivery_wilaya?.trim()) out.push(`🗺️ ${x.wilaya}: ${o.delivery_wilaya.trim()}`);
+  if (o.delivery_moughataa?.trim()) out.push(`📍 ${x.moughataa}: ${o.delivery_moughataa.trim()}`);
+  if (!out.length && o.delivery_area?.trim()) out.push(`📍 ${o.delivery_area.trim()}`);
+  if (o.transport_company?.trim()) out.push(`🚌 ${x.transportCompany}: ${o.transport_company.trim()}`);
+  return out;
+}
+
+/** The product name in the chat language (French chats: the French name when known). */
+export function productNameFor(o: { product_name: string; product_name_fr?: string | null }, lang: Lang): string {
+  return lang === "fr" && o.product_name_fr?.trim() ? o.product_name_fr.trim() : o.product_name;
+}
+
+/** A customer text about an interior order ends with the «not paid on delivery» notice (once). */
+export function withInteriorNotice(
+  text: string,
+  o: { is_interior?: boolean | null; delivery_wilaya?: string | null; transport_company?: string | null } | null | undefined,
+  lang: Lang,
+): string {
+  if (!o || !isInteriorOrder(o)) return text;
+  const n = t(lang).interiorNotice;
+  return text.includes(n) ? text : `${text}\n\n⚠️ ${n}`;
 }
 
 export const CONFIRM_BUTTONS = { ok: TEXTS.ar.buttons.confirm, edit: TEXTS.ar.buttons.edit } as const;
@@ -806,16 +855,24 @@ export type AgentOrder = {
   wa_conversation_id?: string | null;
   /** 109: ar / fr (null on old rows = ar). */
   customer_language?: string | null;
+  /** 110: interior orders (trg_orders_parse_interior). */
+  delivery_wilaya?: string | null;
+  delivery_moughataa?: string | null;
+  transport_company?: string | null;
   conversation?: { wa_id: string | null; wa_user_id: string | null; opted_out: boolean; language?: string | null } | null;
 };
 
 /** The offer sent to every available agent: product and destination only, never the customer's number. */
-export function offerText(o: Pick<AgentOrder, "id" | "short_code" | "product_name" | "quantity" | "delivery_area" | "is_interior">): string {
+export function offerText(
+  o: Pick<AgentOrder, "id" | "short_code" | "product_name" | "quantity" | "delivery_area" | "is_interior" | "delivery_wilaya" | "delivery_moughataa" | "transport_company">,
+): string {
+  const interior = isInteriorOrder(o);
   return [
     agentHeader(o, false),
     "*طلب جديد للتوصيل* 📦",
     `المنتج: ${o.product_name}${o.quantity > 1 ? ` × ${o.quantity}` : ""}`,
-    `الوجهة: ${o.delivery_area ?? "غير محددة"}${o.is_interior ? " (داخل البلاد — تسليم للمحطة)" : ""}`,
+    `الوجهة: ${o.delivery_area ?? "غير محددة"}${interior ? " (داخل البلاد — تسليم للمحطة)" : ""}`,
+    ...(interior ? interiorLines({ ...o, delivery_area: null }) : []),
   ].join("\n");
 }
 
@@ -832,7 +889,8 @@ export function detailsText(o: AgentOrder, heading = "*تفاصيل الطلب* 
   ];
   for (const i of o.upsell_items ?? []) if (i.name_ar) lines.push(`➕ ${i.name_ar} × ${i.quantity ?? 1}`);
   lines.push(`💰 ${fmtAmount(Number(o.total_price))} أوقية`);
-  if (o.is_interior) {
+  if (isInteriorOrder(o)) {
+    lines.push(...interiorLines({ ...o, delivery_area: null }));
     lines.push("🚉 داخل البلاد: سلّمه لمحطة النقل. الزبون يدفع مباشرة للمحفظة، لا تستلم المبلغ.");
     if (fee > 0) lines.push(`🧾 رسوم المحطة ${fmtAmount(fee)} أوقية علينا (تُحسب مع تكلفة التوصيل)، لا يدفعها الزبون.`);
   }
