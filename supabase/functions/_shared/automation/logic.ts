@@ -871,7 +871,7 @@ export function offerText(
     agentHeader(o, false),
     "*طلب جديد للتوصيل* 📦",
     `المنتج: ${o.product_name}${o.quantity > 1 ? ` × ${o.quantity}` : ""}`,
-    `الوجهة: ${o.delivery_area ?? "غير محددة"}${interior ? " (داخل البلاد — تسليم للمحطة)" : ""}`,
+    `الوجهة: ${withoutInteriorPrefix(o.delivery_area) || "غير محددة"}${interior ? " (داخل البلاد — تسليم للمحطة)" : ""}`,
     ...(interior ? interiorLines({ ...o, delivery_area: null }) : []),
   ].join("\n");
 }
@@ -879,19 +879,31 @@ export function offerText(
 /** Everything the agent needs once he won the order. */
 export function detailsText(o: AgentOrder, heading = "*تفاصيل الطلب* ✅"): string {
   const fee = Number(o.station_fee ?? 0);
+  const interior = isInteriorOrder(o);
   const lines = [
     agentHeader(o),
     heading,
     `👤 ${o.customer_name ?? "—"}`,
     `📞 ${o.phone ?? "—"}`,
-    `📍 ${o.delivery_area ?? "—"}${o.delivery_address && o.delivery_address !== o.delivery_area ? ` — ${o.delivery_address}` : ""}`,
+    // Interior orders: wilaya / moughataa / company lines below replace the raw area and address.
+    ...(interior
+      ? []
+      : [`📍 ${o.delivery_area ?? "—"}${o.delivery_address && o.delivery_address !== o.delivery_area ? ` — ${o.delivery_address}` : ""}`]),
     `📦 ${o.product_name} × ${o.quantity}`,
   ];
   for (const i of o.upsell_items ?? []) if (i.name_ar) lines.push(`➕ ${i.name_ar} × ${i.quantity ?? 1}`);
   lines.push(`💰 ${fmtAmount(Number(o.total_price))} أوقية`);
-  if (isInteriorOrder(o)) {
+  if (interior) {
     lines.push(...interiorLines({ ...o, delivery_area: null }));
-    lines.push("🚉 داخل البلاد: سلّمه لمحطة النقل. الزبون يدفع مباشرة للمحفظة، لا تستلم المبلغ.");
+    const company = o.transport_company?.trim();
+    if (!company) lines.push("🚌 شركة النقل: غير محددة، اتصل بالزبون لتحديدها");
+    lines.push(
+      "⚠️ طلب داخل البلاد، الدفع ليس عند الاستلام:",
+      `1) سلّم الطرد لمحطة ${company || "شركة النقل"} وخذ الوصل`,
+      "2) اتصل بالزبون وأرسل له صورة الوصل",
+      "3) انتظر في المحطة حتى يدفع الزبون عبر التطبيقات للمحفظة (لا تستلم المبلغ)",
+      "4) لا تغادر المحطة قبل تأكيد الدفع",
+    );
     if (fee > 0) lines.push(`🧾 رسوم المحطة ${fmtAmount(fee)} أوقية علينا (تُحسب مع تكلفة التوصيل)، لا يدفعها الزبون.`);
   }
   if (o.note?.trim()) lines.push(`📝 ${o.note.trim()}`);
@@ -952,8 +964,13 @@ export function agentHeader(
   const code = o.short_code ? `#${o.short_code}` : `#${o.id.slice(0, 6).toUpperCase()}`;
   const parts = [code, o.product_name];
   if (withName) parts.push(o.customer_name?.trim() || "—");
-  parts.push(o.delivery_area?.trim() || "—");
+  parts.push(withoutInteriorPrefix(o.delivery_area) || "—");
   return parts.join("، ");
+}
+
+/** "داخلت آدرار - أطار" → "آدرار - أطار": "داخلت" is an internal marker, never shown to agents. */
+export function withoutInteriorPrefix(area: string | null | undefined): string {
+  return (area ?? "").trim().replace(/^داخلت\s+/, "").trim();
 }
 
 /** «طلباتي» / «طلبات» / «mes commandes». */

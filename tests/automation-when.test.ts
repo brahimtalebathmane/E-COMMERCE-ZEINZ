@@ -90,6 +90,7 @@ test("new payloads round-trip; the customer's cancel answer goes to the button h
 test("agent header and «طلباتي»", () => {
   assert.equal(agentHeader({ id: "abc", short_code: "A17", product_name: "مكنسة", customer_name: "محمد", delivery_area: "عرفات" }), "#A17، مكنسة، محمد، عرفات");
   assert.equal(agentHeader({ id: "abc", short_code: "A17", product_name: "مكنسة", delivery_area: "عرفات" }, false), "#A17، مكنسة، عرفات");
+  assert.equal(agentHeader({ id: "abc", short_code: "A42", product_name: "مصباح", customer_name: "م", delivery_area: "داخلت آدرار - أطار" }), "#A42، مصباح، م، آدرار - أطار");
   for (const w of ["طلباتي", "طلبات", "Mes commandes", " طلباتي "]) assert.ok(myOrdersWord(w), w);
   assert.ok(!myOrdersWord("طلبات كثيرة اليوم"));
 });
