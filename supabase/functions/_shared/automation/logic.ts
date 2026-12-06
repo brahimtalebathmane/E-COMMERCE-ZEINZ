@@ -923,6 +923,7 @@ export const NOTIFY_KINDS = [
   { kind: "wallet_payment", label: "دفع داخلي بانتظار التأكيد", on: true },
   { kind: "delivered", label: "✅ تسليم طلب", on: true },
   { kind: "automation_error", label: "تعذّر تنفيذ خطوة آلية (تأكيد، تسليم، إلغاء)", on: true },
+  { kind: "bot_model_down", label: "البوت متوقف: رصيد Claude نفد أو المفتاح مرفوض (فشل مرتين متتاليتين)", on: true },
   { kind: "new_order", label: "كل طلب جديد عادي", on: false },
   { kind: "meta_failure", label: "فشل إرسال حدث إلى Meta", on: false },
 ] as const;

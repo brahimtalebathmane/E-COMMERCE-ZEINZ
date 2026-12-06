@@ -50,10 +50,12 @@ export function pgliteSupabase(db: Db, hooks: PgliteSupabaseHooks = {}) {
     },
     from(table) {
       return {
-        /** select("a, alias:col->>key").eq(col, v)….limit(n) — enough for the stores' reads. */
+        /** select("a, alias:col->>key").eq / in / gte / not(col, "is", null) / order / limit — enough for the stores' reads. */
         select(columns: string) {
-          const filters: Array<[string, unknown]> = [];
+          // Each filter: SQL with "?" for its one parameter (none for "is not null").
+          const filters: Array<{ sql: string; value?: unknown }> = [];
           let limit: number | null = null;
+          let orderBy = "";
           const ref = (c: string) => {
             const m = /^([a-z_][a-z0-9_]*)(?:->>([a-z_][a-z0-9_]*))?$/.exec(c.trim());
             if (!m) throw new Error(`unsupported column ${c}`);
@@ -68,13 +70,36 @@ export function pgliteSupabase(db: Db, hooks: PgliteSupabaseHooks = {}) {
             .join(", ");
           const run = () =>
             guard(async () => {
-              const where = filters.length ? ` where ${filters.map(([c], i) => `${ref(c)} = $${i + 1}`).join(" and ")}` : "";
-              const res = await db.query(`select ${list} from public.${table}${where}${limit === null ? "" : ` limit ${limit}`}`, filters.map(([, v]) => v));
+              const values: unknown[] = [];
+              const parts = filters.map((f) => {
+                if (!("value" in f)) return f.sql;
+                values.push(f.value);
+                return f.sql.replace("?", `$${values.length}`);
+              });
+              const where = parts.length ? ` where ${parts.join(" and ")}` : "";
+              const res = await db.query(`select ${list} from public.${table}${where}${orderBy}${limit === null ? "" : ` limit ${limit}`}`, values);
               return res.rows;
             });
           const builder = {
             eq(column: string, value: unknown) {
-              filters.push([column, value]);
+              filters.push({ sql: `${ref(column)} = ?`, value });
+              return builder;
+            },
+            in(column: string, values: unknown[]) {
+              filters.push({ sql: `${ref(column)}::text = any(?::text[])`, value: values.map(String) });
+              return builder;
+            },
+            gte(column: string, value: unknown) {
+              filters.push({ sql: `${ref(column)} >= ?`, value });
+              return builder;
+            },
+            not(column: string, op: string, value: unknown) {
+              if (op !== "is" || value !== null) throw new Error("only not(col, 'is', null) is supported");
+              filters.push({ sql: `${ref(column)} is not null` });
+              return builder;
+            },
+            order(column: string, opts?: { ascending?: boolean }) {
+              orderBy = ` order by ${ref(column)} ${opts?.ascending === false ? "desc" : "asc"}`;
               return builder;
             },
             limit(n: number) {

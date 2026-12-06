@@ -133,7 +133,20 @@ export type RunInput = {
    * a neutral greeting is sent (no model call).
    */
   unavailable?: boolean;
+  /**
+   * Retry of a chat whose last run fell back (action retry_fallbacks): the
+   * bot's fallback messages of the last RETRY_WINDOW_MS are left out (so the
+   * customer messages before them are unanswered again), already_handled is
+   * not checked, and a failed model call sends nothing (no second "sorry").
+   */
+  retryFallback?: boolean;
 };
+
+/** How far back retry_fallbacks looks for fallback runs. */
+export const RETRY_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/** Model errors that will not go away by themselves (no credit, bad key): the owner is told. */
+export const MODEL_DOWN_ERROR = /credit balance|\b401\b|authentication_error|invalid x-api-key/i;
 
 /** How long a 131060 placeholder waits for its real version (usually ~10 s). */
 export const UNAVAILABLE_WAIT_MS = 60_000;
@@ -171,11 +184,14 @@ export function gate(settings: BotSettings, conv: BotConversation, nowMs: number
   return { ok: true, reactivate: false };
 }
 
-/** Customer messages after the last message we sent (bot, staff or automatic). */
-export function unanswered(messages: BotMessage[]): BotMessage[] {
+/**
+ * Customer messages after the last message we sent (bot, staff or automatic).
+ * `ignoreOut`: our messages that do not count as an answer (the fallback texts, on a retry).
+ */
+export function unanswered(messages: BotMessage[], ignoreOut?: ReadonlySet<string>): BotMessage[] {
   let lastOut = -1;
   messages.forEach((m, i) => {
-    if (m.direction === "out") lastOut = i;
+    if (m.direction === "out" && !ignoreOut?.has(m.id)) lastOut = i;
   });
   return messages.slice(lastOut + 1).filter((m) => m.direction === "in");
 }
@@ -524,6 +540,36 @@ function startTyping(deps: BotDeps, wamid: string | null | undefined, conversati
   };
 }
 
+/** Runs that called the model (voice notes, skips and dry runs do not): the "model down" streak. */
+export const MODEL_RUN_OUTCOMES: BotRunRecord["outcome"][] = ["replied", "handoff", "no_reply", "fallback", "discarded", "failed"];
+
+/**
+ * After a fallback: one push to the owner when the last two model runs both
+ * failed with "credit balance" or 401 and the run before them did not (one
+ * push per outage, not one per message). Never throws.
+ */
+export async function alertIfModelDown(deps: Pick<BotDeps, "store" | "app" | "log">, error: string | null): Promise<boolean> {
+  if (!error || !MODEL_DOWN_ERROR.test(error) || !deps.store.recentModelRuns || !deps.app.alert) return false;
+  try {
+    const runs = await deps.store.recentModelRuns(3, MODEL_RUN_OUTCOMES);
+    const down = (r: { error: string | null } | undefined) => !!r?.error && MODEL_DOWN_ERROR.test(r.error);
+    if (!(down(runs[0]) && down(runs[1]) && !down(runs[2]))) return false;
+    const credit = /credit balance/i.test(error);
+    await deps.app.alert({
+      title: credit ? "رصيد Claude نفد" : "مفتاح Claude مرفوض (401)",
+      body: credit
+        ? "فشل البوت مرتين متتاليتين: رصيد Anthropic غير كافٍ. اشحن الرصيد ثم اضغط «إعادة رد البوت على المحادثات المتعثرة»."
+        : "فشل البوت مرتين متتاليتين: مفتاح ANTHROPIC_API_KEY مرفوض. حدّث المفتاح ثم اضغط «إعادة رد البوت على المحادثات المتعثرة».",
+      kind: "bot_model_down",
+    });
+    deps.log("bot: model down alert sent", { error: error.slice(0, 200) });
+    return true;
+  } catch (e) {
+    deps.log("bot: model down alert failed", { error: errorText(e) });
+    return false;
+  }
+}
+
 /** Milliseconds since the run started, per stage (stored in bot_runs.timings and logged). */
 export type Timings = Record<string, number>;
 
@@ -547,7 +593,7 @@ export async function runBot(input: RunInput, deps: BotDeps, prefetched?: BotLat
   const g1 = gate(first.settings, first.conversation, started);
   if (!g1.ok) return skip(g1.reason);
   if (input.sentAt && started - Date.parse(input.sentAt) > MAX_MESSAGE_AGE_MS) return skip("too_old");
-  if (input.sentAt && !later(input.sentAt, first.conversation.bot_last_input_at) && first.conversation.bot_last_input_at) {
+  if (!input.retryFallback && input.sentAt && !later(input.sentAt, first.conversation.bot_last_input_at) && first.conversation.bot_last_input_at) {
     return skip("already_handled");
   }
 
@@ -562,7 +608,7 @@ export async function runBot(input: RunInput, deps: BotDeps, prefetched?: BotLat
   const stopTyping = input.unavailable ? () => {} : startTyping(deps, first.last_customer_wamid, convId, input.typingSent === true);
   try {
     // Debounce: customers often send several short messages in a row (a newer one takes the turn).
-    const debounceMs = input.unavailable ? 0 : Math.max(0, first.settings.debounce_seconds) * 1000;
+    const debounceMs = input.unavailable || input.retryFallback ? 0 : Math.max(0, first.settings.debounce_seconds) * 1000;
     if (debounceMs) await deps.sleep(debounceMs);
     mark("debounce_ms");
 
@@ -608,18 +654,24 @@ async function lockedRun(
   const loaded: BotContext | null = await deps.store.context(convId, historySize);
   mark("context_ms");
   if (!loaded) return skip("no_conversation");
+  // A retry: the fallback texts the bot sent are not an answer, nor part of the history the model sees.
+  let fallbackIds = new Set<string>();
+  if (input.retryFallback) {
+    if (!deps.store.fallbackMessageIds) return skip("retry_unsupported");
+    fallbackIds = new Set(await deps.store.fallbackMessageIds(convId, new Date(deps.now() - RETRY_WINDOW_MS).toISOString()));
+  }
   // A deleted message ("revoke") is not something to answer, nor part of the chat.
-  const ctx: BotContext = { ...loaded, messages: loaded.messages.filter((m) => m.type !== "revoke") };
+  const ctx: BotContext = { ...loaded, messages: loaded.messages.filter((m) => m.type !== "revoke" && !fallbackIds.has(m.id)) };
   const { settings, conversation: conv } = ctx;
   const g = gate(settings, conv, deps.now());
   if (!g.ok) return skip(g.reason);
 
-  const pending = unanswered(ctx.messages);
+  const pending = unanswered(ctx.messages, fallbackIds);
   if (pending.length === 0) return skip("nothing_to_answer");
   const newest = pending[pending.length - 1];
   // A newer customer message arrived during the debounce: its own run answers everything.
   if (input.sentAt && later(newest.sent_at, input.sentAt)) return skip("superseded");
-  if (conv.bot_last_input_at && !later(newest.sent_at, conv.bot_last_input_at)) return skip("already_handled");
+  if (!input.retryFallback && conv.bot_last_input_at && !later(newest.sent_at, conv.bot_last_input_at)) return skip("already_handled");
 
   const background: Promise<unknown>[] = [];
   if (g.reactivate) background.push(deps.store.updateConversation(convId, { mode: "bot", human_until: null }));
@@ -656,7 +708,9 @@ async function lockedRun(
     return { outcome, runId, reply: UNAVAILABLE_GREETING };
   }
 
-  const sentCount = ctx.sent_count ?? ctx.messages.filter((m) => m.direction === "out").length;
+  // On a retry the fallback texts do not count: a chat whose only message from us was a fallback is a first contact.
+  const sentCount =
+    ctx.sent_count !== undefined ? Math.max(0, ctx.sent_count - fallbackIds.size) : ctx.messages.filter((m) => m.direction === "out").length;
   const firstContact = sentCount === 0;
   const voice = newest.type === "audio";
   const voiceFlag = voice ? { needs_attention: true, attention_reason: "رسالة صوتية من العميل" } : {};
@@ -844,14 +898,28 @@ async function lockedRun(
   }
 
   if (result.failed || !result.reply) {
+    const error = result.error ?? "empty reply";
+    if (input.retryFallback) {
+      // The customer already got the fallback text once: nothing is sent; the chat stays a retry candidate.
+      stopTyping();
+      await finish(
+        runRecord({ ...base, ...usageFields(result), outcome: "fallback", skip_reason: "retry_failed", tool_calls: toolCalls, error }),
+        [],
+        { needs_attention: true, attention_reason: "تعذر على البوت الرد" },
+      );
+      await tellTeam();
+      await alertIfModelDown(deps, error);
+      return { outcome: "fallback", reason: "retry_failed", runId };
+    }
     const text = settingText(settings, "fallback", language);
     const sent = await send({ images: fx.images, text });
     await finish(
-      runRecord({ ...base, ...usageFields(result), outcome: "fallback", tool_calls: toolCalls, error: result.error ?? "empty reply" }),
+      runRecord({ ...base, ...usageFields(result), outcome: "fallback", tool_calls: toolCalls, error }),
       sent.messageIds,
       { needs_attention: true, attention_reason: "تعذر على البوت الرد" },
     );
     await tellTeam();
+    await alertIfModelDown(deps, error);
     return { outcome: "fallback", runId, reply: text };
   }
 
@@ -935,7 +1003,9 @@ async function lockedRun(
 
   // The add-on offer is never sent during the chat: it goes once the team
   // confirms the order (trigger 097 -> wa-bot action "upsell_confirmed", upsell.ts).
-  await finish(runRecord({ ...base, ...usageFields(result), outcome: "replied", tool_calls: toolCalls }), sent.messageIds, voiceFlag);
+  // A retried chat that got its answer no longer waits for the team (a voice note still does).
+  const repliedPatch = input.retryFallback && !voice ? { needs_attention: false, attention_reason: null } : voiceFlag;
+  await finish(runRecord({ ...base, ...usageFields(result), outcome: "replied", tool_calls: toolCalls }), sent.messageIds, repliedPatch);
   await tellTeam();
   return { outcome: "replied", runId, reply: result.reply };
 }

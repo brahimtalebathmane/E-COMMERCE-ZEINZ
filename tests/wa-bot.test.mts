@@ -19,6 +19,7 @@ import { sendConfirmedUpsell } from "../supabase/functions/_shared/bot/upsell.ts
 import { buildHistory, detectLanguage, isNight } from "../supabase/functions/_shared/bot/prompt.ts";
 import { cleanReply, replyProblem } from "../supabase/functions/_shared/bot/reply-check.ts";
 import { handleBotRequest, type BotHandlerDeps } from "../supabase/functions/_shared/bot/handler.ts";
+import { retryCandidates, retryFallbacks } from "../supabase/functions/_shared/bot/retry-fallbacks.ts";
 import { newCustomerMessages } from "../supabase/functions/_shared/webhook.ts";
 import { roleFromAuthorization } from "../supabase/functions/_shared/wa-send-handler.ts";
 import { createServiceAuth, presentedKey } from "../supabase/functions/_shared/service-auth.ts";
@@ -67,7 +68,11 @@ function ok(): SendResult {
 let orders: CreateOrderInput[] = [];
 let leads: string[] = [];
 let pushes: Array<{ conversationId: string; reason: string }> = [];
+let alerts: Array<{ title: string; kind?: string | null }> = [];
 const app: AppClient = {
+  async alert(input) {
+    alerts.push({ title: input.title, kind: input.kind });
+  },
   async createOrder(input) {
     orders.push(input);
     return { ok: true, orderId: "aaaaaaaa-0000-0000-0000-000000000001", unitPrice: 1200, total: 1200 * input.quantity, currency: "MRU" };
@@ -135,6 +140,7 @@ beforeEach(async () => {
   orders = [];
   leads = [];
   pushes = [];
+  alerts = [];
   onSleep = null;
   // Daytime in Nouakchott (UTC+0), so the handoff text is the day one; same day as the database clock.
   const today = new Date();
@@ -1056,4 +1062,144 @@ test("handler: unavailable is passed to the run", async () => {
   } finally {
     deps.sleep = realSleep;
   }
+});
+
+// ---------- retry_fallbacks ----------
+const CREDIT = '400 {"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API."}}';
+
+async function fellBack(body: string, wa = WA) {
+  const m = await inbound(body, { wa });
+  modelSteps = [new Error(CREDIT), new Error(CREDIT)];
+  assert.equal((await runBot(m, deps)).outcome, "fallback");
+  return m;
+}
+
+const retryInput = (conversationId: string) => ({ conversationId, messageId: null, sentAt: null, retryFallback: true });
+
+test("retry: the customer's messages before the fallback text are answered; needs_attention cleared", async () => {
+  const m = await fellBack("بكم الساعة؟");
+  assert.equal(sent.length, 1, "the fallback text went out");
+  const fallbackText = sent[0].body;
+  assert.equal((await conv(m.conversationId)).needs_attention, true);
+  assert.deepEqual((await retryCandidates(deps)).map((c) => c.conversationId), [m.conversationId]);
+
+  sent = [];
+  modelSteps = [[text("سعر الساعة 1200 أوقية.")]];
+  const r = await runBot(retryInput(m.conversationId), deps);
+  assert.equal(r.outcome, "replied");
+  assert.ok(sent.some((s) => s.body.includes("سعر الساعة 1200 أوقية.")));
+  // The model saw the customer's question as the open turn, not the fallback text.
+  const history = JSON.stringify(modelRequests[modelRequests.length - 1].messages);
+  assert.ok(!history.includes(fallbackText.slice(0, 20)), "fallback text left out of the history");
+  assert.match(history, /بكم الساعة/);
+  const c = await conv(m.conversationId);
+  assert.deepEqual([c.needs_attention, c.attention_reason], [false, null]);
+  assert.deepEqual(await retryCandidates(deps), [], "answered: no longer a candidate");
+
+  // Without retryFallback the same chat has nothing left to answer.
+  assert.equal((await runBot({ conversationId: m.conversationId, messageId: null, sentAt: null }, deps)).outcome, "skipped");
+});
+
+test("retry: the model fails again → nothing sent (no second apology), still a candidate", async () => {
+  const m = await fellBack("Bonjour");
+  sent = [];
+  modelSteps = [new Error("overloaded"), new Error("overloaded")];
+  const r = await runBot(retryInput(m.conversationId), deps);
+  assert.deepEqual([r.outcome, r.reason], ["fallback", "retry_failed"]);
+  assert.equal(sent.length, 0);
+  assert.equal((await conv(m.conversationId)).needs_attention, true);
+  assert.equal((await retryCandidates(deps)).length, 1);
+});
+
+test("retry candidates: not after a staff message, not opted out, not in human mode, not when the last run replied", async () => {
+  await db.query(`update public.bot_settings set whitelist_mode = false`);
+  const staff = await fellBack("سلام", "22236000011");
+  await db.query(`select public.wa_ingest_message($1::jsonb)`, [
+    JSON.stringify({ kind: "echo", wa_id: "22236000011", wamid: `wamid.staff-${++seq}`, type: "text", text: "معك سارة", sent_at: new Date(Date.now() + 60_000).toISOString() }),
+  ]);
+  await db.query(`update public.wa_conversations set mode = 'bot', human_until = null where id = $1`, [staff.conversationId]);
+  const optedOut = await fellBack("سلام", "22236000012");
+  await db.query(`update public.wa_conversations set opted_out = true where id = $1`, [optedOut.conversationId]);
+  const human = await fellBack("سلام", "22236000013");
+  await db.query(`update public.wa_conversations set mode = 'human' where id = $1`, [human.conversationId]);
+  await fellBack("سلام", "22236000014");
+  clock += 2000;
+  const later = await inbound("هل أنتم هنا؟", { wa: "22236000014" });
+  modelSteps = [[text("نعم")]];
+  assert.equal((await runBot(later, deps)).outcome, "replied");
+  const keep = await fellBack("سلام", "22236000015");
+  assert.deepEqual((await retryCandidates(deps)).map((c) => c.conversationId), [keep.conversationId]);
+});
+
+test("model down: one push after two failures in a row (credit balance), none for the third; 401 too; not for overload", async () => {
+  await db.query(`update public.bot_settings set whitelist_mode = false`);
+  await fellBack("a", "22236000021");
+  assert.equal(alerts.length, 0, "one failure is not an outage");
+  await fellBack("b", "22236000022");
+  assert.deepEqual(alerts.map((a) => a.kind), ["bot_model_down"]);
+  assert.match(alerts[0].title, /رصيد/);
+  await fellBack("c", "22236000023");
+  assert.equal(alerts.length, 1, "one push per outage");
+
+  const twice = async (error: string, was: string[]) => {
+    await db.query(`delete from public.bot_runs`);
+    alerts = [];
+    for (const wa of was) {
+      const m = await inbound("x", { wa });
+      modelSteps = [new Error(error), new Error(error)];
+      await runBot(m, deps);
+    }
+  };
+  await twice("401 invalid x-api-key", ["22236000024", "22236000025"]);
+  assert.equal(alerts.length, 1);
+  assert.match(alerts[0].title, /401/);
+  await twice("overloaded", ["22236000026", "22236000027"]);
+  assert.equal(alerts.length, 0, "a passing overload is not an outage");
+});
+
+test("handler retry_fallbacks: count_only counts; a run answers each chat 3 s apart; skips never stop the batch", async () => {
+  await db.query(`update public.bot_settings set whitelist_mode = false`);
+  const a1 = await fellBack("سلام", "22236000031");
+  const a2 = await fellBack("سلام", "22236000032");
+  const background: Array<Promise<unknown>> = [];
+  const h: BotHandlerDeps = {
+    authorize: async () => true,
+    bot: deps,
+    missing: [],
+    waitUntil: (p) => background.push(p),
+    pingApp: async () => ({ ok: true, status: 200 }),
+    log: () => {},
+  };
+  const post = (body: unknown) => handleBotRequest(new Request("http://x/wa-bot", { method: "POST", body: JSON.stringify(body) }), h);
+  const counted = await post({ action: "retry_fallbacks", count_only: true });
+  assert.deepEqual([counted.status, await counted.json()], [200, { ok: true, count: 2, total: 2 }]);
+  assert.equal(background.length, 0);
+
+  modelSteps = [[text("أهلاً بك")], [text("أهلاً بك")]];
+  const started = clock;
+  const res = await post({ action: "retry_fallbacks" });
+  assert.deepEqual([res.status, await res.json()], [202, { accepted: true, count: 2, total: 2 }]);
+  await Promise.all(background);
+  assert.ok(clock - started >= 3000, "3 s between chats");
+  for (const m of [a1, a2]) assert.equal((await conv(m.conversationId)).needs_attention, false);
+  assert.equal(((await (await post({ action: "retry_fallbacks", count_only: true })).json()) as { count: number }).count, 0);
+
+  let reads = 0;
+  const fake: typeof deps = { ...deps, store: { ...deps.store, latest: async () => (reads++, null) } };
+  const summary = await retryFallbacks(fake, Array.from({ length: 5 }, () => ({ conversationId: crypto.randomUUID() })), { gapMs: 0 });
+  assert.deepEqual([summary.started, summary.stoppedEarly, reads], [5, false, 5]);
+});
+
+test("retry_fallbacks stops after two runs that fall back again (the model is still down)", async () => {
+  await db.query(`update public.bot_settings set whitelist_mode = false`);
+  const chats = [];
+  for (const wa of ["22236000041", "22236000042", "22236000043", "22236000044"]) chats.push(await fellBack("سلام", wa));
+  sent = [];
+  modelSteps = Array.from({ length: 8 }, () => new Error("overloaded"));
+  // The 3 s gap waits for real (so each run ends before the next starts); the other waits are instant.
+  const slow: typeof deps = { ...deps, sleep: (ms) => (ms === 3000 ? new Promise((r) => setTimeout(r, 400)) : deps.sleep(ms)) };
+  const summary = await retryFallbacks(slow, await retryCandidates(deps));
+  assert.deepEqual([summary.candidates, summary.started, summary.stoppedEarly], [4, 2, true]);
+  assert.equal(sent.length, 0, "no second apology");
+  assert.equal((await retryCandidates(deps)).length, 4, "all still waiting for the next press");
 });

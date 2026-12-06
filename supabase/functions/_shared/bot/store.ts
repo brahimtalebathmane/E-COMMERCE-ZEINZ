@@ -32,6 +32,15 @@ async function call<T>(db: BotDb, fn: string, args: Record<string, unknown>): Pr
   return (data ?? null) as T | null;
 }
 
+/** Ids per `.in()` filter (keeps the request URL short). */
+const IN_CHUNK = 100;
+
+async function rows<T>(query: PromiseLike<{ data: unknown; error: DbError }>, what: string): Promise<T[]> {
+  const { data, error } = await query;
+  if (error) throw new Error(`${what}: ${error.message}`);
+  return (data ?? []) as T[];
+}
+
 export function createBotStore(db: BotDb, now: () => number = Date.now): BotStore & FollowupStore {
   let transport: { at: number; rows: Array<{ wilaya: string; name_ar: string; sort_order: number | null }> } | null = null;
   let statics: { at: number; rules: BotContext["rules"]; products: BotContext["products"]; offers: NonNullable<BotContext["offers"]> } | null = null;
@@ -66,6 +75,92 @@ export function createBotStore(db: BotDb, now: () => number = Date.now): BotStor
               .limit(100);
             if (error) throw new Error(`wa_messages followups: ${error.message}`);
             return (data ?? []) as { label: string | null; text: string | null }[];
+          },
+          async fallbackMessageIds(conversationId: string, sinceIso: string) {
+            const runs = await rows<{ id: string }>(
+              db.from!("bot_runs")
+                .select("id")
+                .eq("conversation_id", conversationId)
+                .eq("outcome", "fallback")
+                .eq("dry_run", false)
+                .gte("created_at", sinceIso)
+                .limit(200),
+              "bot_runs fallbacks",
+            );
+            if (!runs.length) return [];
+            const msgs = await rows<{ id: string }>(
+              db.from!("wa_messages")
+                .select("id")
+                .eq("conversation_id", conversationId)
+                .eq("direction", "out")
+                .in("bot_run_id", runs.map((r) => r.id))
+                .limit(500),
+              "wa_messages fallbacks",
+            );
+            return msgs.map((m) => m.id);
+          },
+          async retryCandidates(sinceIso: string) {
+            const fallbacks = await rows<{ conversation_id: string }>(
+              db.from!("bot_runs")
+                .select("conversation_id")
+                .eq("outcome", "fallback")
+                .eq("dry_run", false)
+                .not("conversation_id", "is", null)
+                .gte("created_at", sinceIso)
+                .limit(1000),
+              "bot_runs fallbacks",
+            );
+            const ids = [...new Set(fallbacks.map((r) => r.conversation_id))];
+            const out: Array<{ conversationId: string; fallbackAt: string }> = [];
+            for (let i = 0; i < ids.length; i += IN_CHUNK) {
+              const chunk = ids.slice(i, i + IN_CHUNK);
+              const [runs, convs, staff] = await Promise.all([
+                rows<{ conversation_id: string; outcome: string; created_at: string }>(
+                  db.from!("bot_runs")
+                    .select("conversation_id, outcome, created_at")
+                    .in("conversation_id", chunk)
+                    .eq("dry_run", false)
+                    .gte("created_at", sinceIso)
+                    .order("created_at", { ascending: false })
+                    .limit(1000),
+                  "bot_runs latest",
+                ),
+                rows<{ id: string }>(
+                  db.from!("wa_conversations").select("id").in("id", chunk).eq("mode", "bot").eq("opted_out", false),
+                  "wa_conversations",
+                ),
+                rows<{ conversation_id: string; sent_at: string }>(
+                  db.from!("wa_messages")
+                    .select("conversation_id, sent_at")
+                    .in("conversation_id", chunk)
+                    .eq("sender", "staff")
+                    .gte("sent_at", sinceIso)
+                    .limit(1000),
+                  "wa_messages staff",
+                ),
+              ]);
+              const open = new Set(convs.map((c) => c.id));
+              const latest = new Map<string, { outcome: string; created_at: string }>();
+              for (const r of runs) if (!latest.has(r.conversation_id)) latest.set(r.conversation_id, r);
+              for (const [id, run] of latest) {
+                if (run.outcome !== "fallback" || !open.has(id)) continue;
+                const at = Date.parse(run.created_at);
+                if (staff.some((m) => m.conversation_id === id && Date.parse(m.sent_at) > at)) continue;
+                out.push({ conversationId: id, fallbackAt: run.created_at });
+              }
+            }
+            return out.sort((a, b) => Date.parse(a.fallbackAt) - Date.parse(b.fallbackAt));
+          },
+          async recentModelRuns(limit: number, outcomes: string[]) {
+            return rows<{ outcome: string; error: string | null }>(
+              db.from!("bot_runs")
+                .select("outcome, error")
+                .eq("dry_run", false)
+                .in("outcome", outcomes)
+                .order("created_at", { ascending: false })
+                .limit(limit),
+              "bot_runs recent",
+            );
           },
         }
       : {}),

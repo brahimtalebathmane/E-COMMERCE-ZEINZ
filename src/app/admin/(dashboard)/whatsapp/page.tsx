@@ -1,11 +1,12 @@
 import { createClient } from "@/lib/supabase/server";
 import { assertPermission } from "@/lib/auth/admin";
-import { PERMISSIONS } from "@/lib/auth/permissions";
+import { hasPermission, PERMISSIONS } from "@/lib/auth/permissions";
 import { adminAr as a } from "@/locales/admin-ar";
 import { hiddenWhatsAppTabs, WhatsAppTabs } from "./WhatsAppTabs";
 import { AdminCard, AdminPageHeader } from "@/components/admin/ui";
 import { sortConversations, WA_CONVERSATION_SELECT, type WaConversationRow } from "@/lib/whatsapp-inbox/view";
 import { ConversationsView } from "./ConversationsView";
+import { RetryFallbacksButton } from "./RetryFallbacksButton";
 
 export const dynamic = "force-dynamic";
 
@@ -50,6 +51,7 @@ export default async function WhatsAppInboxPage() {
     <div className="space-y-6">
       <AdminPageHeader title={a.whatsappInbox.title} subtitle={a.whatsappInbox.subtitle} />
       {tabs}
+      {hasPermission(session.access, PERMISSIONS.manage_whatsapp_bot) ? <RetryFallbacksButton /> : null}
       <ConversationsView initialRows={sortConversations([...byId.values()])} />
     </div>
   );

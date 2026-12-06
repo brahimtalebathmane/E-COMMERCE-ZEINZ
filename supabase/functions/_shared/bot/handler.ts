@@ -14,10 +14,14 @@
  *             (orders trigger via pg_net, 097; see upsell.ts)
  *   resend_to_agents { order_id, user_id?, expected_agent_id?, ignore_language? } → 200 { ok, sent | error }
  *             (staff «إعادة الإرسال للمندوبين», 108; see automation/agents.ts resendOrder)
+ *   retry_fallbacks { count_only? } → count_only: 200 { count, total }; else 202 { count, total }, the
+ *             bot answers again (in the background, 3 s apart, at most 50) the chats it left on its
+ *             fallback text in the last 24 h (see retry-fallbacks.ts)
  */
 import { gate, runBot, testBot, type BotDeps, type RunResult, type TestTurn } from "./engine.ts";
 import type { BotLatest } from "./types.ts";
 import { runFollowups, type FollowupDeps } from "./followups.ts";
+import { RETRY_MAX, retryCandidates, retryFallbacks } from "./retry-fallbacks.ts";
 import type { ConfirmedUpsellResult } from "./upsell.ts";
 
 export type BotHandlerDeps = {
@@ -197,6 +201,25 @@ export async function handleBotRequest(req: Request, deps: BotHandlerDeps): Prom
       bot.log("automation: re-offer failed", { orderId, error: e instanceof Error ? e.message : String(e) });
       return json(500, { error: "re-offer failed" });
     }
+  }
+
+  if (body.action === "retry_fallbacks") {
+    // count_only: the admin button shows how many chats it would retry. Otherwise 202, runs in the background.
+    let candidates: Array<{ conversationId: string; fallbackAt: string }>;
+    try {
+      candidates = await retryCandidates(bot);
+    } catch (e) {
+      bot.log("bot: retry candidates failed", { error: e instanceof Error ? e.message : String(e) });
+      return json(500, { error: "retry candidates failed" });
+    }
+    const count = Math.min(candidates.length, RETRY_MAX);
+    if (body.count_only === true) return json(200, { ok: true, count, total: candidates.length });
+    if (count > 0) {
+      deps.waitUntil(
+        retryFallbacks(bot, candidates).catch((e) => bot.log("bot: retry_fallbacks crashed", { error: e instanceof Error ? e.message : String(e) })),
+      );
+    }
+    return json(202, { accepted: true, count, total: candidates.length });
   }
 
   if (body.action === "followups_tick") {

@@ -207,6 +207,15 @@ export interface BotStore {
   upsellRecordSent?(offerId: string, orderId: string, conversationId: string): Promise<{ id: string; unit_price: number; currency: string } | null>;
   /** The customer's answer to the pending upsell; accept adds it to the same order (091). */
   upsellRespond?(eventId: string, accept: boolean): Promise<UpsellAnswer>;
+  /** The bot's messages sent by this chat's fallback runs since `sinceIso` (retry_fallbacks). */
+  fallbackMessageIds?(conversationId: string, sinceIso: string): Promise<string[]>;
+  /**
+   * Chats to retry: their latest run since `sinceIso` fell back, mode bot, not
+   * opted out, no staff message after that fallback. Oldest fallback first.
+   */
+  retryCandidates?(sinceIso: string): Promise<Array<{ conversationId: string; fallbackAt: string }>>;
+  /** The latest live runs with one of these outcomes, newest first (the "model down" alert). */
+  recentModelRuns?(limit: number, outcomes: string[]): Promise<Array<{ outcome: string; error: string | null }>>;
 }
 
 /** The one Messages API call the engine makes (the SDK in Deno, a fake in tests). */
