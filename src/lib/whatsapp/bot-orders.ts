@@ -38,19 +38,7 @@ export type BotOrderInput = {
 };
 
 export type BotOrderResult =
-  | {
-      ok: true;
-      orderId: string;
-      unitPrice: number;
-      total: number;
-      currency: string;
-      duplicate?: boolean;
-      stationFee?: number;
-      interior?: boolean;
-      wilaya?: string | null;
-      /** 111: the product's transport-company fee, included in total (interior orders only). */
-      transportFee?: number;
-    }
+  | { ok: true; orderId: string; unitPrice: number; total: number; currency: string; duplicate?: boolean; stationFee?: number; interior?: boolean; wilaya?: string | null }
   | { ok: false; error: string };
 
 function clean(v: unknown, max: number): string | null {
@@ -143,8 +131,8 @@ export async function createBotOrder(
   // Automation C / D (switches in automation_settings; both off = exactly as before).
   const extras = await automationOrderExtras(supabase, input, catalogPrice);
   const stationFee = extras.stationFee;
-  // Delivery is free to every wilaya; the interior station fee is OUR cost. The product's interior transport-company
-  // fee (products.interior_transport_fee) is added to interior orders by trg_orders_interior_transport_fee (111).
+  // The customer pays the product only: delivery is free to every wilaya and the
+  // interior station fee is OUR cost (station_fee, counted in delivery_cost), never added here.
   // A quantity offer (product_quantity_prices) is the total, unless a price agreed in the
   // negotiation leaves the customer less to pay (they were told that price).
   const offers = await quantityTotals(supabase, [{ productId: input.productId, quantity: input.quantity }]);
@@ -205,14 +193,10 @@ export async function createBotOrder(
       ...(stationFee > 0 ? { station_fee: stationFee, delivery_cost: stationFee } : {}),
       ...signals,
     })
-    // total_price is read back: trg_orders_interior_transport_fee adds the product's interior transport fee.
-    .select("id, total_price, interior_transport_fee")
+    .select("id")
     .single();
   if (insertErr || !inserted) return { ok: false, error: insertErr?.message ?? "insert failed" };
   const orderId = String(inserted.id);
-  const savedTotal = Number(inserted.total_price);
-  const finalTotal = Number.isFinite(savedTotal) && savedTotal > 0 ? savedTotal : total;
-  const transportFee = Number(inserted.interior_transport_fee ?? 0) || 0;
 
   // Never throws: a Meta or push problem must not undo the order. Both at once (the customer is waiting).
   await Promise.all([
@@ -230,10 +214,9 @@ export async function createBotOrder(
     ok: true,
     orderId,
     unitPrice,
-    total: finalTotal,
+    total,
     currency: product.currency,
     ...(stationFee > 0 ? { stationFee } : {}),
-    ...(transportFee > 0 ? { transportFee } : {}),
     ...(interior ? { interior: true, wilaya: extras.wilaya } : {}),
   };
 }

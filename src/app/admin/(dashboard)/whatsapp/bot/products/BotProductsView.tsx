@@ -6,7 +6,7 @@ import { useState, useTransition } from "react";
 import { AdminBadge, AdminButton, AdminCard, AdminEmptyState, AdminInput, AdminTextarea } from "@/components/admin/ui";
 import { createClient } from "@/lib/supabase/client";
 import { checkUsageVideoFile } from "@/lib/automation/usage-video";
-import { createUsageVideoUploadAction, removeUsageVideoAction, saveBotLastPriceAction, saveBotProductAction, saveBotProductPricingAction, saveUsageVideoAction } from "../actions";
+import { createUsageVideoUploadAction, removeUsageVideoAction, saveBotLastPriceAction, saveBotProductAction, saveUsageVideoAction } from "../actions";
 
 export type BotProductRow = {
   id: string;
@@ -26,28 +26,7 @@ export type BotProductRow = {
   /** Section 12 (106): undefined before the migration. */
   usage_video_url?: string | null;
   usage_video_bytes?: number | string | null;
-  /** 111: transport-company fee added to interior orders (0 = none). */
-  interior_transport_fee?: number | null;
-  /** 111: product_quantity_prices (quantity → order total). */
-  quantity_prices?: Array<{ quantity: number; total_price: number }>;
 };
-
-/** Help text for the bot notes: every per-product detail the bot needs lives here, never in the rules. */
-const NOTES_TEMPLATE = [
-  "الاسم في الرسائل: ...",
-  "الاسم بالفرنسية: ...",
-  "أسماء أخرى يكتبها العملاء: ...",
-  "✅ ...",
-  "✅ ...",
-  "جملة القيمة: ...",
-  "معلومات إضافية: ...",
-].join("\n");
-
-type QtyRow = { quantity: string; total: string };
-const qtyRowsOf = (row: BotProductRow): QtyRow[] =>
-  (row.quantity_prices ?? []).map((q) => ({ quantity: String(q.quantity), total: String(Number(q.total_price)) }));
-const qtyKey = (rows: QtyRow[]) =>
-  JSON.stringify(rows.map((r) => [r.quantity.trim(), r.total.trim()]).filter(([q, t]) => q || t));
 
 /** The usage video: MP4 ≤ 16 MB, uploaded straight to storage, measured again before it is saved. */
 function UsageVideo({ row }: { row: BotProductRow }) {
@@ -125,10 +104,6 @@ function ProductCard({ row }: { row: BotProductRow }) {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [lastPrice, setLastPrice] = useState(row.bot_last_price == null ? "" : String(Number(row.bot_last_price)));
   const lastDirty = lastPrice !== (row.bot_last_price == null ? "" : String(Number(row.bot_last_price)));
-  const initialFee = String(Number(row.interior_transport_fee ?? 0) || 0);
-  const [fee, setFee] = useState(initialFee);
-  const [qty, setQty] = useState<QtyRow[]>(() => qtyRowsOf(row));
-  const pricingDirty = (fee.trim() || "0") !== initialFee || qtyKey(qty) !== qtyKey(qtyRowsOf(row));
 
   const price = Number(row.discount_price ?? row.price);
   const oldPrice = row.discount_price != null && Number(row.discount_price) < Number(row.price) ? Number(row.price) : null;
@@ -140,13 +115,6 @@ function ProductCard({ row }: { row: BotProductRow }) {
     start(async () => {
       if (dirty) {
         const r = await saveBotProductAction(row.id, { botEnabled: enabled, botNotes: notes, botImageUrl: imageUrl, botSortOrder: sort });
-        if (!r.ok) {
-          setMsg({ ok: false, text: r.error });
-          return;
-        }
-      }
-      if (pricingDirty) {
-        const r = await saveBotProductPricingAction(row.id, { transportFee: fee, quantityPrices: qty });
         if (!r.ok) {
           setMsg({ ok: false, text: r.error });
           return;
@@ -189,17 +157,9 @@ function ProductCard({ row }: { row: BotProductRow }) {
           </label>
           <AdminTextarea
             label="ملاحظات للبوت (مميزات، الرد على الاعتراضات، طريقة الاستعمال)"
-            hint="كل ما يخص هذا المنتج يُكتب هنا (الاسم بالفرنسية، الأسماء الأخرى، المميزات…) وليس في قواعد البوت."
-            placeholder={NOTES_TEMPLATE}
-            rows={9}
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
           />
-          {!notes.trim() ? (
-            <button type="button" onClick={() => setNotes(NOTES_TEMPLATE)} className="text-xs text-[var(--accent)] underline">
-              إدراج القالب
-            </button>
-          ) : null}
           <div className="grid gap-3 sm:grid-cols-[1fr_120px]">
             <AdminInput
               label="رابط صورة يرسلها البوت (اختياري)"
@@ -210,70 +170,17 @@ function ProductCard({ row }: { row: BotProductRow }) {
             />
             <AdminInput label="الترتيب" type="number" value={sort} onChange={(e) => setSort(Number(e.target.value))} />
           </div>
-          <div className="flex items-end gap-2">
-            <div className="flex-1">
-              <AdminInput
-                label="آخر سعر في التفاوض (عميل نواكشوط)"
-                hint="فارغ = لا تخفيض على هذا المنتج. لا ينزل البوت تحته أبداً."
-                dir="ltr"
-                inputMode="decimal"
-                value={lastPrice}
-                onChange={(e) => setLastPrice(e.target.value)}
-              />
-            </div>
-            <AdminButton type="button" variant="ghost" onClick={() => setLastPrice(String(price - 100))} disabled={!(price > 100)}>
-              السعر - 100
-            </AdminButton>
-          </div>
           <AdminInput
-            label="رسوم شركة النقل للداخل (تضاف على السعر)"
-            hint="0 = لا رسوم. تضاف إلى مجموع الطلب عندما يكون الطلب للداخل، ويراها الزبون والمندوب."
+            label="آخر سعر يقبله البوت (التفاوض)"
+            hint="فارغ = لا تفاوض على هذا المنتج. يعمل فقط عند تفعيل مفتاح «تفاوض البوت» في الأتمتة، ولا ينزل البوت تحته أبداً."
             dir="ltr"
             inputMode="decimal"
-            value={fee}
-            onChange={(e) => setFee(e.target.value)}
+            value={lastPrice}
+            onChange={(e) => setLastPrice(e.target.value)}
           />
-          <div className="space-y-2 rounded-xl border border-[var(--border)] p-3 text-sm">
-            <p className="font-semibold">أسعار الكميات</p>
-            <p className="text-xs text-[var(--muted)]">الكمية ← السعر الإجمالي للطلب. كمية بلا صف = سعر الوحدة × الكمية.</p>
-            {qty.map((q, i) => (
-              <div key={i} className="flex flex-wrap items-center gap-2">
-                <input
-                  className="admin-input w-24"
-                  dir="ltr"
-                  inputMode="numeric"
-                  placeholder="الكمية"
-                  aria-label="الكمية"
-                  value={q.quantity}
-                  onChange={(e) => setQty(qty.map((r, j) => (j === i ? { ...r, quantity: e.target.value } : r)))}
-                />
-                <span aria-hidden>←</span>
-                <input
-                  className="admin-input w-32"
-                  dir="ltr"
-                  inputMode="decimal"
-                  placeholder="السعر الإجمالي"
-                  aria-label="السعر الإجمالي"
-                  value={q.total}
-                  onChange={(e) => setQty(qty.map((r, j) => (j === i ? { ...r, total: e.target.value } : r)))}
-                />
-                <span className="text-xs text-[var(--muted)]">{row.currency}</span>
-                <button type="button" onClick={() => setQty(qty.filter((_, j) => j !== i))} className="text-xs text-[var(--danger)] underline">
-                  حذف
-                </button>
-              </div>
-            ))}
-            <button
-              type="button"
-              onClick={() => setQty([...qty, { quantity: String((Number(qty[qty.length - 1]?.quantity) || 1) + 1), total: "" }])}
-              className="text-xs text-[var(--accent)] underline"
-            >
-              + إضافة كمية
-            </button>
-          </div>
           <UsageVideo row={row} />
           <div className="flex items-center gap-3">
-            <AdminButton onClick={save} disabled={pending || (!dirty && !lastDirty && !pricingDirty)}>
+            <AdminButton onClick={save} disabled={pending || (!dirty && !lastDirty)}>
               {pending ? "جارٍ الحفظ…" : "حفظ"}
             </AdminButton>
             {msg ? <span className={`text-sm ${msg.ok ? "text-[var(--muted)]" : "text-[var(--danger)]"}`}>{msg.text}</span> : null}

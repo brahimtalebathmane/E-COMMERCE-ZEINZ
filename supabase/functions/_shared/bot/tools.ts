@@ -367,11 +367,8 @@ export class ToolRunner {
         total: r.total,
         currency: r.currency,
         delivery: "free",
-        // 111: the total already includes the quantity price and, for interior orders, the product's transport-company fee.
-        ...(r.transportFee && r.transportFee > 0
-          ? { transport_fee_included: r.transportFee, total_note: "total includes the transport company fee paid by the customer" }
-          : {}),
-        ...(r.interior || r.stationFee || r.transportFee
+        // Interior: the total is the product price only (the station fee is the shop's cost, not the customer's).
+        ...(r.interior || r.stationFee
           ? {
               interior: true,
               wilaya: r.wilaya ?? undefined,

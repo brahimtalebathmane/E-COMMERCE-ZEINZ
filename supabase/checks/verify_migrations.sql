@@ -601,12 +601,7 @@ with c(num, file, kind, obj, detail, extra) as (values
   ('109','109_agent_languages.sql','fn_body','automation_reoffer_log',null,'%language override%'),
   ('109','109_agent_languages.sql','function','automation_reoffer_candidates_lang',null,null),
   ('109','109_agent_languages.sql','anon_no_exec','public.automation_reoffer_candidates_lang(uuid, integer, text[])',null,null),
-  ('109','109_agent_languages.sql','anon_no_exec','public.order_set_customer_language(uuid, text, uuid)',null,null),
-  -- 111
-  ('111','111_product_data_driven.sql','column','orders','interior_transport_fee',null),
-  ('111','111_product_data_driven.sql','fn_body','wa_bot_catalog',null,'%quantity_prices%'),
-  ('111','111_product_data_driven.sql','fn_body','automation_agent_order',null,'%interior_transport_fee%'),
-  ('111','111_product_data_driven.sql','fn_body','orders_add_interior_transport_fee',null,'%new.interior_transport_fee%')
+  ('109','109_agent_languages.sql','anon_no_exec','public.order_set_customer_language(uuid, text, uuid)',null,null)
 ),
 notes(file, note) as (values
   ('004_product_whatsapp_e164.sql', 'Was deleted from the repo; restored from git 2026-10-06.'),

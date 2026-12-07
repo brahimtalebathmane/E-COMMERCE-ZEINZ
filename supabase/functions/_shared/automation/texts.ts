@@ -22,8 +22,6 @@ export type CustomerTexts = {
   pressConfirm: string;
   /** Interior order summary: where and when it goes (never "1 to 3 days"). */
   interiorDelivery: string;
-  /** 111: interior order whose product has a transport-company fee: the part of the total that is that fee. */
-  transportFeeIncluded: (fee: string) => string;
   /** Nouakchott delivery time, by the time of day (08:00–21:59 / 22:00–23:59 / 00:00–07:59). */
   deliveryDay: string;
   deliveryLateEvening: string;
@@ -91,7 +89,6 @@ export const TEXTS: Record<Lang, CustomerTexts> = {
     reminder2: "⏰ *تذكير أخير:* طلبك ما زال ينتظر تأكيدك",
     pressConfirm: "اضغط *تأكيد الطلب* ليصلك المندوب",
     interiorDelivery: "سيتم إيصال طلبك إلى محطة النقل خلال ساعات",
-    transportFeeIncluded: (f) => `منها ${f} أوقية رسوم شركة النقل`,
     deliveryDay: "خلال ساعة أو ساعتين",
     deliveryLateEvening: "صباح الغد",
     deliveryNight: "صباح اليوم",
@@ -149,7 +146,6 @@ export const TEXTS: Record<Lang, CustomerTexts> = {
     reminder2: "⏰ *Dernier rappel :* votre commande attend toujours votre confirmation",
     pressConfirm: "Appuyez sur *Confirmer* pour recevoir le livreur",
     interiorDelivery: "Votre commande sera déposée à la gare de transport dans quelques heures",
-    transportFeeIncluded: (f) => `dont ${f} MRU de frais de transport`,
     deliveryDay: "dans une à deux heures",
     deliveryLateEvening: "demain matin",
     deliveryNight: "ce matin",
