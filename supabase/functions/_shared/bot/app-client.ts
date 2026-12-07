@@ -44,6 +44,7 @@ export function createAppClient(opts: { baseUrl: string; serviceKey: string; fet
           stationFee: Number(data.stationFee ?? 0) || 0,
           interior: data.interior === true || Number(data.stationFee ?? 0) > 0,
           wilaya: typeof data.wilaya === "string" ? data.wilaya : null,
+          transportFee: Number(data.transportFee ?? 0) || 0,
         };
       }
       return { ok: false, error: typeof data.error === "string" ? data.error : `app answered ${status}` };

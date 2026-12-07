@@ -633,6 +633,8 @@ export type OrderBrief = {
   delivery_area: string | null;
   delivery_address?: string | null;
   station_fee: number | null;
+  /** 111: transport-company fee included in total_price (interior orders of a product with a fee). */
+  interior_transport_fee?: number | null;
   is_interior: boolean | null;
   confirm_state: string | null;
   confirm_sent_at: string | null;
@@ -676,6 +678,8 @@ export function confirmSummaryText(o: OrderBrief, nowMs: number, reminder: 0 | 1
   lines.push(`📦 ${productNameFor(o, lang)}${o.quantity > 1 ? ` × ${o.quantity}` : ""}${code}`);
   for (const i of o.upsell_items ?? []) if (i.name_ar) lines.push(`➕ ${i.name_ar}${(i.quantity ?? 1) > 1 ? ` × ${i.quantity}` : ""}`);
   lines.push(`💰 *${fmtAmount(Number(o.total_price))} ${x.currency}*`);
+  const transportFee = interiorTransportFee(o);
+  if (transportFee > 0) lines.push(x.transportFeeIncluded(fmtAmount(transportFee)));
   if (isInteriorOrder(o)) {
     lines.push(...interiorLines(o, lang));
     lines.push(`🚚 ${x.interiorDelivery}`, "", `⚠️ ${x.interiorNotice}`);
@@ -685,6 +689,17 @@ export function confirmSummaryText(o: OrderBrief, nowMs: number, reminder: 0 | 1
   }
   lines.push("", x.pressConfirm);
   return lines.join("\n");
+}
+
+/** 111: the transport-company fee included in an interior order's total (0 for Nouakchott or no fee). */
+export function interiorTransportFee(o: {
+  interior_transport_fee?: number | string | null;
+  is_interior?: boolean | null;
+  delivery_wilaya?: string | null;
+  transport_company?: string | null;
+}): number {
+  const fee = Number(o.interior_transport_fee ?? 0);
+  return Number.isFinite(fee) && fee > 0 && isInteriorOrder(o) ? fee : 0;
 }
 
 /** An interior order: flagged, or its address names a wilaya / transport company (110). */
@@ -846,6 +861,8 @@ export type AgentOrder = {
   quantity: number;
   total_price: number;
   station_fee: number | null;
+  /** 111: transport-company fee included in total_price, paid by the customer. */
+  interior_transport_fee?: number | null;
   is_interior: boolean | null;
   note: string | null;
   call_attempts: number;
@@ -892,7 +909,10 @@ export function detailsText(o: AgentOrder, heading = "*تفاصيل الطلب* 
     `📦 ${o.product_name} × ${o.quantity}`,
   ];
   for (const i of o.upsell_items ?? []) if (i.name_ar) lines.push(`➕ ${i.name_ar} × ${i.quantity ?? 1}`);
-  lines.push(`💰 ${fmtAmount(Number(o.total_price))} أوقية`);
+  const transportFee = interiorTransportFee(o);
+  lines.push(
+    `💰 ${fmtAmount(Number(o.total_price))} أوقية${transportFee > 0 ? ` (منها ${fmtAmount(transportFee)} رسوم شركة النقل يدفعها الزبون)` : ""}`,
+  );
   if (interior) {
     lines.push(...interiorLines({ ...o, delivery_area: null }));
     const company = o.transport_company?.trim();

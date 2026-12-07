@@ -29,8 +29,24 @@ export default async function BotProductsPage() {
     ? await supabase.from("products").select("id, usage_video_url, usage_video_bytes").in("id", ids)
     : { data: [], error: null };
   const videoById = videos.error ? null : new Map((videos.data ?? []).map((v) => [String(v.id), v]));
+  // 111: interior transport fee + quantity prices (product_quantity_prices, service role only).
+  const [feesRes, qtyRes] = ids.length
+    ? await Promise.all([
+        supabase.from("products").select("id, interior_transport_fee").in("id", ids),
+        supabase.from("product_quantity_prices").select("product_id, quantity, total_price").in("product_id", ids).order("quantity"),
+      ])
+    : [{ data: [] }, { data: [] }];
+  const feeById = new Map((feesRes.data ?? []).map((f) => [String(f.id), Number(f.interior_transport_fee ?? 0) || 0]));
+  const qtyById = new Map<string, Array<{ quantity: number; total_price: number }>>();
+  for (const q of qtyRes.data ?? []) {
+    const list = qtyById.get(String(q.product_id)) ?? [];
+    list.push({ quantity: Number(q.quantity), total_price: Number(q.total_price) });
+    qtyById.set(String(q.product_id), list);
+  }
   const rows = (data ?? []).map((r) => ({
     ...r,
+    interior_transport_fee: feeById.get(String(r.id)) ?? 0,
+    quantity_prices: qtyById.get(String(r.id)) ?? [],
     usage_video_url: videoById ? (videoById.get(String(r.id))?.usage_video_url ?? null) : undefined,
     usage_video_bytes: videoById ? (videoById.get(String(r.id))?.usage_video_bytes ?? null) : undefined,
   }));

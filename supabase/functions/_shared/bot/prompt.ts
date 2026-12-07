@@ -29,7 +29,18 @@ function productLine(p: BotProduct): string {
   lines.push(`  price: ${p.price} ${p.currency}${p.old_price ? ` (before the discount: ${p.old_price} ${p.currency})` : ""}`);
   lines.push(`  photo: ${p.image_url ? "yes" : "no"}`);
   if (p.description) lines.push(`  description: ${p.description.replace(/\s+/g, " ").trim()}`);
-  if (p.bot_notes) lines.push(`  notes for selling: ${p.bot_notes.replace(/\s+/g, " ").trim()}`);
+  const fee = Number(p.interior_transport_fee ?? 0);
+  if (Number.isFinite(fee) && fee > 0) lines.push(`  interior transport fee: ${fee} (added for interior customers)`);
+  const qty = (p.quantity_prices ?? []).filter((q) => Number(q.quantity) > 0 && Number(q.total) > 0);
+  if (qty.length) lines.push(`  quantity prices: ${qty.map((q) => `${q.quantity}=${q.total}`).join(", ")}`);
+  if (p.bot_notes) {
+    const notes = p.bot_notes
+      .split(/\r?\n/)
+      .map((l) => l.replace(/\s+/g, " ").trim())
+      .filter(Boolean)
+      .join(" | ");
+    if (notes) lines.push(`  notes for selling: ${notes}`);
+  }
   return lines.join("\n");
 }
 

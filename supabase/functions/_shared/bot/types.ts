@@ -105,6 +105,10 @@ export type BotProduct = {
   bot_notes: string | null;
   image_url: string | null;
   sort: number;
+  /** 111: transport-company fee added to interior orders (null = none). */
+  interior_transport_fee?: number | null;
+  /** 111: product_quantity_prices (order total for that quantity). */
+  quantity_prices?: Array<{ quantity: number; total: number }> | null;
 };
 
 export type BotMessage = {
@@ -234,7 +238,19 @@ export type CreateOrderInput = {
 };
 
 export type CreateOrderResult =
-  | { ok: true; orderId: string; unitPrice: number; total: number; currency: string; duplicate?: boolean; stationFee?: number; interior?: boolean; wilaya?: string | null }
+  | {
+      ok: true;
+      orderId: string;
+      unitPrice: number;
+      total: number;
+      currency: string;
+      duplicate?: boolean;
+      stationFee?: number;
+      interior?: boolean;
+      wilaya?: string | null;
+      /** 111: the product's interior transport-company fee, already included in total. */
+      transportFee?: number;
+    }
   | { ok: false; error: string };
 
 /** The Next.js side (/api/internal/wa-bot): orders, Meta events, admin push. */

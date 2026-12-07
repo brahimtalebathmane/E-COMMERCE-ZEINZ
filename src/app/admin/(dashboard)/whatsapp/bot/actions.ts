@@ -144,6 +144,56 @@ export async function saveBotLastPriceAction(productId: string, value: string): 
   }
 }
 
+/**
+ * 111: the interior transport-company fee (added to an interior order's total, 0 = none) and the quantity
+ * prices (product_quantity_prices: quantity → order total). The quantity rows are replaced as a whole.
+ */
+export async function saveBotProductPricingAction(
+  productId: string,
+  input: { transportFee: string; quantityPrices: Array<{ quantity: string; total: string }> },
+): Promise<BotActionResult> {
+  try {
+    await assertPermission(PERMISSIONS.manage_whatsapp_bot);
+    if (!UUID.test(productId)) return { ok: false, error: "منتج غير صالح." };
+    const rawFee = (input.transportFee ?? "").trim();
+    const fee = rawFee ? Number(rawFee) : 0;
+    if (!Number.isFinite(fee) || fee < 0 || fee > 100000) return { ok: false, error: "رسوم شركة النقل يجب أن تكون رقماً (0 أو أكثر)." };
+    const rows: Array<{ product_id: string; quantity: number; total_price: number }> = [];
+    const seen = new Set<number>();
+    for (const r of input.quantityPrices ?? []) {
+      const q = (r.quantity ?? "").trim();
+      const t = (r.total ?? "").trim();
+      if (!q && !t) continue;
+      const quantity = Number(q);
+      const total = Number(t);
+      if (!Number.isInteger(quantity) || quantity < 1 || quantity > 100) return { ok: false, error: "الكمية يجب أن تكون عدداً صحيحاً من 1 إلى 100." };
+      if (!Number.isFinite(total) || total <= 0) return { ok: false, error: `السعر الإجمالي للكمية ${quantity} يجب أن يكون أكبر من صفر.` };
+      if (seen.has(quantity)) return { ok: false, error: `الكمية ${quantity} مكررة.` };
+      seen.add(quantity);
+      rows.push({ product_id: productId, quantity, total_price: Math.round(total * 100) / 100 });
+    }
+    const supabase = createServiceClient();
+    const { error: feeErr } = await supabase
+      .from("products")
+      .update({ interior_transport_fee: Math.round(fee * 100) / 100 })
+      .eq("id", productId);
+    if (feeErr) return { ok: false, error: feeErr.message };
+    const keep = rows.map((r) => r.quantity);
+    let del = supabase.from("product_quantity_prices").delete().eq("product_id", productId);
+    if (keep.length) del = del.not("quantity", "in", `(${keep.join(",")})`);
+    const { error: delErr } = await del;
+    if (delErr) return { ok: false, error: delErr.message };
+    if (rows.length) {
+      const { error: upErr } = await supabase.from("product_quantity_prices").upsert(rows, { onConflict: "product_id,quantity" });
+      if (upErr) return { ok: false, error: upErr.message };
+    }
+    revalidatePath("/admin/whatsapp/bot/products");
+    return { ok: true };
+  } catch (error) {
+    return fail(error, "تعذّر حفظ الأسعار.");
+  }
+}
+
 export async function saveBotProductAction(productId: string, input: BotProductInput): Promise<BotActionResult> {
   try {
     await assertPermission(PERMISSIONS.manage_whatsapp_bot);
