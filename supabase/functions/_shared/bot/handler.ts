@@ -17,12 +17,17 @@
  *   retry_fallbacks { count_only? } → count_only: 200 { count, total }; else 202 { count, total }, the
  *             bot answers again (in the background, 3 s apart, at most 50) the chats it left on its
  *             fallback text in the last 24 h (see retry-fallbacks.ts)
+ *   payment_template { create? } → 200 { templates, created }: status of "zeina_payment_number"
+ *             (ar/fr); create submits the missing languages to WhatsApp (see payment-number.ts)
+ *   payment_number_send { conversation_id, language? } → 200 { ok, channel, error }: sends the
+ *             payment number to that chat as the bot's send_payment_number tool does
  */
 import { gate, runBot, testBot, type BotDeps, type RunResult, type TestTurn } from "./engine.ts";
 import type { BotLatest } from "./types.ts";
 import { runFollowups, type FollowupDeps } from "./followups.ts";
 import { RETRY_MAX, retryCandidates, retryFallbacks } from "./retry-fallbacks.ts";
 import type { ConfirmedUpsellResult } from "./upsell.ts";
+import { ensurePaymentTemplate, sendPaymentNumber } from "./payment-number.ts";
 
 export type BotHandlerDeps = {
   /** True only for our own backend (webhook, Next.js server). */
@@ -231,6 +236,34 @@ export async function handleBotRequest(req: Request, deps: BotHandlerDeps): Prom
       bot.log("followup: tick failed", { error: e instanceof Error ? e.message : String(e) });
       return json(500, { error: "followups failed" });
     }
+  }
+
+  if (body.action === "payment_template") {
+    // The copy-button template's status per language; create: true submits the missing languages.
+    const { listTemplates, createTemplate } = bot.provider;
+    if (!listTemplates || !createTemplate) return json(501, { error: "provider cannot manage templates" });
+    try {
+      const r = await ensurePaymentTemplate(
+        { listTemplates: listTemplates.bind(bot.provider), createTemplate: createTemplate.bind(bot.provider) },
+        body.create === true,
+      );
+      bot.log("bot: payment template", { create: body.create === true, ...r });
+      return json(200, { ok: true, ...r });
+    } catch (e) {
+      return json(502, { error: e instanceof Error ? e.message : String(e) });
+    }
+  }
+
+  if (body.action === "payment_number_send") {
+    // Sends the payment number to one chat, as the tool does (a test by the team).
+    const conversationId = typeof body.conversation_id === "string" ? body.conversation_id : "";
+    if (!UUID.test(conversationId)) return json(400, { error: "conversation_id required" });
+    const ctx = await bot.store.context(conversationId, 1);
+    if (!ctx) return json(404, { error: "conversation not found" });
+    const language = body.language === "fr" || body.language === "ar" ? body.language : ctx.conversation.language;
+    const r = await sendPaymentNumber(ctx.conversation, language, ctx.rules, null, bot);
+    bot.log("bot: payment number test", { conversationId, ...r });
+    return json(200, { ...r });
   }
 
   if (body.action === "test") {
