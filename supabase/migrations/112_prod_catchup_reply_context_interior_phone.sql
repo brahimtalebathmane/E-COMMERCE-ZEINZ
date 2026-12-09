@@ -18,6 +18,9 @@
 --    after an unreadable message (131060) flags the chat for the team.
 -- 5. wa_attention_cooldown (trigger on wa_conversations): a routine flag within 24 h of
 --    "handled" stays off; complaints / cancellations / receipts / automation come back.
+-- 6. orders_parse_interior_fields + trg_orders_parse_interior (delivery_wilaya /
+--    delivery_moughataa / transport_company from «الولاية - المقاطعة - شركة النقل: X») and
+--    orders_add_interior_transport_fee + trg_orders_interior_transport_fee (products.interior_transport_fee).
 --
 -- Not in SQL: the Vault secret "wa_bot_service_key" (created 2026-12-09 11:58 UTC in
 -- production). Its value is never stored in the repo.
@@ -205,3 +208,51 @@ end $function$;
 
 drop trigger if exists wa_attention_cooldown on public.wa_conversations;
 CREATE TRIGGER wa_attention_cooldown BEFORE UPDATE OF needs_attention ON public.wa_conversations FOR EACH ROW EXECUTE FUNCTION wa_attention_cooldown();
+
+-- 6 ---------------------------------------------------------------------------
+-- Interior address parsing and the product transport fee, also created by hand in production
+-- (110 already relied on them: "not recreated here"). Columns as they are live.
+alter table public.orders add column if not exists delivery_wilaya text;
+alter table public.orders add column if not exists delivery_moughataa text;
+alter table public.orders add column if not exists transport_company text;
+alter table public.products add column if not exists interior_transport_fee numeric not null default 0;
+
+CREATE OR REPLACE FUNCTION public.orders_parse_interior_fields()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare a text := coalesce(new.delivery_address, ''); parts text[];
+begin
+  if position('شركة النقل:' in a) > 0 then
+    new.transport_company := coalesce(new.transport_company, nullif(btrim(substring(a from position('شركة النقل:' in a) + 11)), ''));
+    parts := regexp_split_to_array(btrim(substring(a from 1 for position('شركة النقل:' in a) - 1)), '\s*-\s*');
+    parts := array_remove(parts, '');
+    if array_length(parts,1) >= 1 then new.delivery_wilaya := coalesce(new.delivery_wilaya, btrim(regexp_replace(parts[1], '^داخلت\s+', ''))); end if;
+    if array_length(parts,1) >= 2 then new.delivery_moughataa := coalesce(new.delivery_moughataa, btrim(parts[2])); end if;
+  end if;
+  return new;
+end $function$;
+
+drop trigger if exists trg_orders_parse_interior on public.orders;
+CREATE TRIGGER trg_orders_parse_interior BEFORE INSERT OR UPDATE OF delivery_address ON public.orders FOR EACH ROW EXECUTE FUNCTION orders_parse_interior_fields();
+
+CREATE OR REPLACE FUNCTION public.orders_add_interior_transport_fee()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare fee numeric;
+begin
+  if coalesce(new.is_interior, false) or position('شركة النقل:' in coalesce(new.delivery_address, '')) > 0 then
+    select interior_transport_fee into fee from public.products where id = new.product_id;
+    if coalesce(fee, 0) > 0 then
+      new.total_price := coalesce(new.total_price, 0) + fee;
+      new.note := concat_ws(E'\n', nullif(new.note, ''), 'رسوم شركة النقل ' || fee::int || ' أوقية مضافة إلى السعر (يدفعها الزبون)');
+    end if;
+  end if;
+  return new;
+end $function$;
+
+drop trigger if exists trg_orders_interior_transport_fee on public.orders;
+CREATE TRIGGER trg_orders_interior_transport_fee BEFORE INSERT ON public.orders FOR EACH ROW EXECUTE FUNCTION orders_add_interior_transport_fee();

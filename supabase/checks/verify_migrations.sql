@@ -608,6 +608,9 @@ with c(num, file, kind, obj, detail, extra) as (values
   ('112','112_prod_catchup_reply_context_interior_phone.sql','trigger','wa_flag_unreadable_customer',null,null),
   ('112','112_prod_catchup_reply_context_interior_phone.sql','trigger','wa_attention_cooldown',null,null),
   ('112','112_prod_catchup_reply_context_interior_phone.sql','column','wa_conversations','attention_cleared_at',null),
+  ('112','112_prod_catchup_reply_context_interior_phone.sql','trigger','trg_orders_parse_interior',null,null),
+  ('112','112_prod_catchup_reply_context_interior_phone.sql','trigger','trg_orders_interior_transport_fee',null,null),
+  ('112','112_prod_catchup_reply_context_interior_phone.sql','column','products','interior_transport_fee',null),
   ('112','112_prod_catchup_reply_context_interior_phone.sql','anon_no_exec','public.wa_bot_run_context(uuid, integer, boolean)',null,null)
 ),
 notes(file, note) as (values
