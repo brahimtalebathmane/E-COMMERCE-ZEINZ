@@ -19,7 +19,16 @@ begin
         ('التيسير للنقل', 'Taysir Transport'),
         ('ساليمة فوياج', 'Salima Voyages'),
         ('سونف', 'SONEF'),
-        ('STM', 'STM')
+        ('STM', 'STM'),
+        ('طيبة للنقل', 'Taiba Transport'),
+        ('الفلاح للنقل', 'El Fellah Transport'),
+        ('قرطبة للنقل', 'Cordoue Transport'),
+        ('الهجرة للنقل', 'El Hijra Transport'),
+        ('بريمير كلاس', 'Premier Class'),
+        ('المسافر للنقل', 'El Moussafir Transport'),
+        ('السلامة للنقل', 'Es Salama Transport'),
+        ('الموريتانية للنقل', 'Mauritanienne Transport'),
+        ('28 نوفمبر', '28 Novembre')
       ) as v(name_ar, name_fr)
      where btrim(t.name_ar) = v.name_ar
        and nullif(btrim(t.name_fr), '') is null;
