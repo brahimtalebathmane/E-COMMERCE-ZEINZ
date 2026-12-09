@@ -12,7 +12,7 @@ import {
   type BotRuleInput,
   type BotSettingsInput,
 } from "@/lib/whatsapp/bot-admin";
-import { checkUsageVideoFile, isUsageVideoPath, usageVideoPath } from "@/lib/automation/usage-video";
+import { checkUsageVideoCodec, checkUsageVideoFile, isUsageVideoPath, usageVideoPath } from "@/lib/automation/usage-video";
 import { callWaBot, type WaBotTestResult, type WaBotTestTurn } from "@/lib/whatsapp/wa-bot-client";
 
 export type BotActionResult = { ok: true } | { ok: false; error: string };
@@ -222,7 +222,12 @@ export async function saveUsageVideoAction(productId: string, path: string): Pro
     if (listErr || !obj) return { ok: false, error: listErr?.message ?? "لم يُعثر على الملف المرفوع." };
     const size = Number((obj.metadata as { size?: number } | null)?.size ?? 0);
     const mime = String((obj.metadata as { mimetype?: string } | null)?.mimetype ?? "video/mp4");
-    const bad = checkUsageVideoFile({ size, type: mime });
+    let bad = checkUsageVideoFile({ size, type: mime });
+    if (!bad) {
+      // WhatsApp refuses HEVC (131053): check the stored file itself, not only the browser.
+      const { data: blob } = await bucket.download(path);
+      if (blob) bad = checkUsageVideoCodec(new Uint8Array(await blob.arrayBuffer()));
+    }
     if (bad) {
       await bucket.remove([path]);
       return { ok: false, error: bad };

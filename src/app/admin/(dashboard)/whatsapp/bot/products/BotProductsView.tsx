@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { AdminBadge, AdminButton, AdminCard, AdminEmptyState, AdminInput, AdminTextarea } from "@/components/admin/ui";
 import { createClient } from "@/lib/supabase/client";
-import { checkUsageVideoFile } from "@/lib/automation/usage-video";
+import { checkUsageVideoCodec, checkUsageVideoFile } from "@/lib/automation/usage-video";
 import { createUsageVideoUploadAction, removeUsageVideoAction, saveBotLastPriceAction, saveBotProductAction, saveUsageVideoAction } from "../actions";
 
 export type BotProductRow = {
@@ -38,6 +38,8 @@ function UsageVideo({ row }: { row: BotProductRow }) {
   const upload = async (file: File) => {
     const bad = checkUsageVideoFile(file);
     if (bad) return setMsg({ ok: false, text: bad });
+    const badCodec = checkUsageVideoCodec(new Uint8Array(await file.arrayBuffer()));
+    if (badCodec) return setMsg({ ok: false, text: badCodec });
     setBusy(true);
     setMsg({ ok: true, text: "جارٍ الرفع…" });
     try {
