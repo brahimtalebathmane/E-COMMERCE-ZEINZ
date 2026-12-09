@@ -601,7 +601,14 @@ with c(num, file, kind, obj, detail, extra) as (values
   ('109','109_agent_languages.sql','fn_body','automation_reoffer_log',null,'%language override%'),
   ('109','109_agent_languages.sql','function','automation_reoffer_candidates_lang',null,null),
   ('109','109_agent_languages.sql','anon_no_exec','public.automation_reoffer_candidates_lang(uuid, integer, text[])',null,null),
-  ('109','109_agent_languages.sql','anon_no_exec','public.order_set_customer_language(uuid, text, uuid)',null,null)
+  ('109','109_agent_languages.sql','anon_no_exec','public.order_set_customer_language(uuid, text, uuid)',null,null),
+  ('112','112_prod_catchup_reply_context_interior_phone.sql','fn_body','wa_bot_run_context',null,'%العميل يرد على رسالتنا%'),
+  ('112','112_prod_catchup_reply_context_interior_phone.sql','trigger','trg_orders_interior_station_cost',null,null),
+  ('112','112_prod_catchup_reply_context_interior_phone.sql','trigger','trg_orders_delivery_phone',null,null),
+  ('112','112_prod_catchup_reply_context_interior_phone.sql','trigger','wa_flag_unreadable_customer',null,null),
+  ('112','112_prod_catchup_reply_context_interior_phone.sql','trigger','wa_attention_cooldown',null,null),
+  ('112','112_prod_catchup_reply_context_interior_phone.sql','column','wa_conversations','attention_cleared_at',null),
+  ('112','112_prod_catchup_reply_context_interior_phone.sql','anon_no_exec','public.wa_bot_run_context(uuid, integer, boolean)',null,null)
 ),
 notes(file, note) as (values
   ('004_product_whatsapp_e164.sql', 'Was deleted from the repo; restored from git 2026-10-06.'),
