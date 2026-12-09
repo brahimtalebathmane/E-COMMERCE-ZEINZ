@@ -256,6 +256,7 @@ export const adminAr = {
     deselectAll: "إلغاء التحديد",
     selectedCountLabel: "{count} محدّد",
     orderDate: "تاريخ الطلب",
+    deliveredAt: "وقت التسليم",
     viewStoreProduct: "عرض في المتجر",
     productPrice: "السعر الأساسي",
     productDiscount: "سعر التخفيض",

@@ -475,6 +475,12 @@ function OrderDetailSections({
             <dt className="text-[var(--muted)]">{a.orders.orderDate}</dt>
             <dd className="break-words">{dateStr}</dd>
           </div>
+          {order?.status === "shipped" && order?.shipped_at ? (
+            <div className="flex flex-col gap-0.5 sm:flex-row sm:justify-between sm:gap-4">
+              <dt className="text-[var(--muted)]">{a.orders.deliveredAt}</dt>
+              <dd className="break-words">{formatDetailDate(order.shipped_at)}</dd>
+            </div>
+          ) : null}
           <div className="flex flex-col gap-0.5 sm:flex-row sm:justify-between sm:gap-4">
             <dt className="text-[var(--muted)]">{a.orders.customer}</dt>
             <dd className="break-words">{order?.customer_name ?? "—"}</dd>
