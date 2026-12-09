@@ -545,7 +545,67 @@ export type WhatsAppSaleInput = {
   lines: ManualSaleLineInput[];
   /** Business date of the sale (YYYY-MM-DD, Africa/Nouakchott). Defaults to today in the form; editable for backdated sales. */
   orderDate: string;
+  /** Where the order goes: sent to the delivery agent like a bot order (optional for older callers). */
+  delivery?: WhatsAppSaleDelivery;
+  /** Another number the customer gave for the delivery call (goes to the order note). */
+  deliveryPhone?: string;
 };
+
+export type WhatsAppSaleDelivery =
+  | { kind: "nouakchott"; moughataa: string; landmark?: string }
+  | { kind: "interior"; wilaya: string; moughataa: string; company: string };
+
+export type TransportCompanyOption = { wilaya: string; name: string };
+
+/** Transport companies per interior wilaya (table transport_companies), for the manual sale form. */
+export async function listTransportCompaniesAction(): Promise<TransportCompanyOption[]> {
+  await assertPermission(PERMISSIONS.confirm_orders);
+  const supabase = createServiceClient();
+  const { data, error } = await supabase
+    .from("transport_companies")
+    .select("wilaya, name_ar, sort_order")
+    .eq("is_active", true)
+    .order("wilaya", { ascending: true })
+    .order("sort_order", { ascending: true });
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((r) => ({ wilaya: String(r.wilaya), name: String(r.name_ar) }));
+}
+
+/**
+ * Delivery fields in the same format the WhatsApp bot writes, so the agent
+ * message, the interior parsing trigger and the station/transport fees treat a
+ * manual sale exactly like a bot order.
+ */
+function deliveryFields(
+  d: WhatsAppSaleDelivery | undefined,
+): { ok: true; fields: Record<string, unknown> } | { ok: false; error: string } {
+  if (!d) return { ok: true, fields: {} };
+  const clean = (v: string | undefined, max: number) => (v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+  if (d.kind === "nouakchott") {
+    const moughataa = clean(d.moughataa, 80);
+    if (moughataa.length < 2) return { ok: false, error: "اكتب اسم المقاطعة." };
+    const landmark = clean(d.landmark, 200);
+    return {
+      ok: true,
+      fields: { delivery_area: moughataa, delivery_address: landmark ? `${moughataa} — ${landmark}` : moughataa },
+    };
+  }
+  const wilaya = clean(d.wilaya, 80);
+  const moughataa = clean(d.moughataa, 80);
+  const company = clean(d.company, 80);
+  if (wilaya.length < 2) return { ok: false, error: "اختر الولاية." };
+  if (moughataa.length < 2) return { ok: false, error: "اكتب المقاطعة أو المدينة." };
+  if (company.length < 2) return { ok: false, error: "اختر شركة النقل." };
+  return {
+    ok: true,
+    fields: {
+      delivery_area: `${wilaya} - ${moughataa}`,
+      delivery_address: `${wilaya} - ${moughataa} - شركة النقل: ${company}`,
+      is_interior: true,
+      payment_state: "awaiting_payment",
+    },
+  };
+}
 
 export type ManualSaleLineResult = {
   id: string;
@@ -614,6 +674,18 @@ export async function createWhatsAppSaleAction(
     }
     const orderedAt = resolveOrderedAtIso(input.orderDate, todayKey);
 
+    const delivery = deliveryFields(input.delivery);
+    if (!delivery.ok) return { ok: false, error: delivery.error };
+    const deliveryDigits = (input.deliveryPhone ?? "").replace(/\D/g, "");
+    const deliveryLocal = deliveryDigits.length === 11 && deliveryDigits.startsWith("222") ? deliveryDigits.slice(3) : deliveryDigits;
+    if (deliveryLocal && !/^[234]\d{7}$/.test(deliveryLocal)) {
+      return { ok: false, error: "رقم التوصيل غير صالح (8 أرقام)." };
+    }
+    const deliveryNote =
+      deliveryLocal && deliveryLocal !== normalizedPhone.replace(/^222/, "")
+        ? `📞 رقم التوصيل (اتصل عليه): ${deliveryLocal}`
+        : null;
+
     // Scoped to the currently-selected country — not just for consistency
     // with the picker, but so a tampered request can't slip in a product
     // from a different country (which would also carry the wrong currency).
@@ -673,6 +745,8 @@ export async function createWhatsAppSaleAction(
         affiliate_commission_type_at_order: product.affiliate_commission_type,
         affiliate_fixed_commission_at_order: product.affiliate_fixed_commission,
         affiliate_sell_price_at_order: product.affiliate_sell_price,
+        ...delivery.fields,
+        ...(deliveryNote ? { note: deliveryNote } : {}),
         ...metaSignals,
       };
     });

@@ -12,9 +12,11 @@ import { canonicalizeMauritaniaPhone } from "@/lib/validation/phone";
 import {
   createWhatsAppSaleAction,
   listActiveProductsForManualSaleAction,
+  listTransportCompaniesAction,
   listWhatsAppConversationsAction,
   lookupWhatsAppContactAction,
   type ManualSaleProductOption,
+  type TransportCompanyOption,
   type WhatsAppConversation,
 } from "./actions";
 
@@ -51,6 +53,12 @@ function unitPriceFor(product: ManualSaleProductOption | undefined): number {
   return product.discountPrice ?? product.price;
 }
 
+/** Nouakchott moughataas, suggested in the place field (any other name can be typed). */
+const NOUAKCHOTT_MOUGHATAAS = ["تفرغ زينة", "لكصر", "تيارت", "دار النعيم", "توجنين", "السبخة", "الميناء", "عرفات", "الرياض"];
+const OTHER_COMPANY = "شركة نقل مختلفة";
+
+type DeliveryKind = "nouakchott" | "interior";
+
 /** How the admin is identifying who to bind the sale to. */
 type PhoneMode = "conversation" | "manual";
 
@@ -77,6 +85,16 @@ export function WhatsAppSaleForm({ open, onClose }: Props) {
   const [orderDate, setOrderDate] = useState(() => dayKey(new Date()));
   const [initialStatus, setInitialStatus] = useState<"pending" | "confirmed">("pending");
   const [submitting, setSubmitting] = useState(false);
+
+  // Where the order goes (sent to the delivery agent like a bot order).
+  const [deliveryKind, setDeliveryKind] = useState<DeliveryKind>("nouakchott");
+  const [moughataa, setMoughataa] = useState("");
+  const [landmark, setLandmark] = useState("");
+  const [wilaya, setWilaya] = useState("");
+  const [company, setCompany] = useState("");
+  const [otherCompany, setOtherCompany] = useState("");
+  const [deliveryPhone, setDeliveryPhone] = useState("");
+  const [companies, setCompanies] = useState<TransportCompanyOption[]>([]);
 
   // Conversation mode: a searchable list, not a plain <select>.
   const [phoneMode, setPhoneMode] = useState<PhoneMode>("conversation");
@@ -119,6 +137,16 @@ export function WhatsAppSaleForm({ open, onClose }: Props) {
     setManualPhone("");
     setManualPhoneTouched(false);
     setManualContact(null);
+    setDeliveryKind("nouakchott");
+    setMoughataa("");
+    setLandmark("");
+    setWilaya("");
+    setCompany("");
+    setOtherCompany("");
+    setDeliveryPhone("");
+    listTransportCompaniesAction()
+      .then(setCompanies)
+      .catch(() => setCompanies([]));
     listActiveProductsForManualSaleAction()
       .then(setProducts)
       .catch(() => setLoadError(true));
@@ -211,6 +239,12 @@ export function WhatsAppSaleForm({ open, onClose }: Props) {
     if (phoneMode !== "manual") return;
     setSelectedPhone(manualValidation.valid ? manualValidation.canonical.replace(/^\+/, "") : "");
   }, [phoneMode, manualValidation]);
+
+  const wilayas = useMemo(() => [...new Set(companies.map((c) => c.wilaya))], [companies]);
+  const wilayaCompanies = useMemo(
+    () => companies.filter((c) => c.wilaya === wilaya).map((c) => c.name),
+    [companies, wilaya],
+  );
 
   const productMap = useMemo(() => {
     const map = new Map<string, ManualSaleProductOption>();
@@ -343,6 +377,12 @@ export function WhatsAppSaleForm({ open, onClose }: Props) {
       return;
     }
 
+    const companyName = company === OTHER_COMPANY ? otherCompany.trim() : company;
+    if (deliveryKind === "nouakchott" ? moughataa.trim().length < 2 : !wilaya || moughataa.trim().length < 2 || companyName.length < 2) {
+      toast.error(a.manualSale.deliveryRequired);
+      return;
+    }
+
     setSubmitting(true);
     try {
       const res = await createWhatsAppSaleAction({
@@ -351,6 +391,11 @@ export function WhatsAppSaleForm({ open, onClose }: Props) {
         initialStatus,
         lines: preparedLines,
         orderDate,
+        delivery:
+          deliveryKind === "nouakchott"
+            ? { kind: "nouakchott", moughataa, landmark }
+            : { kind: "interior", wilaya, moughataa, company: companyName },
+        deliveryPhone,
       });
       if (!res.ok) {
         toast.error(res.error);
@@ -568,6 +613,108 @@ export function WhatsAppSaleForm({ open, onClose }: Props) {
                 onChange={(e) => setOrderDate(e.target.value)}
               />
             </div>
+          </div>
+
+          <div className="space-y-3">
+            <span className="text-xs font-semibold text-[var(--foreground)]">{a.manualSale.deliveryPlace}</span>
+            <div className="flex overflow-hidden rounded-xl border border-[var(--admin-border-strong)]">
+              <button
+                type="button"
+                className={segClass(deliveryKind === "nouakchott")}
+                disabled={submitting}
+                onClick={() => setDeliveryKind("nouakchott")}
+              >
+                {a.manualSale.deliveryNouakchott}
+              </button>
+              <button
+                type="button"
+                className={segClass(deliveryKind === "interior")}
+                disabled={submitting}
+                onClick={() => setDeliveryKind("interior")}
+              >
+                {a.manualSale.deliveryInterior}
+              </button>
+            </div>
+            {deliveryKind === "nouakchott" ? (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <AdminInput
+                  label={a.manualSale.moughataa}
+                  placeholder="تفرغ زينة"
+                  list="manual-sale-moughataas"
+                  value={moughataa}
+                  disabled={submitting}
+                  onChange={(e) => setMoughataa(e.target.value)}
+                />
+                <datalist id="manual-sale-moughataas">
+                  {NOUAKCHOTT_MOUGHATAAS.map((m) => (
+                    <option key={m} value={m} />
+                  ))}
+                </datalist>
+                <AdminInput
+                  label={a.manualSale.landmark}
+                  placeholder={a.manualSale.landmarkPlaceholder}
+                  value={landmark}
+                  disabled={submitting}
+                  onChange={(e) => setLandmark(e.target.value)}
+                />
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <AdminSelect
+                  label={a.manualSale.wilaya}
+                  value={wilaya}
+                  disabled={submitting}
+                  onChange={(e) => {
+                    setWilaya(e.target.value);
+                    setCompany("");
+                  }}
+                >
+                  <option value="">{a.manualSale.selectWilaya}</option>
+                  {wilayas.map((w) => (
+                    <option key={w} value={w}>
+                      {w}
+                    </option>
+                  ))}
+                </AdminSelect>
+                <AdminInput
+                  label={a.manualSale.interiorMoughataa}
+                  value={moughataa}
+                  disabled={submitting}
+                  onChange={(e) => setMoughataa(e.target.value)}
+                />
+                <AdminSelect
+                  label={a.manualSale.transportCompany}
+                  value={company}
+                  disabled={submitting || !wilaya}
+                  onChange={(e) => setCompany(e.target.value)}
+                >
+                  <option value="">{a.manualSale.selectCompany}</option>
+                  {wilayaCompanies.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                  <option value={OTHER_COMPANY}>{OTHER_COMPANY}</option>
+                </AdminSelect>
+                {company === OTHER_COMPANY ? (
+                  <AdminInput
+                    label={a.manualSale.otherCompany}
+                    value={otherCompany}
+                    disabled={submitting}
+                    onChange={(e) => setOtherCompany(e.target.value)}
+                  />
+                ) : null}
+              </div>
+            )}
+            <AdminInput
+              label={a.manualSale.deliveryPhone}
+              hint={a.manualSale.deliveryPhoneHint}
+              dir="ltr"
+              inputMode="tel"
+              value={deliveryPhone}
+              disabled={submitting}
+              onChange={(e) => setDeliveryPhone(e.target.value)}
+            />
           </div>
 
           <div className="space-y-3">
