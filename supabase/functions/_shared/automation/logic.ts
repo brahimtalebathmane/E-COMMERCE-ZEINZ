@@ -558,6 +558,15 @@ export const TRANSPORT_FR: Record<string, string> = {
   "ساليمة فوياج": "Salima Voyages",
   "سونف": "SONEF",
   "STM": "STM",
+  "طيبة للنقل": "Taiba Transport",
+  "الفلاح للنقل": "El Fellah Transport",
+  "قرطبة للنقل": "Cordoue Transport",
+  "الهجرة للنقل": "El Hijra Transport",
+  "بريمير كلاس": "Premier Class",
+  "المسافر للنقل": "El Moussafir Transport",
+  "السلامة للنقل": "Es Salama Transport",
+  "الموريتانية للنقل": "Mauritanienne Transport",
+  "28 نوفمبر": "28 Novembre",
 };
 
 /** Every known place / company: normalized Arabic or French spelling → [ar, fr]. */
