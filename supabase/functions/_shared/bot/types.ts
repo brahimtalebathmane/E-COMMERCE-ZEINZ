@@ -202,7 +202,7 @@ export interface BotStore {
   /** A short-lived URL the model can fetch for a stored customer image. */
   mediaUrl?(path: string): Promise<string | null>;
   /** Active transport companies of every wilaya (send_transport_list, section 6 of the 2026-12-04 brief). */
-  transportCompanies?(): Promise<Array<{ wilaya: string; name_ar: string; sort_order: number | null }>>;
+  transportCompanies?(): Promise<Array<{ wilaya: string; name_ar: string; name_fr?: string | null; sort_order: number | null }>>;
   /** Records the upsell as sent for this order (at most once); null = do not send (091). */
   upsellRecordSent?(offerId: string, orderId: string, conversationId: string): Promise<{ id: string; unit_price: number; currency: string } | null>;
   /** The customer's answer to the pending upsell; accept adds it to the same order (091). */

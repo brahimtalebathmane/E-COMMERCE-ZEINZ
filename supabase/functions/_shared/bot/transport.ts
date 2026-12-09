@@ -7,10 +7,11 @@
  * the bot reads it like a typed answer.
  */
 import type Anthropic from "npm:@anthropic-ai/sdk@1.14.0";
-import { interiorPlaces, interiorWilaya } from "../automation/logic.ts";
+import { interiorPlaces, interiorWilaya, placeNameFor } from "../automation/logic.ts";
 import type { InteractiveSpec } from "../provider/types.ts";
 
-export type TransportCompany = { wilaya: string; name_ar: string; sort_order: number | null };
+/** name_fr (optional column): the company's French name for French chats; else the built-in French spelling, else name_ar. */
+export type TransportCompany = { wilaya: string; name_ar: string; name_fr?: string | null; sort_order: number | null };
 
 export const TRANSPORT_TOOL: Anthropic.Tool = {
   name: "send_transport_list",
@@ -69,7 +70,13 @@ export function transportListSpec(companies: TransportCompany[], lang: "ar" | "f
   const rows = [...companies]
     .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
     .slice(0, 9)
-    .map((c, i) => ({ id: `tc:${i + 1}`, title: c.name_ar.slice(0, 24) }));
+    .map((c, i) => ({ id: `tc:${i + 1}`, title: companyName(c, lang).slice(0, 24) }));
   rows.push({ id: "tc:other", title: x.other });
   return { type: "list", button: x.button, sectionTitle: x.section, rows };
+}
+
+/** A company's name in the chat language. */
+export function companyName(c: Pick<TransportCompany, "name_ar" | "name_fr">, lang: "ar" | "fr"): string {
+  if (lang === "fr") return c.name_fr?.trim() || placeNameFor(c.name_ar, "fr");
+  return c.name_ar;
 }

@@ -511,6 +511,117 @@ const DISTRICT_ALIASES: Array<[string, string]> = [
   ["تيارت", "تيارت"], ["teyarett", "تيارت"], ["teyaret", "تيارت"],
 ];
 
+// ------------------------------------------------------ place names, ar ⇄ fr
+
+/** The interior wilayas in French (keys = INTERIOR_FALLBACK). */
+const WILAYA_FR: Record<string, string> = {
+  "آدرار": "Adrar",
+  "لعصابة": "Assaba",
+  "لبراكنة": "Brakna",
+  "داخلت نواذيبو": "Dakhlet Nouadhibou",
+  "كوركول": "Gorgol",
+  "كيدي ماغا": "Guidimakha",
+  "الحوض الشرقي": "Hodh Ech Chargui",
+  "الحوض الغربي": "Hodh El Gharbi",
+  "إينشيري": "Inchiri",
+  "تكانت": "Tagant",
+  "تيرس زمور": "Tiris Zemmour",
+  "الترارزة": "Trarza",
+  "نواكشوط": "Nouakchott",
+};
+
+/** Interior towns (moughataas) in French (Arabic spellings of INTERIOR_FALLBACK). */
+const TOWN_FR: Record<string, string> = {
+  "أطار": "Atar", "أوجفت": "Aoujeft", "شنقيط": "Chinguetti", "وادان": "Ouadane",
+  "كيفة": "Kiffa", "باركيول": "Barkéol", "بومديد": "Boumdeid", "كرو": "Guérou", "كنكوصة": "Kankossa",
+  "ألاك": "Aleg", "بابابي": "Bababé", "بوكي": "Boghé", "امبان": "M'Bagne", "مقطع لحجار": "Magta-Lahjar",
+  "نواذيبو": "Nouadhibou", "الشامي": "Chami",
+  "كيهيدي": "Kaédi", "لكصيبة": "Lexeiba", "امبود": "M'Bout", "مقامة": "Maghama", "مونكل": "Monguel",
+  "سيلبابي": "Sélibaby", "غابو": "Ghabou", "ولد ينجه": "Ould Yengé", "ونبو": "Wompou",
+  "النعمة": "Néma", "عدل بكرو": "Adel Bagrou", "أمرج": "Amourj", "باسكنو": "Bassikounou", "جكني": "Djiguenni",
+  "انبيكت لحواش": "Nbeiket Lahwach", "ولاتة": "Oualata", "تمبدغة": "Timbédra",
+  "العيون": "Aïoun", "كوبني": "Kobenni", "تامشكط": "Tamchekett", "الطينطان": "Tintane", "الطويل": "Touil",
+  "أكجوجت": "Akjoujt", "بنشاب": "Bennichab",
+  "تجكجة": "Tidjikja", "المجرية": "Moudjeria", "تيشيت": "Tichit",
+  "ازويرات": "Zouérate", "أفديرك": "F'Dérik", "بير أم اكرين": "Bir Moghrein",
+  "روصو": "Rosso", "بوتلميت": "Boutilimit", "كرمسين": "Keur Macène", "المذرذرة": "Méderdra",
+  "واد الناقة": "Ouad Naga", "اركيز": "R'Kiz", "تكند": "Tékane",
+};
+
+/**
+ * Transport companies in French when the row has no name_fr (table
+ * transport_companies). The owner can set the official name in name_fr.
+ */
+export const TRANSPORT_FR: Record<string, string> = {
+  "الأمانة للنقل": "Amana Transport",
+  "التيسير للنقل": "Taysir Transport",
+  "ساليمة فوياج": "Salima Voyages",
+  "سونف": "SONEF",
+  "STM": "STM",
+};
+
+/** Every known place / company: normalized Arabic or French spelling → [ar, fr]. */
+const PLACE_PAIRS: Map<string, [string, string]> = (() => {
+  const map = new Map<string, [string, string]>();
+  const add = (ar: string, fr: string, extra: string[] = []) => {
+    for (const n of [ar, fr, ...extra]) {
+      const k = normalizeArabic(n);
+      if (k && !map.has(k)) map.set(k, [ar, fr]);
+    }
+  };
+  TEXTS.ar.districts.forEach((ar, i) => add(ar, TEXTS.fr.districts[i]));
+  for (const [alias, ar] of DISTRICT_ALIASES) {
+    const i = TEXTS.ar.districts.indexOf(ar);
+    if (i >= 0) add(ar, TEXTS.fr.districts[i], [alias]);
+  }
+  // Hassaniya / short spellings: «اترارزة», «ترارزة», «العصابة», «البراكنة», «نواذيبو».
+  const article = (w: string) =>
+    w.startsWith("ال") ? [w.slice(2), `ا${w.slice(2)}`] : w.startsWith("ل") ? [`ا${w}`, `ال${w.slice(1)}`] : [];
+  for (const [ar, fr] of Object.entries(WILAYA_FR)) add(ar, fr, ar === "داخلت نواذيبو" ? [] : article(ar));
+  for (const [ar, fr] of Object.entries(TOWN_FR)) add(ar, fr);
+  for (const [ar, fr] of Object.entries(TRANSPORT_FR)) add(ar, fr);
+  // Latin spellings already on the interior list (Kaedi, Nema, Zouerat…).
+  for (const towns of Object.values(INTERIOR_FALLBACK)) {
+    for (const t of towns) if (/^[a-z]/i.test(t)) {
+      const hit = map.get(normalizeArabic(t)) ?? [...map.values()].find(([, fr]) => normalizeArabic(fr.normalize("NFD").replace(/\p{M}/gu, "")) === normalizeArabic(t));
+      if (hit) add(hit[0], hit[1], [t]);
+    }
+  }
+  return map;
+})();
+
+/** A known place / company name in the given language, else the name unchanged. */
+export function placeNameFor(name: string | null | undefined, lang: Lang): string {
+  const raw = (name ?? "").trim();
+  const hit = PLACE_PAIRS.get(normalizeArabic(raw));
+  return hit ? hit[lang === "fr" ? 1 : 0] : raw;
+}
+
+/**
+ * An area text with its known place names in the given language: each part
+ * («تفرغ زينة - قرب المسجد», «الترارزة - روصو»…) is translated when it is, or
+ * starts with, a known name; the rest stays as the customer wrote it.
+ */
+export function localizeArea(text: string | null | undefined, lang: Lang): string {
+  const s = (text ?? "").trim();
+  if (!s) return s;
+  return s
+    .split(/(\s*[-–،,|/]\s*)/)
+    .map((part) => {
+      if (/^\s*[-–،,|/]\s*$/.test(part) || !part.trim()) return part;
+      const whole = PLACE_PAIRS.get(normalizeArabic(part));
+      if (whole) return whole[lang === "fr" ? 1 : 0];
+      // A known name followed by more words: the longest known prefix.
+      const words = part.trim().split(/\s+/);
+      for (let n = Math.min(words.length - 1, 4); n >= 1; n--) {
+        const hit = PLACE_PAIRS.get(normalizeArabic(words.slice(0, n).join(" ")));
+        if (hit) return [hit[lang === "fr" ? 1 : 0], ...words.slice(n)].join(" ");
+      }
+      return part;
+    })
+    .join("");
+}
+
 /**
  * The customer's place from what they said: a Nouakchott district (or
  * «نواكشوط»), an interior wilaya / town (or «الداخل»), else null (unknown:
@@ -680,7 +791,7 @@ export function confirmSummaryText(o: OrderBrief, nowMs: number, reminder: 0 | 1
     lines.push(...interiorLines(o, lang));
     lines.push(`🚚 ${x.interiorDelivery}`, "", `⚠️ ${x.interiorNotice}`);
   } else {
-    if (o.delivery_area) lines.push(`📍 ${o.delivery_area}`);
+    if (o.delivery_area) lines.push(`📍 ${localizeArea(o.delivery_area, lang)}`);
     lines.push(`🚚 ${x.deliveryFree(deliveryTimeText(nowMs, false, lang))}`);
   }
   lines.push("", x.pressConfirm);
@@ -699,10 +810,11 @@ export function interiorLines(
 ): string[] {
   const x = t(lang);
   const out: string[] = [];
-  if (o.delivery_wilaya?.trim()) out.push(`🗺️ ${x.wilaya}: ${o.delivery_wilaya.trim()}`);
-  if (o.delivery_moughataa?.trim()) out.push(`📍 ${x.moughataa}: ${o.delivery_moughataa.trim()}`);
-  if (!out.length && o.delivery_area?.trim()) out.push(`📍 ${o.delivery_area.trim()}`);
-  if (o.transport_company?.trim()) out.push(`🚌 ${x.transportCompany}: ${o.transport_company.trim()}`);
+  // Place and company names in the reader's language (a French chat sees «Trarza», an agent «الترارزة»).
+  if (o.delivery_wilaya?.trim()) out.push(`🗺️ ${x.wilaya}: ${placeNameFor(o.delivery_wilaya, lang)}`);
+  if (o.delivery_moughataa?.trim()) out.push(`📍 ${x.moughataa}: ${localizeArea(o.delivery_moughataa, lang)}`);
+  if (!out.length && o.delivery_area?.trim()) out.push(`📍 ${localizeArea(o.delivery_area, lang)}`);
+  if (o.transport_company?.trim()) out.push(`🚌 ${x.transportCompany}: ${placeNameFor(o.transport_company, lang)}`);
   return out;
 }
 
@@ -871,7 +983,7 @@ export function offerText(
     agentHeader(o, false),
     "*طلب جديد للتوصيل* 📦",
     `المنتج: ${o.product_name}${o.quantity > 1 ? ` × ${o.quantity}` : ""}`,
-    `الوجهة: ${withoutInteriorPrefix(o.delivery_area) || "غير محددة"}${interior ? " (داخل البلاد — تسليم للمحطة)" : ""}`,
+    `الوجهة: ${localizeArea(withoutInteriorPrefix(o.delivery_area), "ar") || "غير محددة"}${interior ? " (داخل البلاد — تسليم للمحطة)" : ""}`,
     ...(interior ? interiorLines({ ...o, delivery_area: null }) : []),
   ].join("\n");
 }
@@ -888,14 +1000,14 @@ export function detailsText(o: AgentOrder, heading = "*تفاصيل الطلب* 
     // Interior orders: wilaya / moughataa / company lines below replace the raw area and address.
     ...(interior
       ? []
-      : [`📍 ${o.delivery_area ?? "—"}${o.delivery_address && o.delivery_address !== o.delivery_area ? ` — ${o.delivery_address}` : ""}`]),
+      : [`📍 ${localizeArea(o.delivery_area, "ar") || "—"}${o.delivery_address && o.delivery_address !== o.delivery_area ? ` — ${o.delivery_address}` : ""}`]),
     `📦 ${o.product_name} × ${o.quantity}`,
   ];
   for (const i of o.upsell_items ?? []) if (i.name_ar) lines.push(`➕ ${i.name_ar} × ${i.quantity ?? 1}`);
   lines.push(`💰 ${fmtAmount(Number(o.total_price))} أوقية`);
   if (interior) {
     lines.push(...interiorLines({ ...o, delivery_area: null }));
-    const company = o.transport_company?.trim();
+    const company = o.transport_company?.trim() ? placeNameFor(o.transport_company, "ar") : "";
     if (!company) lines.push("🚌 شركة النقل: غير محددة، اتصل بالزبون لتحديدها");
     lines.push(
       "⚠️ طلب داخل البلاد، الدفع ليس عند الاستلام:",
