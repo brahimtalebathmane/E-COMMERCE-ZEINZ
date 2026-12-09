@@ -110,5 +110,5 @@ test("YCloud payloads: copy_code button on send, COPY_CODE button on create", as
   assert.equal(def.category, "MARKETING");
   assert.equal(def.language, "ar");
   assert.deepEqual(def.components[0].example, { body_text: [["33713957"]] });
-  assert.deepEqual(def.components[1], { type: "BUTTONS", buttons: [{ type: "COPY_CODE", example: "33713957" }] });
+  assert.deepEqual(def.components[1], { type: "BUTTONS", buttons: [{ type: "COPY_CODE", example: ["33713957"] }] });
 });

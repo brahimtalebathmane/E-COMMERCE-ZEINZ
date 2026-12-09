@@ -628,7 +628,7 @@ export function createYCloudProvider(config: YCloudConfig): WhatsAppProvider {
       components.push(body);
       if (def.footer) components.push({ type: "FOOTER", text: def.footer });
       const buttons: Json[] = [];
-      if (def.copyCodeExample) buttons.push({ type: "COPY_CODE", example: def.copyCodeExample });
+      if (def.copyCodeExample) buttons.push({ type: "COPY_CODE", example: [def.copyCodeExample] });
       for (const text of def.quickReplies ?? []) buttons.push({ type: "QUICK_REPLY", text });
       if (buttons.length) components.push({ type: "BUTTONS", buttons });
       const res = await doFetch(`${apiBase}/whatsapp/templates`, {
