@@ -26,6 +26,8 @@ export type AutoMessage = {
   fallbackText?: string;
   /** Used only when WhatsApp says the 24 h window is closed. */
   template?: TemplateMessage | null;
+  /** The window is known to be closed: send the template at once (no text attempt). */
+  templateFirst?: boolean;
   purpose: string;
   externalId?: string;
   extraRaw?: Record<string, unknown>;
@@ -53,7 +55,11 @@ export async function autoSend(m: AutoMessage, settings: AutomationSettings, dep
   let r: SendResult | null = null;
   let via: "interactive" | "text" | "template" = "text";
   let text = m.text;
-  if (m.interactive && deps.provider.sendInteractive && validInteractive(m.interactive, m.text)) {
+  if (m.templateFirst && m.template && deps.provider.sendTemplate) {
+    // Same path as a 131047 answer, without the doomed text attempt.
+    r = { ok: false, errorCode: "131047", errorMessage: "window closed (known)", retryable: false, windowClosed: true };
+  }
+  if (!r && m.interactive &&deps.provider.sendInteractive && validInteractive(m.interactive, m.text)) {
     r = await deps.provider.sendInteractive(m.to, { ...m.interactive, body: m.text } as InteractiveMessage, { externalId: m.externalId });
     via = "interactive";
     if (!r.ok && !r.windowClosed) {

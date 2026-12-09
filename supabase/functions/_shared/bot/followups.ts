@@ -25,6 +25,7 @@ import {
   confirmQuestionBody,
   encodePayload,
   mayAutoSend,
+  phoneKey,
   type AutomationSettings,
 } from "../automation/logic.ts";
 import { areaRows } from "../automation/customer.ts";
@@ -239,6 +240,11 @@ export async function runFollowups(deps: FollowupDeps, limit = FOLLOWUP_LIMIT): 
 
   for (const c of batch.candidates) {
     const now = deps.now();
+    // The owner's report number is never followed up as a customer.
+    if (auto.owner_report_phone && phoneKey(c.wa_id) === phoneKey(auto.owner_report_phone)) {
+      skip("owner");
+      continue;
+    }
     const g = gate(settings, { ...c, wa_id: c.wa_id ?? "" } as never, now);
     if (!g.ok) {
       skip(g.reason);

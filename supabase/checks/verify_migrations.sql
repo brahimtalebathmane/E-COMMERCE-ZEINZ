@@ -611,11 +611,14 @@ with c(num, file, kind, obj, detail, extra) as (values
   ('112','112_prod_catchup_reply_context_interior_phone.sql','trigger','trg_orders_parse_interior',null,null),
   ('112','112_prod_catchup_reply_context_interior_phone.sql','trigger','trg_orders_interior_transport_fee',null,null),
   ('112','112_prod_catchup_reply_context_interior_phone.sql','column','products','interior_transport_fee',null),
-  ('112','112_prod_catchup_reply_context_interior_phone.sql','anon_no_exec','public.wa_bot_run_context(uuid, integer, boolean)',null,null)
+  ('112','112_prod_catchup_reply_context_interior_phone.sql','anon_no_exec','public.wa_bot_run_context(uuid, integer, boolean)',null,null),
+  ('114','114_daily_report_ad_spend_catchup.sql','fn_body','automation_daily_report_v2',null,'%''ad_spend'', round(s.ad_spend, 2)%'),
+  ('114','114_daily_report_ad_spend_catchup.sql','anon_no_exec','public.automation_daily_report_v2(date)',null,null)
 ),
 notes(file, note) as (values
   ('004_product_whatsapp_e164.sql', 'Was deleted from the repo; restored from git 2026-10-06.'),
   ('013_meta_initiate_checkout.sql', 'Was deleted from the repo; restored from git 2026-10-06.'),
+  ('114_daily_report_ad_spend_catchup.sql', 'Catch-up file: made by hand in production first — never run it there.'),
   ('015_lock_brand_identity.sql', 'Trigger missing is expected and deliberate — NEVER re-run this file (see MIGRATIONS_LOG.md).'),
   ('069_orders_country_id_not_null.sql', 'Keeps the autofill safety net permanently; the log should stay empty for orders after 2026-10-07 01:54 UTC.'),
   ('005_form_fields_required_backfill.sql', 'Data-only on products.form_fields, which 008 dropped — cannot be verified.'),

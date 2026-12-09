@@ -486,3 +486,31 @@ export function computeBackfillWindow(productCreatedAtIso: string): { sinceISODa
   const sinceISODate = createdKey > capKey ? createdKey : capKey;
   return { sinceISODate, untilISODate: todayKey };
 }
+
+/**
+ * The owner's nightly report (wa-bot, /api/cron/ad-spend-sync): one day,
+ * fetched from Meta now (no TTL) — every product with a linked campaign or ad
+ * set, plus the account total (`ad_account_spend_daily`, which the report
+ * subtracts from the profit). Same sync as the analytics page, for that day only.
+ */
+export async function syncAdSpendForDay(
+  supabase: SupabaseClient,
+  day: string,
+): Promise<{ ok: true; products: number; accountAmount: number | null } | { ok: false; error: string }> {
+  const { data: products, error } = await supabase.from("products").select("id");
+  if (error) return { ok: false, error: error.message };
+  const linksRes = await loadAdLinks(supabase, (products ?? []).map((p) => String(p.id)));
+  if (!linksRes.ok) return { ok: false, error: linksRes.error };
+  const productIds = linkedProductIds(linksRes.links);
+  if (productIds.length > 0) {
+    // Also writes the account total for the day.
+    const r = await syncProductAdSpend(supabase, { productIds, sinceISODate: day, untilISODate: day });
+    if (!r.ok) return { ok: false, error: r.error };
+  } else {
+    const accountErr = await syncAccountSpendOnly(supabase, { sinceISODate: day, untilISODate: day });
+    if (accountErr) return { ok: false, error: accountErr };
+  }
+  const { data: rows } = await supabase.from("ad_account_spend_daily").select("amount").eq("date", day);
+  const accountAmount = rows && rows.length ? rows.reduce((n, r) => n + Number(r.amount ?? 0), 0) : null;
+  return { ok: true, products: productIds.length, accountAmount };
+}

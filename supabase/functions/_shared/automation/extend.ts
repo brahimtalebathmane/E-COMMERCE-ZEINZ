@@ -4,7 +4,7 @@
  */
 import { handleAgentMessage, notifyPriceUpdate, resendOrder, runDispatchTick, runPostponedDue, type AgentDeps } from "./agents.ts";
 import { createNegotiation } from "./negotiation.ts";
-import { runReportTick } from "./report.ts";
+import { handleOwnerMessage, isOwnerPhone, runReportTick } from "./report.ts";
 import type { AutomationRuntime } from "./runtime.ts";
 
 export function extendAutomation(base: AutomationRuntime): Partial<AutomationRuntime> {
@@ -16,6 +16,11 @@ export function extendAutomation(base: AutomationRuntime): Partial<AutomationRun
     engine: {
       ...base.engine,
       negotiation: base.db ? createNegotiation(base.db, base.settings, base.customer.log) : null,
+      // The owner's report number is never a customer: no bot run; a tap on «عرض التقرير» gets the report.
+      owner: {
+        is: async (waId) => isOwnerPhone(await base.settings(), waId),
+        handle: async (input) => handleOwnerMessage(input, await base.settings(), { ...base.customer, siteUrl: base.siteUrl, db: base.db }),
+      },
     },
     handlers: {
       ...base.handlers,
@@ -31,7 +36,7 @@ export function extendAutomation(base: AutomationRuntime): Partial<AutomationRun
       { name: "dispatch", run: (settings) => runDispatchTick(settings, agentDeps) },
       // Section 7b: always on (staff postponements too); the push is claimed once.
       { name: "postponed", run: (settings) => runPostponedDue(settings, agentDeps) },
-      { name: "report", run: (settings) => runReportTick(settings, { ...base.customer, siteUrl: base.siteUrl }) },
+      { name: "report", run: (settings) => runReportTick(settings, { ...base.customer, siteUrl: base.siteUrl, db: base.db }) },
     ],
   };
 }
