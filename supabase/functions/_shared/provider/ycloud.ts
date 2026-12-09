@@ -546,6 +546,14 @@ export function createYCloudProvider(config: YCloudConfig): WhatsAppProvider {
           components.push({ type: "button", sub_type: "quick_reply", index: String(index), parameters: [{ type: "payload", payload }] });
         }
       });
+      if (t.copyCode?.code) {
+        components.push({
+          type: "button",
+          sub_type: "copy_code",
+          index: String(t.copyCode.index ?? 0),
+          parameters: [{ type: "coupon_code", coupon_code: t.copyCode.code }],
+        });
+      }
       const template: Json = { name: t.name, language: { code: t.language, policy: "deterministic" } };
       if (components.length) template.components = components;
       return send(to, { type: "template", template }, opts);
@@ -619,9 +627,10 @@ export function createYCloudProvider(config: YCloudConfig): WhatsAppProvider {
       if (def.bodyExamples.length) body.example = { body_text: [def.bodyExamples] };
       components.push(body);
       if (def.footer) components.push({ type: "FOOTER", text: def.footer });
-      if (def.quickReplies?.length) {
-        components.push({ type: "BUTTONS", buttons: def.quickReplies.map((text) => ({ type: "QUICK_REPLY", text })) });
-      }
+      const buttons: Json[] = [];
+      if (def.copyCodeExample) buttons.push({ type: "COPY_CODE", example: def.copyCodeExample });
+      for (const text of def.quickReplies ?? []) buttons.push({ type: "QUICK_REPLY", text });
+      if (buttons.length) components.push({ type: "BUTTONS", buttons });
       const res = await doFetch(`${apiBase}/whatsapp/templates`, {
         method: "POST",
         headers: { "X-API-Key": config.apiKey, "Content-Type": "application/json", Accept: "application/json" },

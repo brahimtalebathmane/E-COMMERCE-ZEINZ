@@ -35,6 +35,7 @@ import { buildFacts, buildHistory, buildSystem, detectLanguage, imagesToShow, is
 import { cleanReply, replyProblem } from "./reply-check.ts";
 import { adProductId, normalizeForMatch, productMentioned, productMessageNames } from "./rules-text.ts";
 import { CANCEL_TOOL, TOOLS, ToolRunner, VIDEO_TOOL, type ToolEffects } from "./tools.ts";
+import { PAYMENT_TOOL, sendPaymentNumber } from "./payment-number.ts";
 import type {
   AppClient,
   BotContext,
@@ -77,7 +78,8 @@ export type Log = (message: string, fields?: Record<string, unknown>) => void;
 export type BotDeps = {
   store: BotStore;
   model: ModelClient;
-  provider: Pick<WhatsAppProvider, "sendText" | "sendImage"> & Partial<Pick<WhatsAppProvider, "typing" | "sendInteractive">>;
+  provider: Pick<WhatsAppProvider, "sendText" | "sendImage"> &
+    Partial<Pick<WhatsAppProvider, "typing" | "sendInteractive" | "sendTemplate" | "listTemplates" | "createTemplate">>;
   app: AppClient;
   sleep: (ms: number) => Promise<void>;
   now: () => number;
@@ -762,6 +764,8 @@ async function lockedRun(
   const messages: Anthropic.MessageParam[] = [...history, { role: "system", content: buildFacts(conv, language, deps.now(), extras) }];
   // Section 6 (2026-12-04): send_transport_list attaches the wilaya's companies as a list to the reply.
   let transportList: InteractiveSpec | null = null;
+  /** send_payment_number: the number (copy button) goes right after the reply. */
+  let paymentAsked = false;
   const transportCompanies = deps.store.transportCompanies?.bind(deps.store) ?? null;
   const tools = new ToolRunner({
     dryRun: false,
@@ -776,6 +780,16 @@ async function lockedRun(
     noReplyRefusal: () => noReplyRefusal(pending, firstContact, (ctx.orders ?? []).some((o) => o.status !== "cancelled")),
     extraTool: negotiation ? { name: negotiation.tool.name, run: (input) => negotiation.run(convId, conv.area ?? null, input) } : null,
     extraTools: [
+      {
+        name: PAYMENT_TOOL.name,
+        run: async () => {
+          paymentAsked = true;
+          return {
+            ok: true,
+            result: "Our payment number (with a copy button) is sent right after your reply. Write your reply without the number and without the list of payment apps.",
+          };
+        },
+      },
       ...(transportCompanies
         ? [
             {
@@ -847,7 +861,7 @@ async function lockedRun(
       settings,
       system: buildSystem(negotiation ? negotiation.rulesPatch(rules, auto) : rules, ctx.products),
       messages,
-      tools: [...TOOLS, ...(negotiation ? [negotiation.tool] : []), ...(cancelHooks ? [CANCEL_TOOL] : []), ...(videoHooks ? [VIDEO_TOOL] : []), ...(transportCompanies ? [TRANSPORT_TOOL] : [])],
+      tools: [...TOOLS, PAYMENT_TOOL, ...(negotiation ? [negotiation.tool] : []), ...(cancelHooks ? [CANCEL_TOOL] : []), ...(videoHooks ? [VIDEO_TOOL] : []), ...(transportCompanies ? [TRANSPORT_TOOL] : [])],
     },
     tools,
     { ...deps, model },
@@ -981,6 +995,18 @@ async function lockedRun(
           }
         : null,
     });
+  }
+  // send_payment_number: the template with the copy button, else the rules' «أرقام الدفع» text.
+  if (paymentAsked && !sent.error) {
+    const pay = await sendPaymentNumber(conv, language, ctx.rules, runId, deps).catch((e) => ({
+      ok: false,
+      channel: null,
+      messageId: null,
+      error: errorText(e),
+    }));
+    if (pay.messageId) sent = { ...sent, messageIds: [...sent.messageIds, pay.messageId] };
+    if (pay.ok) deps.log("bot: payment number sent", { conversationId: convId, channel: pay.channel });
+    else deps.log("bot: payment number not sent", { conversationId: convId, error: pay.error });
   }
   // Section 5: the cancel question goes right after the reply (the cancellation happens only on the tap).
   if (cancelAsked && cancelHooks && !sent.error) {

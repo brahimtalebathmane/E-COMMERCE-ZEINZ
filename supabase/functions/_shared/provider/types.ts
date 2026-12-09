@@ -148,6 +148,8 @@ export type TemplateMessage = {
   headerImageUrl?: string | null;
   /** Payloads for the template's quick-reply buttons, by button index (0, 1, …). */
   quickReplyPayloads?: string[];
+  /** The value of the template's COPY_CODE button ("copy code"), with that button's index (default 0). */
+  copyCode?: { code: string; index?: number } | null;
 };
 
 /** WhatsApp interactive message: up to 3 reply buttons, or a list of up to 10 rows. */
@@ -195,6 +197,8 @@ export type TemplateDefinition = {
   bodyExamples: string[];
   footer?: string | null;
   quickReplies?: string[];
+  /** A COPY_CODE button (WhatsApp sets its text), with a sample code. MARKETING only. */
+  copyCodeExample?: string | null;
 };
 
 export type CreateTemplateResult =
