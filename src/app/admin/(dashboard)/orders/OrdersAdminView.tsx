@@ -98,6 +98,21 @@ function dayKey(date: Date): string {
   return DAY_KEY_FORMATTER.format(date);
 }
 
+const SHORT_DAY_FORMATTER = new Intl.DateTimeFormat("ar", {
+  timeZone: OPS_TIME_ZONE,
+  day: "numeric",
+  month: "numeric",
+});
+
+/** Delivery time for a badge: "14:32", or "10/12 14:32" when delivered on another day than ordered. */
+function deliveredTimeLabel(shippedAt: string | null | undefined, orderedAt: string | null | undefined): string | null {
+  const shipped = safeDate(shippedAt);
+  if (!shipped) return null;
+  const ordered = safeDate(orderedAt);
+  const time = TIME_FORMATTER.format(shipped);
+  return ordered && dayKey(ordered) === dayKey(shipped) ? time : `${SHORT_DAY_FORMATTER.format(shipped)} ${time}`;
+}
+
 const UNKNOWN_DAY_KEY = "__unknown__";
 
 /** `dayKey` for a raw DB value, with a safe bucket for invalid dates. */
@@ -199,14 +214,30 @@ const OrderStatusBadge = memo(function OrderStatusBadge({
 });
 
 /** Automation F: the delivery agent progress, with the agent who holds the order. */
-const DeliveryBadge = memo(function DeliveryBadge({ state, agent }: { state?: string | null; agent: string | null }) {
-  if (!state) return null;
+const DeliveryBadge = memo(function DeliveryBadge({
+  state,
+  agent,
+  deliveredAt,
+}: {
+  state?: string | null;
+  agent: string | null;
+  /** Shown as "· 14:32" on a delivered order (or alone when the order is shipped without an agent state). */
+  deliveredAt?: string | null;
+}) {
+  if (!state) {
+    return deliveredAt ? (
+      <AdminBadge hue="emerald" size="sm">
+        <span dir="ltr">🕒 {deliveredAt}</span>
+      </AdminBadge>
+    ) : null;
+  }
   const label = DELIVERY_STATE_LABEL[state] ?? state;
   const hue = state === "delivered" ? "emerald" : state === "cancelled" ? "red" : state === "offered" ? "amber" : "sky";
   return (
     <AdminBadge hue={hue} size="sm">
       🛵 {label}
       {agent ? ` — ${agent}` : ""}
+      {state === "delivered" && deliveredAt ? <span dir="ltr">{` · ${deliveredAt}`}</span> : null}
     </AdminBadge>
   );
 });
@@ -1142,7 +1173,11 @@ export function OrdersAdminView({
                         <div className="flex flex-wrap items-center gap-2">
                           <OrderStatusBadge status={o.status} />
                           {o.source === "manual" ? <ManualSaleBadge /> : null}
-                          <DeliveryBadge state={o.delivery_state} agent={o.treasury_parties?.name ?? null} />
+                          <DeliveryBadge
+                            state={o.delivery_state}
+                            agent={o.treasury_parties?.name ?? null}
+                            deliveredAt={o.status === "shipped" ? deliveredTimeLabel(o.shipped_at, o.ordered_at) : null}
+                          />
                           {o.status === "confirmed" ? <CustomerLanguageBadge language={orderLanguage(o)} /> : null}
                           {canResendToAgents(o.status, o.delivery_state) ? (
                             <ResendToAgentsButton
@@ -1237,7 +1272,11 @@ export function OrdersAdminView({
                         <div className="flex flex-wrap items-center gap-2">
                           <OrderStatusBadge status={o.status} />
                           {o.source === "manual" ? <ManualSaleBadge /> : null}
-                          <DeliveryBadge state={o.delivery_state} agent={o.treasury_parties?.name ?? null} />
+                          <DeliveryBadge
+                            state={o.delivery_state}
+                            agent={o.treasury_parties?.name ?? null}
+                            deliveredAt={o.status === "shipped" ? deliveredTimeLabel(o.shipped_at, o.ordered_at) : null}
+                          />
                           {o.status === "confirmed" ? <CustomerLanguageBadge language={orderLanguage(o)} /> : null}
                           {canResendToAgents(o.status, o.delivery_state) ? (
                             <ResendToAgentsButton
