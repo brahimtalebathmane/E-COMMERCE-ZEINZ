@@ -109,6 +109,11 @@ export type EngineAutomation = {
   video?: {
     send: (input: { conversationId: string; productId: string; to: { phone: string | null; userId: string | null }; language: string | null }) => Promise<{ ok: boolean; result: string }>;
   } | null;
+  /** automation_settings.owner_report_phone: never answered by the bot; handle() serves the report button. */
+  owner?: {
+    is: (waId: string | null) => Promise<boolean>;
+    handle: (input: { conversationId: string; messageId: string | null }) => Promise<string>;
+  } | null;
 };
 
 export type NegotiationHooks = {
@@ -592,6 +597,15 @@ export async function runBot(input: RunInput, deps: BotDeps, prefetched?: BotLat
   const first = prefetched !== undefined ? prefetched : await deps.store.latest(convId);
   mark("gate_ms");
   if (!first?.settings) return skip("no_conversation");
+  // The owner's report number: no bot run, no needs_attention; the message stays in the inbox.
+  const owner = deps.automation?.owner;
+  if (owner && (await owner.is(first.conversation.wa_id).catch(() => false))) {
+    if (input.messageId && !input.retryFallback) {
+      const outcome = await owner.handle({ conversationId: convId, messageId: input.messageId }).catch((e) => `failed: ${errorText(e)}`);
+      deps.log("bot: owner message", { conversationId: convId, outcome });
+    }
+    return skip("owner");
+  }
   const g1 = gate(first.settings, first.conversation, started);
   if (!g1.ok) return skip(g1.reason);
   if (input.sentAt && started - Date.parse(input.sentAt) > MAX_MESSAGE_AGE_MS) return skip("too_old");

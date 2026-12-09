@@ -252,6 +252,8 @@ export interface AppClient {
   setPrice?(input: { orderId: string; total: number; agentId?: string | null; source: "agent" | "bot" }): Promise<{ ok: boolean; error?: string }>;
   /** Automation: a push to the team (OneSignal, like every admin push). */
   alert?(input: { title: string; body: string; orderId?: string | null; conversationId?: string | null; kind?: string | null }): Promise<void>;
+  /** Report: refreshes ad_account_spend_daily for the day from Meta (/api/cron/ad-spend-sync). */
+  syncAdSpend?(day: string): Promise<{ ok: boolean; error?: string }>;
 }
 
 export type OrderActionInput = {

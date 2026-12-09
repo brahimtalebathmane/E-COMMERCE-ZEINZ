@@ -19,6 +19,8 @@
  *             fallback text in the last 24 h (see retry-fallbacks.ts)
  *   payment_template { create? } → 200 { templates, created }: status of "zeina_payment_number"
  *             (ar/fr); create submits the missing languages to WhatsApp (see payment-number.ts)
+ *   report_template { create? } → 200 { templates, created }: status of the owner's report template
+ *             "zeina_daily_report" (ar); create submits it to WhatsApp (see automation/report.ts)
  *   payment_number_send { conversation_id, language? } → 200 { ok, channel, error }: sends the
  *             payment number to that chat as the bot's send_payment_number tool does
  */
@@ -28,6 +30,7 @@ import { runFollowups, type FollowupDeps } from "./followups.ts";
 import { RETRY_MAX, retryCandidates, retryFallbacks } from "./retry-fallbacks.ts";
 import type { ConfirmedUpsellResult } from "./upsell.ts";
 import { ensurePaymentTemplate, sendPaymentNumber } from "./payment-number.ts";
+import { ensureReportTemplate } from "../automation/report.ts";
 
 export type BotHandlerDeps = {
   /** True only for our own backend (webhook, Next.js server). */
@@ -118,7 +121,11 @@ export async function handleBotRequest(req: Request, deps: BotHandlerDeps): Prom
       latest = undefined;
       bot.log("bot: gate read failed, the run reads it again", { conversationId, error: e instanceof Error ? e.message : String(e) });
     }
-    const g = latest?.settings ? gate(latest.settings, latest.conversation, bot.now()) : null;
+    let g = latest?.settings ? gate(latest.settings, latest.conversation, bot.now()) : null;
+    // The owner's report number: the run skips it; "opted_out" keeps the webhook from showing "typing…" there.
+    if (latest?.conversation && bot.automation?.owner && (await bot.automation.owner.is(latest.conversation.wa_id).catch(() => false))) {
+      g = { ok: false, reason: "opted_out" };
+    }
     deps.waitUntil(
       runBot({ conversationId, messageId, sentAt, typingSent, ...(unavailable ? { unavailable } : {}) }, bot, latest)
         .then((r: RunResult) => bot.log("bot: run finished", { conversationId, outcome: r.outcome, reason: r.reason ?? null, runId: r.runId ?? null }))
@@ -248,6 +255,22 @@ export async function handleBotRequest(req: Request, deps: BotHandlerDeps): Prom
         body.create === true,
       );
       bot.log("bot: payment template", { create: body.create === true, ...r });
+      return json(200, { ok: true, ...r });
+    } catch (e) {
+      return json(502, { error: e instanceof Error ? e.message : String(e) });
+    }
+  }
+
+  if (body.action === "report_template") {
+    // The owner's daily-report template (zeina_daily_report, ar); create: true submits it if missing.
+    const { listTemplates, createTemplate } = bot.provider;
+    if (!listTemplates || !createTemplate) return json(501, { error: "provider cannot manage templates" });
+    try {
+      const r = await ensureReportTemplate(
+        { listTemplates: listTemplates.bind(bot.provider), createTemplate: createTemplate.bind(bot.provider) },
+        body.create === true,
+      );
+      bot.log("report: template", { create: body.create === true, ...r });
       return json(200, { ok: true, ...r });
     } catch (e) {
       return json(502, { error: e instanceof Error ? e.message : String(e) });

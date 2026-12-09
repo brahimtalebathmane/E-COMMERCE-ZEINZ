@@ -79,6 +79,23 @@ export function createAppClient(opts: { baseUrl: string; serviceKey: string; fet
         return { ok: false, status: 0, detail: e instanceof Error ? e.message : String(e) };
       }
     },
+    async syncAdSpend(day) {
+      // Its own route (the same sync as the analytics page). 12 s at most: the tick caller (Netlify) gives up at 25 s.
+      try {
+        const res = await f(`${opts.baseUrl.replace(/\/+$/, "")}/api/cron/ad-spend-sync`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${opts.serviceKey}` },
+          body: JSON.stringify({ day }),
+          signal: AbortSignal.timeout(12_000),
+          redirect: "error",
+        });
+        const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+        if (res.status === 200 && data.ok === true) return { ok: true };
+        return { ok: false, error: typeof data.error === "string" ? data.error : `app answered ${res.status}` };
+      } catch (e) {
+        return { ok: false, error: e instanceof Error ? e.message : String(e) };
+      }
+    },
   };
   return client;
 }
