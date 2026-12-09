@@ -31,7 +31,7 @@ export function CustomerLanguageBadge({ language }: { language: DeliveryLanguage
 
 export const DELIVERY_STATE_LABEL: Record<string, string> = {
   offered: "معروض على المندوبين",
-  accepted: "قبله مندوب",
+  accepted: "قيد التوصيل",
   no_answer: "الزبون لم يرد",
   postponed: "مؤجل",
   delivered: "تم التسليم",

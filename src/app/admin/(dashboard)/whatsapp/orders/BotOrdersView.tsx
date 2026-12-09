@@ -37,7 +37,7 @@ function upsellLabel(row: { upsell_items?: BotOrderRow["upsell_items"] }): strin
 const STATUS_LABEL: Record<string, string> = {
   confirmed: "مؤكد",
   cancelled: "ملغى",
-  shipped: "تم الشحن",
+  shipped: "تم التسليم",
   delivered: "تم التوصيل",
   returned: "مرتجع",
 };

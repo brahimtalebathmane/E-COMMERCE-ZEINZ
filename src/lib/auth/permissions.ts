@@ -154,7 +154,7 @@ export const PERMISSION_CATALOG: PermissionMeta[] = [
     key: PERMISSIONS.confirm_orders,
     labelAr: "تأكيد الطلبات",
     shortAr: "تأكيد",
-    descriptionAr: "تغيير حالة الطلب إلى «مؤكد» أو «تم الشحن».",
+    descriptionAr: "تغيير حالة الطلب إلى «مؤكد» أو «تم التسليم».",
   },
   {
     key: PERMISSIONS.cancel_orders,
