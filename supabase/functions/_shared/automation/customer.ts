@@ -169,6 +169,8 @@ export type ButtonOutcome =
   | "cancel_already"
   | "cancel_delivered"
   | "cancel_team"
+  | "feedback_satisfied"
+  | "feedback_problem"
   | "not_ours"
   | "failed";
 
@@ -213,6 +215,8 @@ export async function handleCustomerButton(input: ButtonInput, settings: Automat
     }
     return "upsell_accepted";
   }
+
+  if (p.kind === "feedback") return customerFeedback(input, p.orderId, p.satisfied, settings, deps);
 
   if (p.kind === "cancel") return customerCancel(input, p.orderId, p.confirm, settings, deps, lang, reply);
 
@@ -269,6 +273,59 @@ export async function handleCustomerButton(input: ButtonInput, settings: Automat
   await deps.store.setConfirmState(o.id, OPEN_CONFIRM_STATES, "confirmed");
   await reply(about(TEXTS.confirmed), "confirm_answer");
   return "confirmed";
+}
+
+/**
+ * 118: «راضٍ عن الخدمة» / «عندي مشكلة» under the invoice. A problem hands the chat
+ * to the team like the bot's handoff_to_human (mode human, no end) and pushes it;
+ * «شكوى» in the reason keeps the chat with the team (wa_human_resume_due, 110).
+ */
+async function customerFeedback(
+  input: ButtonInput,
+  orderId: string,
+  satisfied: boolean,
+  settings: AutomationSettings,
+  deps: CustomerDeps,
+): Promise<ButtonOutcome> {
+  const r = await deps.store.invoiceFeedback?.(orderId, input.conversationId, satisfied ? "satisfied" : "problem");
+  if (!r) return "not_open";
+  const TEXTS = t(langOf(r.language));
+  const answer = (text: string) =>
+    autoSend(
+      {
+        to: { phone: input.waId, userId: null },
+        text,
+        purpose: "feedback_answer",
+        externalId: `btn-${input.conversationId}-${deps.now()}`,
+        extraRaw: { order_id: orderId },
+      },
+      settings,
+      deps,
+    );
+  if (satisfied) {
+    if (r.changed) await answer(TEXTS.feedbackThanks);
+    return "feedback_satisfied";
+  }
+  const code = r.code ? `#${r.code}` : `#${orderId.slice(0, 6).toUpperCase()}`;
+  // The chat first (so the sales bot never answers the description), then the push, then the reply.
+  await deps.store.patchConversation?.(input.conversationId, {
+    mode: "human",
+    human_until: null,
+    needs_attention: true,
+    attention_reason: `شكوى: الزبون لديه مشكلة بعد استلام الطلب ${code}`,
+  });
+  if (!r.changed) return "feedback_problem"; // tapped again: already reported and answered
+  await deps.app
+    .alert?.({
+      title: "شكوى زبون بعد التسليم",
+      body: `⚠️ ${code}، ${r.product_name ?? "—"}، ${r.customer_name?.trim() || "—"}: الزبون ضغط «عندي مشكلة»`,
+      orderId,
+      conversationId: input.conversationId,
+      kind: "customer_problem",
+    })
+    .catch((e) => deps.log("automation: feedback push failed", { orderId, error: e instanceof Error ? e.message : String(e) }));
+  await answer(TEXTS.feedbackAskProblem);
+  return "feedback_problem";
 }
 
 export const CUSTOMER_CANCEL_NOTE = "ألغاه الزبون عبر واتساب";

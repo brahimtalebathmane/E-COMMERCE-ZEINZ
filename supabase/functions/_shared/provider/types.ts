@@ -146,6 +146,8 @@ export type TemplateMessage = {
   bodyParams: string[];
   /** For templates whose header is an image. */
   headerImageUrl?: string | null;
+  /** 118: for templates whose header is a document (PDF). */
+  headerDocument?: { url: string; filename: string } | null;
   /** Payloads for the template's quick-reply buttons, by button index (0, 1, …). */
   quickReplyPayloads?: string[];
 };
@@ -190,6 +192,8 @@ export type TemplateDefinition = {
   category: "MARKETING" | "UTILITY";
   /** Optional image header, with a public sample image (.jpg/.jpeg/.png). */
   headerImageExampleUrl?: string | null;
+  /** 118: a document header, with a sample PDF WhatsApp can download. */
+  headerDocumentExampleUrl?: string | null;
   body: string;
   /** One sample value per body variable, in order. */
   bodyExamples: string[];
@@ -225,6 +229,8 @@ export interface WhatsAppProvider {
   sendImage(to: Recipient, imageUrl: string, caption?: string, opts?: SendOptions): Promise<SendResult>;
   /** A video (≤ 16 MB) by provider media id when there is one, else by link. */
   sendVideo?(to: Recipient, video: { url: string; mediaId?: string | null }, caption?: string, opts?: SendOptions): Promise<SendResult>;
+  /** A document (PDF) by link (only inside the 24 h window). */
+  sendDocument?(to: Recipient, document: { url: string; filename: string }, caption?: string, opts?: SendOptions): Promise<SendResult>;
   sendTemplate(to: Recipient, template: TemplateMessage, opts?: SendOptions): Promise<SendResult>;
   /** Reply buttons or a list (only inside the 24 h window). */
   sendInteractive?(to: Recipient, message: InteractiveMessage, opts?: SendOptions): Promise<SendResult>;

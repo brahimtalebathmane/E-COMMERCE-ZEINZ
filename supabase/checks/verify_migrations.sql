@@ -629,7 +629,18 @@ with c(num, file, kind, obj, detail, extra) as (values
   ('117','117_wa_upsell_delay_same_product.sql','function','wa_upsell_claim_due',null,null),
   ('117','117_wa_upsell_delay_same_product.sql','fn_body','wa_upsell_respond',null,'%quantity is no longer 1%'),
   ('117','117_wa_upsell_delay_same_product.sql','fn_body','wa_upsell_record_sent',null,'%r.quantity = 1%'),
-  ('117','117_wa_upsell_delay_same_product.sql','anon_no_exec','public.wa_upsell_claim_due(integer)',null,null)
+  ('117','117_wa_upsell_delay_same_product.sql','anon_no_exec','public.wa_upsell_claim_due(integer)',null,null),
+  -- 118
+  ('118','118_order_invoice_feedback.sql','column','orders','invoice_due_at',null),
+  ('118','118_order_invoice_feedback.sql','column','orders','invoice_number',null),
+  ('118','118_order_invoice_feedback.sql','column','orders','feedback_status',null),
+  ('118','118_order_invoice_feedback.sql','column','automation_settings','invoice_enabled_at',null),
+  ('118','118_order_invoice_feedback.sql','trigger','trg_orders_wa_invoice_on_shipped',null,null),
+  ('118','118_order_invoice_feedback.sql','trigger','trg_automation_settings_invoice_enabled_at',null,null),
+  ('118','118_order_invoice_feedback.sql','function','wa_invoice_claim_due',null,null),
+  ('118','118_order_invoice_feedback.sql','fn_body','wa_invoice_context',null,'%invoice_attempts%'),
+  ('118','118_order_invoice_feedback.sql','anon_no_exec','public.wa_invoice_claim(uuid, boolean, uuid)',null,null),
+  ('118','118_order_invoice_feedback.sql','anon_no_exec','public.wa_invoice_feedback(uuid, uuid, text)',null,null)
 ),
 notes(file, note) as (values
   ('004_product_whatsapp_e164.sql', 'Was deleted from the repo; restored from git 2026-10-06.'),

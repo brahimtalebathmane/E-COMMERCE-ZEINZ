@@ -43,6 +43,11 @@ export type AutomationSettings = {
   daily_report_hour: number;
   owner_report_phone: string | null;
   last_report_on: string | null;
+  /** 118: the invoice (PDF) and the feedback message after «تم التسليم». */
+  invoice_feedback_enabled: boolean;
+  /** 118: zeinz_order_invoice per language, e.g. { ar: "APPROVED", fr: "PENDING" }, and when it was last read. */
+  invoice_template_status: Record<string, string>;
+  invoice_template_checked_at: string | null;
   /** From bot_settings (test mode uses the bot whitelist). */
   whitelist_mode: boolean;
   whitelist_numbers: string[];
@@ -77,6 +82,9 @@ export const AUTOMATION_OFF: AutomationSettings = {
   daily_report_hour: 22,
   owner_report_phone: null,
   last_report_on: null,
+  invoice_feedback_enabled: false,
+  invoice_template_status: {},
+  invoice_template_checked_at: null,
   whitelist_mode: true,
   whitelist_numbers: [],
 };
@@ -121,6 +129,12 @@ export function readSettings(raw: unknown): AutomationSettings {
     daily_report_hour: num("daily_report_hour", 22),
     owner_report_phone: str("owner_report_phone"),
     last_report_on: str("last_report_on"),
+    invoice_feedback_enabled: bool("invoice_feedback_enabled", false),
+    invoice_template_status:
+      r.invoice_template_status && typeof r.invoice_template_status === "object" && !Array.isArray(r.invoice_template_status)
+        ? (r.invoice_template_status as Record<string, string>)
+        : {},
+    invoice_template_checked_at: str("invoice_template_checked_at"),
     whitelist_mode: bool("whitelist_mode", true),
     whitelist_numbers: Array.isArray(r.whitelist_numbers) ? (r.whitelist_numbers as unknown[]).filter((x): x is string => typeof x === "string") : [],
   };
@@ -204,6 +218,8 @@ export type Payload =
   | { kind: "agent_cancel"; orderId: string; reason: CancelReason }
   /** «طلباتي»: the agent's open orders (also «ليس هذا الطلب»). */
   | { kind: "agent_mine" }
+  /** 118: «راضٍ عن الخدمة» / «عندي مشكلة» under the invoice. */
+  | { kind: "feedback"; orderId: string; satisfied: boolean }
   /** The customer answers «هل تريد إلغاء طلبك؟» (section 5). */
   | { kind: "cancel"; orderId: string; confirm: boolean };
 
@@ -242,6 +258,8 @@ export function encodePayload(p: Payload): string {
       return `za:ag:${p.orderId}:cxr:${p.reason}`;
     case "agent_mine":
       return "za:ag:mine";
+    case "feedback":
+      return `za:fb:${p.orderId}:${p.satisfied ? "ok" : "problem"}`;
     case "cancel":
       return `za:cx:${p.orderId}:${p.confirm ? "yes" : "no"}`;
   }
@@ -260,6 +278,7 @@ export function parsePayload(raw: string | null | undefined): Payload | null {
     const n = Number(a);
     return Number.isInteger(n) && n >= 1 && n <= NOUAKCHOTT_DISTRICTS.length ? { kind: "area", index: n } : null;
   }
+  if (kind === "fb" && UUID.test(a ?? "") && (b === "ok" || b === "problem") && parts.length === 4) return { kind: "feedback", orderId: a, satisfied: b === "ok" };
   if (kind === "cx" && UUID.test(a ?? "") && (b === "yes" || b === "no") && parts.length === 4) return { kind: "cancel", orderId: a, confirm: b === "yes" };
   if (kind === "ag") {
     if (parts.length === 3 && a === "mine") return { kind: "agent_mine" };
@@ -292,7 +311,7 @@ export function customerRoute(raw: string | null | undefined): "bot" | "button" 
   const p = parsePayload(raw);
   if (!p) return null;
   if (p.kind === "say" || p.kind === "area") return "bot";
-  if (p.kind === "confirm" || p.kind === "upsell" || p.kind === "area_out" || p.kind === "cancel") return "button";
+  if (p.kind === "confirm" || p.kind === "upsell" || p.kind === "area_out" || p.kind === "cancel" || p.kind === "feedback") return "button";
   return null; // agent payloads from a customer number: ignored by the handler, the bot runs
 }
 
@@ -1050,6 +1069,7 @@ export const NOTIFY_KINDS = [
   { kind: "postponed_due", label: "حان موعد طلب مؤجل", on: true },
   { kind: "parse_failed", label: "فشل فهم مبلغ أو موعد من المندوب مرتين", on: true },
   { kind: "customer_cancel", label: "إلغاء من الزبون", on: true },
+  { kind: "customer_problem", label: "شكوى زبون بعد التسليم («عندي مشكلة» تحت الفاتورة)", on: true },
   { kind: "wallet_payment", label: "دفع داخلي بانتظار التأكيد", on: true },
   { kind: "delivered", label: "✅ تسليم طلب", on: true },
   { kind: "automation_error", label: "تعذّر تنفيذ خطوة آلية (تأكيد، تسليم، إلغاء)", on: true },

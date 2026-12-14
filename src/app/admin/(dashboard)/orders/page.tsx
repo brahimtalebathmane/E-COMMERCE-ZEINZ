@@ -59,7 +59,7 @@ export default async function AdminOrdersPage({
   // Explicit deleted_at filter: the orders_select_admin policy (042) does not
   // hide soft-deleted rows, and it deliberately stays that way so Realtime
   // still delivers the UPDATE that removes a deleted order from open tabs.
-  const [{ rows: fetched, error }, productsRes, queues] = await Promise.all([
+  const [{ rows: fetched, error }, productsRes, queues, problems] = await Promise.all([
     fetchAllRows<AdminOrderRow>(() => {
       let query = supabase
         .from("orders")
@@ -71,6 +71,7 @@ export default async function AdminOrdersPage({
       if (filters.source) query = query.eq("source", filters.source);
       if (filters.delivery === "unaccepted") query = query.eq("delivery_state", "offered").is("delivery_agent_id", null);
       else if (filters.delivery) query = query.eq("delivery_state", filters.delivery);
+      if (filters.feedback) query = query.eq("feedback_status", filters.feedback);
       if (bounds.gte) query = query.gte("ordered_at", bounds.gte);
       if (bounds.lt) query = query.lt("ordered_at", bounds.lt);
       return query as never;
@@ -78,6 +79,13 @@ export default async function AdminOrdersPage({
     supabase.from("products").select("id, name_ar").eq("country_id", selectedCountryId).order("name_ar"),
     // Section 7b: always on, read with the service role (the page itself is behind view_orders).
     loadDeliveryQueues(createServiceClient(), selectedCountryId),
+    // 118: the «شكاوى الزبائن» counter, whatever the filters.
+    supabase
+      .from("orders")
+      .select("id, products!inner(country_id)", { count: "exact", head: true })
+      .eq("products.country_id", selectedCountryId)
+      .eq("feedback_status", "problem")
+      .is("deleted_at", null),
   ]);
 
   if (error) {
@@ -119,6 +127,7 @@ export default async function AdminOrdersPage({
         deletedCount={canViewDeleted ? deletedCount : 0}
         canRecordWhatsAppSale={hasLocalOperations(selectedCountry)}
         queues={queues}
+        problemCount={problems.count ?? 0}
         openOrderId={typeof params.open === "string" && /^[0-9a-f-]{36}$/i.test(params.open) ? params.open : null}
       />
     </>

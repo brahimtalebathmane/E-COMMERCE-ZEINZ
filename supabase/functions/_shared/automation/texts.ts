@@ -75,6 +75,13 @@ export type CustomerTexts = {
   wilaya: string;
   moughataa: string;
   transportCompany: string;
+  /** 118: the invoice's caption, the feedback message after it, its two buttons and the two answers. */
+  invoiceCaption: (codes: string) => string;
+  invoiceFeedback: string;
+  feedbackOk: string;
+  feedbackProblem: string;
+  feedbackThanks: string;
+  feedbackAskProblem: string;
 };
 
 /** The nine districts, in the order of the list (same order in both languages). */
@@ -138,6 +145,17 @@ export const TEXTS: Record<Lang, CustomerTexts> = {
     wilaya: "الولاية",
     moughataa: "المقاطعة",
     transportCompany: "شركة النقل",
+    invoiceCaption: (codes) => `فاتورة طلبكم ${codes} من متجر زينة`,
+    invoiceFeedback:
+      "شكراً لثقتكم في متجر زينة 🌿\n" +
+      "نتمنى أن يكون طلبكم قد وصلكم بخير، وتجدون فاتورتكم أعلاه.\n" +
+      "يهمنا رأيكم في طريقة تعاملنا معكم وفي جودة منتجنا.\n" +
+      "وإذا واجهتم أي مشكلة في المنتج فتواصلوا معنا مباشرة على هذا الرقم أو على 33713957، ونحن نضمن لكم حقكم كاملاً.",
+    feedbackOk: "راضٍ عن الخدمة 👍",
+    feedbackProblem: "عندي مشكلة",
+    feedbackThanks: "شكراً لكم 🌿 يسعدنا رضاكم، ونحن في خدمتكم دائماً.",
+    feedbackAskProblem:
+      "نعتذر عن ذلك 🙏\nاكتبوا لنا المشكلة بالتفصيل هنا، ويمكنكم إرسال صورة أو فيديو للمنتج، وسيتواصل معكم فريقنا قريباً.",
   },
   fr: {
     currency: "MRU",
@@ -195,6 +213,17 @@ export const TEXTS: Record<Lang, CustomerTexts> = {
     wilaya: "Wilaya",
     moughataa: "Moughataa",
     transportCompany: "Société de transport",
+    invoiceCaption: (codes) => `Facture de votre commande ${codes} — boutique Zeina`,
+    invoiceFeedback:
+      "Merci pour votre confiance en la boutique Zeina 🌿\n" +
+      "Nous espérons que votre commande vous est bien parvenue, vous trouverez votre facture ci-dessus.\n" +
+      "Votre avis sur notre service et la qualité de notre produit compte beaucoup pour nous.\n" +
+      "En cas de problème avec le produit, contactez-nous directement sur ce numéro ou au 33713957 : nous vous garantissons entièrement vos droits.",
+    feedbackOk: "Satisfait 👍",
+    feedbackProblem: "J'ai un problème",
+    feedbackThanks: "Merci beaucoup 🌿 Votre satisfaction nous fait plaisir, nous restons à votre service.",
+    feedbackAskProblem:
+      "Nous en sommes désolés 🙏\nDécrivez-nous le problème en détail ici (vous pouvez envoyer une photo ou une vidéo du produit). Notre équipe vous contacte très bientôt.",
   },
 };
 

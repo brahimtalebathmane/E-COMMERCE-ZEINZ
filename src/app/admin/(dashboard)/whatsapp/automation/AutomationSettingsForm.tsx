@@ -7,6 +7,8 @@ import { AUTOMATION_SWITCHES, REPORT_THRESHOLDS, type AutomationSettingsRow, typ
 import { NOTIFY_KINDS, notifyOn } from "@/lib/automation/logic";
 import { saveAutomationSettingsAction } from "./actions";
 
+const TEMPLATE_STATUS: Record<string, string> = { APPROVED: "معتمد ✅", PENDING: "قيد المراجعة", REJECTED: "مرفوض", PAUSED: "موقوف مؤقتاً", DISABLED: "معطّل" };
+
 export function AutomationSettingsForm({ settings, whitelist }: { settings: AutomationSettingsRow; whitelist: string[] }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -22,6 +24,8 @@ export function AutomationSettingsForm({ settings, whitelist }: { settings: Auto
     interior_station_fee: String(settings.interior_station_fee),
     dispatch_timeout_minutes: String(settings.dispatch_timeout_minutes),
     upsell_delay_minutes: String(settings.upsell_delay_minutes ?? 5),
+    invoice_delay_minutes: String(settings.invoice_delay_minutes ?? 10),
+    invoice_interior_delay_minutes: String(settings.invoice_interior_delay_minutes ?? 1440),
     max_open_orders_per_agent: settings.max_open_orders_per_agent === null ? "" : String(settings.max_open_orders_per_agent ?? 5),
     daily_report_hour: String(settings.daily_report_hour),
     owner_report_phone: settings.owner_report_phone ?? "",
@@ -48,6 +52,13 @@ export function AutomationSettingsForm({ settings, whitelist }: { settings: Auto
         dispatch_timeout_minutes: Number(nums.dispatch_timeout_minutes),
         // 117: absent before the migration — not sent then (nothing to save into).
         ...(settings.upsell_delay_minutes !== undefined ? { upsell_delay_minutes: Number(nums.upsell_delay_minutes) } : {}),
+        // 118: the same.
+        ...(settings.invoice_delay_minutes !== undefined
+          ? {
+              invoice_delay_minutes: Number(nums.invoice_delay_minutes),
+              invoice_interior_delay_minutes: Number(nums.invoice_interior_delay_minutes),
+            }
+          : {}),
         max_open_orders_per_agent: nums.max_open_orders_per_agent.trim() || null,
         daily_report_hour: Number(nums.daily_report_hour),
         owner_report_phone: nums.owner_report_phone,
@@ -118,6 +129,26 @@ export function AutomationSettingsForm({ settings, whitelist }: { settings: Auto
           {num("owner_report_phone", "رقم واتساب المالك للتقرير", "8 أرقام أو بالمفتاح الدولي")}
         </div>
       </AdminCard>
+
+      {settings.invoice_delay_minutes !== undefined ? (
+        <AdminCard>
+          <h2 className="mb-1 font-semibold">الفاتورة ورسالة المتابعة</h2>
+          <p className="mb-3 text-sm text-[var(--muted)]">
+            {settings.invoice_enabled_at
+              ? `تشمل فقط الطلبات المسلَّمة بعد ${settings.invoice_enabled_at.slice(0, 16).replace("T", " ")}.`
+              : "لم تُفعَّل بعد. عند أول تفعيل للمفتاح أعلاه تبدأ من تلك اللحظة، ولا يصل شيء للطلبات المسلَّمة قبلها."}
+            {" القالب للنافذة المغلقة: "}
+            {(["ar", "fr"] as const)
+              .map((l) => `${l === "ar" ? "العربي" : "الفرنسي"} ${TEMPLATE_STATUS[settings.invoice_template_status?.[l] ?? ""] ?? settings.invoice_template_status?.[l] ?? "غير مقدَّم"}`)
+              .join("، ")}
+            .
+          </p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {num("invoice_delay_minutes", "الإرسال بعد التسليم في نواكشوط (دقائق)", "الافتراضي 10.")}
+            {num("invoice_interior_delay_minutes", "الإرسال بعد التسليم في الداخل (دقائق)", "الافتراضي 1440 (يوم): «تم التسليم» في الداخل تعني أن الطلب في المحطة.")}
+          </div>
+        </AdminCard>
+      ) : null}
 
       {has105 ? (
         <>

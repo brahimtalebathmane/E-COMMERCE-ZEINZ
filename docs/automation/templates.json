@@ -1,5 +1,5 @@
 {
-  "_comment": "Utility templates for automation track 1, used ONLY when WhatsApp's 24 h window is closed. NOT submitted for review: the owner submits them (admin > WhatsApp > templates, or YCloud). Names match supabase/functions/_shared/automation/agents.ts (TEMPLATES). Until a template is APPROVED, a closed window means nothing is sent and the team is alerted (needs_attention + push).",
+  "_comment": "Utility templates for automation track 1, used ONLY when WhatsApp's 24 h window is closed. NOT submitted for review: the owner submits them (admin > WhatsApp > templates, or YCloud) — except zeinz_order_invoice, submitted on 2026-12-14 by wa-bot's action invoice_template {create: true}. Names match supabase/functions/_shared/automation/agents.ts (TEMPLATES). Until a template is APPROVED, a closed window means nothing is sent and the team is alerted (needs_attention + push).",
   "language": "ar",
   "templates": [
     {
@@ -33,6 +33,26 @@
       "body": "ملخص اليوم {{1}}: طلبات {{2}}، مؤكدة {{3}}، مسلّمة {{4}}، ملغاة {{5}}. التفاصيل في لوحة التحكم.",
       "body_examples": ["2026-12-02", "20", "15", "10", "2"],
       "quick_replies": []
+    },
+    {
+      "name": "zeinz_order_invoice",
+      "language": "ar",
+      "category": "UTILITY",
+      "header": "DOCUMENT (the invoice, Facture-Zeina-<number>.pdf)",
+      "used_for": "118 — the invoice after «تم التسليم» when the customer's 24 h window is closed. Texts: supabase/functions/_shared/automation/invoice.ts. Quick replies carry za:fb:<order>:ok | problem.",
+      "body": "مرحباً، تم تسليم طلبكم رقم {{1}} من متجر زينة، وتجدون فاتورته رقم {{2}} في المستند المرفق أعلاه.\nشكراً لكم. إذا واجهتم أي مشكلة في المنتج فتواصلوا معنا على هذا الرقم أو على 33713957، ونحن نضمن لكم حقكم كاملاً.\nنرجو تأكيد حالة الطلب بالضغط على أحد الزرين.",
+      "body_examples": ["#A100", "ZN-2026-00001"],
+      "quick_replies": ["راضٍ عن الخدمة", "عندي مشكلة"]
+    },
+    {
+      "name": "zeinz_order_invoice",
+      "language": "fr",
+      "category": "UTILITY",
+      "header": "DOCUMENT (the invoice, Facture-Zeina-<number>.pdf)",
+      "used_for": "118 — the same, for a French-speaking customer.",
+      "body": "Bonjour, votre commande {{1}} de la boutique Zeina a été livrée. Sa facture n° {{2}} se trouve dans le document ci-dessus.\nMerci. En cas de problème avec le produit, contactez-nous sur ce numéro ou au 33713957 : nous vous garantissons entièrement vos droits.\nMerci de confirmer l'état de la commande avec l'un des deux boutons.",
+      "body_examples": ["#A100", "ZN-2026-00001"],
+      "quick_replies": ["Satisfait", "J'ai un problème"]
     }
   ],
   "limits": {

@@ -21,6 +21,7 @@ import {
   updateOrderQuantityAction,
 } from "./actions";
 import { OrderAutomationPanel } from "./OrderAutomationPanel";
+import { OrderInvoicePanel } from "./OrderInvoicePanel";
 import { canCollect, CollectButton } from "./CollectionDialog";
 import { AdminBadge } from "@/components/admin/ui";
 import { WaLinkButtons } from "../whatsapp/WaLinkButtons";
@@ -637,6 +638,9 @@ function OrderDetailSections({
           ) : null}
         </ul>
       </section>
+
+      {/* 118: hides itself where the invoice does not apply. Reloads when the status or the answer changes. */}
+      <OrderInvoicePanel key={`invoice-${order.id}-${order.status}-${order.feedback_status ?? ""}`} orderId={order.id} />
 
       {canEditStatus ? (
       <section className="rounded-xl border border-[var(--accent-muted)] bg-[var(--card)]/40 p-4">

@@ -26,6 +26,7 @@ export const AUTOMATION_SWITCHES = [
   { key: "customer_cancel_enabled", label: "E — إلغاء الزبون عبر واتساب", hint: "زرّا «نعم، ألغِ طلبي» / «لا، أريده» عندما يطلب الزبون الإلغاء قبل التسليم؛ يُبلَّغ المندوب إن كان قبل الطلب." },
   { key: "bot_negotiation_enabled", label: "C — تفاوض البوت على السعر", hint: "حتى «آخر سعر» المحدد لكل منتج في صفحة منتجات البوت." },
   { key: "usage_video_enabled", label: "فيديو طريقة الاستخدام", hint: "فيديو المنتج («طريقة الاستخدام» / «Mode d'emploi») قبل ملخص الطلب، وعندما يطلب الزبون فيديو. يُرفع الفيديو من صفحة منتجات البوت (MP4 حتى 16 ميغابايت)." },
+  { key: "invoice_feedback_enabled", label: "الفاتورة ورسالة المتابعة بعد التسليم", hint: "بعد «تم التسليم» تصل الزبون فاتورته PDF ثم رسالة متابعة بزرين «راضٍ عن الخدمة» / «عندي مشكلة». فقط للطلبات التي تُسلَّم بعد أول تفعيل؛ الطلبات القديمة لا يصلها شيء. إن كانت نافذة 24 ساعة مغلقة يُستعمل القالب zeinz_order_invoice." },
   { key: "daily_report_enabled", label: "G — رسالة التقرير اليومي للمالك", hint: "ملخص اليوم على واتساب في الساعة المحددة." },
 ] as const;
 
@@ -41,6 +42,11 @@ export type AutomationSettingsRow = {
   dispatch_timeout_minutes: number;
   /** 117: minutes between the order's confirmation and the add-on offer (default 5). */
   upsell_delay_minutes?: number;
+  /** 118; absent before. */
+  invoice_enabled_at?: string | null;
+  invoice_delay_minutes?: number;
+  invoice_interior_delay_minutes?: number;
+  invoice_template_status?: Record<string, string> | null;
   max_open_orders_per_agent: number | null;
   no_answer_voice_clip_id: string | null;
   daily_report_hour: number;
@@ -59,6 +65,8 @@ export type AutomationSettingsInput = Partial<Record<AutomationSwitch | "test_mo
   interior_station_fee?: number;
   dispatch_timeout_minutes?: number;
   upsell_delay_minutes?: number;
+  invoice_delay_minutes?: number;
+  invoice_interior_delay_minutes?: number;
   /** Empty / null = no limit. */
   max_open_orders_per_agent?: number | string | null;
   daily_report_hour?: number;
@@ -88,6 +96,8 @@ export function validateAutomationSettings(input: AutomationSettingsInput, curre
     ["confirm_call_list_minutes", 3, 2880, "قائمة الاتصال"],
     ["dispatch_timeout_minutes", 1, 240, "مهلة قبول المندوب"],
     ["upsell_delay_minutes", 0, 1440, "تأخير العرض التكميلي"],
+    ["invoice_delay_minutes", 0, 10080, "تأخير الفاتورة (نواكشوط)"],
+    ["invoice_interior_delay_minutes", 0, 20160, "تأخير الفاتورة (الداخل)"],
     ["daily_report_hour", 0, 23, "ساعة التقرير"],
   ];
   for (const [key, min, max, name] of ints) {
@@ -142,6 +152,7 @@ export function validateAutomationSettings(input: AutomationSettingsInput, curre
     }
     row.report_thresholds = out;
   }
+  // invoice_enabled_at is stamped by the database on the first switch-on (trigger, 118).
   // Agents dispatch starts from the moment it is switched on: older confirmed orders are never offered.
   if (row.agents_dispatch_enabled === true && !current.agents_dispatch_enabled) row.agents_dispatch_enabled_at = now.toISOString();
   return row;

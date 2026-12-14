@@ -15,9 +15,9 @@ const TTL_MS = 30_000;
 let cache: { at: number; kinds: Record<string, unknown> | null } | null = null;
 
 /** Kinds about a conversation (the push opens the chat); the others open the order. */
-const CHAT_KINDS = new Set(["needs_attention", "voice", "bot_notice"]);
+const CHAT_KINDS = new Set(["needs_attention", "voice", "bot_notice", "customer_problem"]);
 /** Kinds whose push opens the customer's chat straight in the team's WhatsApp app (wa.me), when the number is known. */
-const WA_ME_KINDS = new Set(["needs_attention", "voice"]);
+const WA_ME_KINDS = new Set(["needs_attention", "voice", "customer_problem"]);
 
 async function readKinds(): Promise<Record<string, unknown> | null | "unreadable"> {
   if (cache && Date.now() - cache.at < TTL_MS) return cache.kinds;

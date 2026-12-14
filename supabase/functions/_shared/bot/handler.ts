@@ -21,6 +21,9 @@
  *             fallback text in the last 24 h (see retry-fallbacks.ts)
  *   report_template { create? } → 200 { templates, created }: status of the owner's report template
  *             "zeina_daily_report" (ar); create submits it to WhatsApp (see automation/report.ts)
+ *   invoice_template { create? } → 200 { ok, templates, created }: the same for "zeinz_order_invoice"
+ *             (ar, fr; PDF header — see automation/invoice.ts)
+ *   invoice_send { order_id, user_id? } → 200 { ok, status, error }: staff «إعادة إرسال الفاتورة» (118)
  */
 import { gate, runBot, testBot, type BotDeps, type RunResult, type TestTurn } from "./engine.ts";
 import type { BotLatest } from "./types.ts";
@@ -61,6 +64,10 @@ export type AutomationHandlers = {
   priceUpdated: (orderId: string) => Promise<string>;
   /** 108: staff «إعادة الإرسال للمندوبين» (synchronous: the panel shows how many agents got it). */
   resend?: (input: { orderId: string; userId: string | null; expectedAgentId: string | null; ignoreLanguage?: boolean }) => Promise<Record<string, unknown>>;
+  /** 118: sends an order's invoice now (synchronous: the panel shows the result). */
+  invoiceSend?: (input: { orderId: string; userId: string | null }) => Promise<Record<string, unknown>>;
+  /** 118: the invoice templates' status; create submits the missing languages. */
+  invoiceTemplate?: (create: boolean) => Promise<Record<string, unknown>>;
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -218,6 +225,30 @@ export async function handleBotRequest(req: Request, deps: BotHandlerDeps): Prom
     } catch (e) {
       bot.log("automation: re-offer failed", { orderId, error: e instanceof Error ? e.message : String(e) });
       return json(500, { error: "re-offer failed" });
+    }
+  }
+
+  if (body.action === "invoice_send") {
+    const orderId = typeof body.order_id === "string" ? body.order_id : "";
+    if (!UUID.test(orderId)) return json(400, { error: "order_id required" });
+    const userId = typeof body.user_id === "string" && UUID.test(body.user_id) ? body.user_id : null;
+    if (!deps.automation?.invoiceSend) return json(503, { error: "not configured" });
+    try {
+      return json(200, await deps.automation.invoiceSend({ orderId, userId }));
+    } catch (e) {
+      bot.log("invoice: manual send failed", { orderId, error: e instanceof Error ? e.message : String(e) });
+      return json(500, { error: "invoice send failed" });
+    }
+  }
+
+  if (body.action === "invoice_template") {
+    if (!deps.automation?.invoiceTemplate) return json(503, { error: "not configured" });
+    try {
+      const r = await deps.automation.invoiceTemplate(body.create === true);
+      bot.log("invoice: template", { create: body.create === true, ...r });
+      return json(200, r);
+    } catch (e) {
+      return json(502, { error: e instanceof Error ? e.message : String(e) });
     }
   }
 

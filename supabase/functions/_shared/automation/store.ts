@@ -124,7 +124,13 @@ export interface AutomationStore {
   /** 105: the rebuilt report (sections); null before 105. */
   dailyReportV2?(day: string): Promise<Record<string, unknown> | null>;
   markReportSent?(day: string): Promise<boolean>;
+  /** 118: the answer to the invoice's two buttons; null when the order is not this chat's. */
+  invoiceFeedback?(orderId: string, conversationId: string, status: "satisfied" | "problem"): Promise<InvoiceFeedback | null>;
+  /** wa_bot_update_conversation: the same patch the bot's handoff uses (mode, human_until, needs_attention…). */
+  patchConversation?(conversationId: string, patch: Record<string, unknown>): Promise<void>;
 }
+
+export type InvoiceFeedback = { changed: boolean; language: string; code: string | null; customer_name: string | null; product_name: string | null };
 
 export type UsageVideo = { product_id: string; name_ar: string; url: string; media_id: string | null; already_sent: boolean };
 
@@ -319,6 +325,13 @@ export function createAutomationStore(db: AutomationDb): AutomationStore {
         // Before 105 (or on a report error): the tick falls back to the first report.
         return null;
       }
+    },
+    async invoiceFeedback(orderId, conversationId, status) {
+      const r = await call<InvoiceFeedback & { ok: boolean }>(db, "wa_invoice_feedback", { p_order: orderId, p_conversation: conversationId, p_status: status });
+      return r?.ok ? r : null;
+    },
+    async patchConversation(conversationId, patch) {
+      await call(db, "wa_bot_update_conversation", { p_conversation: conversationId, p_patch: patch });
     },
     async markReportSent(day) {
       return (await call<boolean>(db, "automation_mark_report_sent", { p_day: day })) === true;
