@@ -48,7 +48,7 @@ export function validateUpsellOffer(input: UpsellOfferInput, sellable: ReadonlyS
   const triggers = [...new Set((input.triggerProductIds ?? []).filter((id) => UUID.test(id)))];
   if (!triggers.length) return "اختر منتجاً واحداً على الأقل يُطلق العرض.";
   if (triggers.length > 200) return "عدد كبير جداً من المنتجات.";
-  if (triggers.includes(input.offerProductId)) return "لا يمكن أن يكون المنتج المعروض من المنتجات التي تُطلق العرض.";
+  // 117: the offered product may also trigger the offer ("one more piece"): sent only to orders of one piece.
   return {
     name,
     image_url: imageUrl || null,

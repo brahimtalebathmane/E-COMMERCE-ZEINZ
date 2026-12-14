@@ -10,9 +10,10 @@
  * creates orders and sends Meta events / push).
  * SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY are provided by Supabase.
  *
- * Also called by the orders trigger (097, pg_net) with
- * { action: "upsell_confirmed", order_id }, using the Vault secret
- * "wa_bot_service_key" as the key.
+ * The add-on offers wait automation_settings.upsell_delay_minutes after the
+ * order is confirmed (117: the orders trigger stamps orders.upsell_due_at) and
+ * go from the minute tick (automation_tick). { action: "upsell_confirmed",
+ * order_id } still sends one at once.
  */
 import Anthropic from "npm:@anthropic-ai/sdk@1.14.0";
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -22,7 +23,7 @@ import { handleBotRequest } from "../_shared/bot/handler.ts";
 import { createBotStore, type BotDb } from "../_shared/bot/store.ts";
 import { createProviderFromEnv, ProviderConfigError } from "../_shared/provider/index.ts";
 import { createServiceAuth } from "../_shared/service-auth.ts";
-import { sendConfirmedUpsell } from "../_shared/bot/upsell.ts";
+import { sendConfirmedUpsell, sendDueUpsells } from "../_shared/bot/upsell.ts";
 import type { WhatsAppProvider } from "../_shared/provider/types.ts";
 import { createAutomationRuntime, type AutomationRuntime } from "../_shared/automation/runtime.ts";
 import { createAutomationStore, type AutomationDb } from "../_shared/automation/store.ts";
@@ -134,6 +135,10 @@ Deno.serve((req) => {
       : undefined,
     automation: bot ? automationFor(bot.provider as WhatsAppProvider).handlers : null,
     humanResume: bot ? () => resumeStuckHuman(db, bot, (p) => EdgeRuntime.waitUntil(p)) : undefined,
+    upsellDue: bot
+      ? async () =>
+          sendDueUpsells(db, bot, await (bot.automation?.settings() ?? Promise.resolve(undefined)), (p) => EdgeRuntime.waitUntil(p))
+      : undefined,
     log,
   });
 });

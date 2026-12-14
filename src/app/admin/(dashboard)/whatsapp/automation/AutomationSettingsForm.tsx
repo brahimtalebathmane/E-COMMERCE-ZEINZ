@@ -21,6 +21,7 @@ export function AutomationSettingsForm({ settings, whitelist }: { settings: Auto
     confirm_call_list_minutes: String(settings.confirm_call_list_minutes),
     interior_station_fee: String(settings.interior_station_fee),
     dispatch_timeout_minutes: String(settings.dispatch_timeout_minutes),
+    upsell_delay_minutes: String(settings.upsell_delay_minutes ?? 5),
     max_open_orders_per_agent: settings.max_open_orders_per_agent === null ? "" : String(settings.max_open_orders_per_agent ?? 5),
     daily_report_hour: String(settings.daily_report_hour),
     owner_report_phone: settings.owner_report_phone ?? "",
@@ -45,6 +46,8 @@ export function AutomationSettingsForm({ settings, whitelist }: { settings: Auto
         confirm_call_list_minutes: Number(nums.confirm_call_list_minutes),
         interior_station_fee: Number(nums.interior_station_fee),
         dispatch_timeout_minutes: Number(nums.dispatch_timeout_minutes),
+        // 117: absent before the migration — not sent then (nothing to save into).
+        ...(settings.upsell_delay_minutes !== undefined ? { upsell_delay_minutes: Number(nums.upsell_delay_minutes) } : {}),
         max_open_orders_per_agent: nums.max_open_orders_per_agent.trim() || null,
         daily_report_hour: Number(nums.daily_report_hour),
         owner_report_phone: nums.owner_report_phone,
@@ -107,6 +110,9 @@ export function AutomationSettingsForm({ settings, whitelist }: { settings: Auto
           {num("confirm_call_list_minutes", "قائمة الاتصال بعد (دقائق)")}
           {num("interior_station_fee", "رسوم المحطة (أوقية)")}
           {num("dispatch_timeout_minutes", "مهلة قبول المندوب (دقائق)")}
+          {settings.upsell_delay_minutes !== undefined
+            ? num("upsell_delay_minutes", "تأخير العرض التكميلي بعد تأكيد الطلب (دقائق)", "يُرسل العرض بعد هذه المدة من تأكيد الطلب (0 = في الدقيقة التالية). الافتراضي 5.")
+            : null}
           {num("max_open_orders_per_agent", "حد الطلبات المفتوحة للمندوب", "فارغ = بلا حد. المندوب الذي بلغه لا تصله عروض جديدة.")}
           {num("daily_report_hour", "ساعة التقرير اليومي (0–23)")}
           {num("owner_report_phone", "رقم واتساب المالك للتقرير", "8 أرقام أو بالمفتاح الدولي")}

@@ -622,7 +622,14 @@ with c(num, file, kind, obj, detail, extra) as (values
   ('116','116_delivery_collection_owner_only.sql','fn_body','orders_reverse_settled_sale',null,'%collection%'),
   ('116','116_delivery_collection_owner_only.sql','fn_body','record_inventory_adjustment',null,'%require_owner%'),
   ('116','116_delivery_collection_owner_only.sql','fn_body','treasury_reverse',null,'%require_owner%'),
-  ('116','116_delivery_collection_owner_only.sql','anon_no_exec','public.record_delivery_collection(uuid, uuid, uuid, uuid)',null,null)
+  ('116','116_delivery_collection_owner_only.sql','anon_no_exec','public.record_delivery_collection(uuid, uuid, uuid, uuid)',null,null),
+  -- 117
+  ('117','117_wa_upsell_delay_same_product.sql','column','automation_settings','upsell_delay_minutes',null),
+  ('117','117_wa_upsell_delay_same_product.sql','column','orders','upsell_due_at',null),
+  ('117','117_wa_upsell_delay_same_product.sql','function','wa_upsell_claim_due',null,null),
+  ('117','117_wa_upsell_delay_same_product.sql','fn_body','wa_upsell_respond',null,'%quantity is no longer 1%'),
+  ('117','117_wa_upsell_delay_same_product.sql','fn_body','wa_upsell_record_sent',null,'%r.quantity = 1%'),
+  ('117','117_wa_upsell_delay_same_product.sql','anon_no_exec','public.wa_upsell_claim_due(integer)',null,null)
 ),
 notes(file, note) as (values
   ('004_product_whatsapp_e164.sql', 'Was deleted from the repo; restored from git 2026-10-06.'),

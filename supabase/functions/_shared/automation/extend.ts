@@ -2,7 +2,7 @@
  * The automation phases that plug into the runtime: agents (E/F),
  * negotiation (C) and the daily report (G).
  */
-import { handleAgentMessage, notifyPriceUpdate, resendOrder, runDispatchTick, runPostponedDue, type AgentDeps } from "./agents.ts";
+import { handleAgentMessage, notifyAddOnAccepted, notifyPriceUpdate, resendOrder, runDispatchTick, runPostponedDue, type AgentDeps } from "./agents.ts";
 import { createNegotiation } from "./negotiation.ts";
 import { handleOwnerMessage, isOwnerPhone, runReportTick } from "./report.ts";
 import type { AutomationRuntime } from "./runtime.ts";
@@ -16,6 +16,7 @@ export function extendAutomation(base: AutomationRuntime): Partial<AutomationRun
     engine: {
       ...base.engine,
       negotiation: base.db ? createNegotiation(base.db, base.settings, base.customer.log) : null,
+      addOnAccepted: async (orderId) => notifyAddOnAccepted(orderId, await base.settings(), agentDeps),
       // The owner's report number is never a customer: no bot run; a tap on «عرض التقرير» gets the report.
       owner: {
         is: async (waId) => isOwnerPhone(await base.settings(), waId),

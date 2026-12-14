@@ -39,6 +39,8 @@ export type AutomationSettingsRow = {
   confirm_voice_clip_id: string | null;
   interior_station_fee: number;
   dispatch_timeout_minutes: number;
+  /** 117: minutes between the order's confirmation and the add-on offer (default 5). */
+  upsell_delay_minutes?: number;
   max_open_orders_per_agent: number | null;
   no_answer_voice_clip_id: string | null;
   daily_report_hour: number;
@@ -56,6 +58,7 @@ export type AutomationSettingsInput = Partial<Record<AutomationSwitch | "test_mo
   confirm_call_list_minutes?: number;
   interior_station_fee?: number;
   dispatch_timeout_minutes?: number;
+  upsell_delay_minutes?: number;
   /** Empty / null = no limit. */
   max_open_orders_per_agent?: number | string | null;
   daily_report_hour?: number;
@@ -84,6 +87,7 @@ export function validateAutomationSettings(input: AutomationSettingsInput, curre
     ["confirm_reminder_2_minutes", 2, 1440, "التذكير الثاني"],
     ["confirm_call_list_minutes", 3, 2880, "قائمة الاتصال"],
     ["dispatch_timeout_minutes", 1, 240, "مهلة قبول المندوب"],
+    ["upsell_delay_minutes", 0, 1440, "تأخير العرض التكميلي"],
     ["daily_report_hour", 0, 23, "ساعة التقرير"],
   ];
   for (const [key, min, max, name] of ints) {

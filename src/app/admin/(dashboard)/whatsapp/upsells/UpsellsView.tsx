@@ -156,15 +156,15 @@ function OfferForm({
         <fieldset className="space-y-2">
           <legend className="text-sm font-semibold">يُرسل العرض بعد طلب أحد هذه المنتجات</legend>
           <div className="grid gap-1 sm:grid-cols-2">
-            {products
-              .filter((p) => p.id !== d.offerProductId)
-              .map((p) => (
-                <label key={p.id} className="flex items-center gap-2 text-sm">
-                  <input type="checkbox" checked={d.triggerProductIds.includes(p.id)} onChange={() => toggleTrigger(p.id)} />
-                  {p.name_ar}
-                </label>
-              ))}
+            {products.map((p) => (
+              <label key={p.id} className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={d.triggerProductIds.includes(p.id)} onChange={() => toggleTrigger(p.id)} />
+                {p.name_ar}
+                {p.id === d.offerProductId ? <span className="text-xs text-[var(--muted)]">(المنتج المعروض نفسه)</span> : null}
+              </label>
+            ))}
           </div>
+          <p className="text-xs text-[var(--muted)]">عرض قطعة إضافية: يُرسل فقط لمن طلب قطعة واحدة</p>
         </fieldset>
         <label className="flex items-center gap-2 text-sm font-semibold">
           <input type="checkbox" checked={d.isActive} onChange={(e) => set("isActive", e.target.checked)} />
@@ -222,6 +222,9 @@ function OfferCard({ offer, products, onEdit }: { offer: UpsellOfferView; produc
           </p>
           <p className="whitespace-pre-line text-sm text-[var(--muted)]">{offer.message}</p>
           <p className="text-xs text-[var(--muted)]">بعد طلب: {offer.trigger_product_ids.map(name).join("، ")}</p>
+          {offer.trigger_product_ids.includes(offer.offer_product_id) ? (
+            <p className="text-xs text-[var(--muted)]">عرض قطعة إضافية: يُرسل فقط لمن طلب قطعة واحدة</p>
+          ) : null}
           <div className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-5">
             <Stat label="أُرسل" value={s.sent} />
             <Stat label="قُبل" value={s.accepted} />
