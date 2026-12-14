@@ -3,8 +3,10 @@
  * negotiation (C) and the daily report (G).
  */
 import { handleAgentMessage, notifyAddOnAccepted, notifyPriceUpdate, resendOrder, runDispatchTick, runPostponedDue, type AgentDeps } from "./agents.ts";
+import { ensureInvoiceTemplates, runInvoiceTick, sendInvoiceManually, type InvoiceDeps } from "./invoice.ts";
 import { createNegotiation } from "./negotiation.ts";
 import { handleOwnerMessage, isOwnerPhone, runReportTick } from "./report.ts";
+import type { WhatsAppProvider } from "../provider/types.ts";
 import type { AutomationRuntime } from "./runtime.ts";
 
 export function extendAutomation(base: AutomationRuntime): Partial<AutomationRuntime> {
@@ -12,6 +14,8 @@ export function extendAutomation(base: AutomationRuntime): Partial<AutomationRun
     ...base.customer,
     messageText: async (id) => (await base.customer.store.messageText?.(id)) ?? null,
   };
+  const provider = base.customer.provider as Partial<WhatsAppProvider>;
+  const invoiceDeps: InvoiceDeps = { ...base.customer, db: base.db, listTemplates: provider.listTemplates?.bind(provider) };
   return {
     engine: {
       ...base.engine,
@@ -32,12 +36,24 @@ export function extendAutomation(base: AutomationRuntime): Partial<AutomationRun
       },
       priceUpdated: async (orderId) => notifyPriceUpdate(orderId, await base.settings(), agentDeps),
       resend: async (input) => resendOrder(input, await base.settings(), agentDeps),
+      invoiceSend: async (input) => sendInvoiceManually(input, await base.settings(), invoiceDeps),
+      invoiceTemplate: async (create) => {
+        if (!provider.listTemplates || !provider.createTemplate) return { ok: false, error: "provider cannot manage templates" };
+        const r = await ensureInvoiceTemplates(
+          { listTemplates: provider.listTemplates.bind(provider), createTemplate: provider.createTemplate.bind(provider) },
+          base.db,
+          create,
+        );
+        return { ok: true, ...r };
+      },
     },
     tickPhases: [
       { name: "dispatch", run: (settings) => runDispatchTick(settings, agentDeps) },
       // Section 7b: always on (staff postponements too); the push is claimed once.
       { name: "postponed", run: (settings) => runPostponedDue(settings, agentDeps) },
       { name: "report", run: (settings) => runReportTick(settings, { ...base.customer, siteUrl: base.siteUrl, db: base.db }) },
+      // 118: the invoice and the feedback message of delivered orders.
+      { name: "invoice", run: (settings) => runInvoiceTick(settings, invoiceDeps) },
     ],
   };
 }

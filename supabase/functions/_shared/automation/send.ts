@@ -11,7 +11,7 @@ import type { InteractiveMessage, InteractiveSpec, Recipient, SendResult, Templa
 import { fitsButtons, fitsRows, LIMITS, mayAutoSend, type AutomationSettings } from "./logic.ts";
 
 export type SendDeps = {
-  provider: Pick<WhatsAppProvider, "sendText"> & Partial<Pick<WhatsAppProvider, "sendInteractive" | "sendTemplate" | "sendVideo">>;
+  provider: Pick<WhatsAppProvider, "sendText"> & Partial<Pick<WhatsAppProvider, "sendInteractive" | "sendTemplate" | "sendVideo" | "sendDocument">>;
   recordOutbound: (payload: Record<string, unknown>) => Promise<string | null>;
   now: () => number;
   log: (message: string, fields?: Record<string, unknown>) => void;
@@ -22,6 +22,8 @@ export type AutoMessage = {
   /** The text, or the body of the interactive message. */
   text: string;
   interactive?: InteractiveSpec | null;
+  /** 118: a PDF, with `text` as its caption. Never replaced by a plain text. */
+  document?: { url: string; filename: string } | null;
   /** Sent instead when the interactive message fails (default: the text). */
   fallbackText?: string;
   /** Used only when WhatsApp says the 24 h window is closed. */
@@ -34,7 +36,7 @@ export type AutoMessage = {
 };
 
 export type AutoResult =
-  | { ok: true; wamid: string | null; messageId: string | null; via: "interactive" | "text" | "template" }
+  | { ok: true; wamid: string | null; messageId: string | null; via: "interactive" | "text" | "template" | "document" }
   | { ok: false; reason: "test_mode" | "window_closed" | "send_failed" | "no_recipient"; error?: string };
 
 function validInteractive(m: AutoMessage["interactive"], body: string): boolean {
@@ -53,13 +55,19 @@ export async function autoSend(m: AutoMessage, settings: AutomationSettings, dep
   }
 
   let r: SendResult | null = null;
-  let via: "interactive" | "text" | "template" = "text";
+  let via: "interactive" | "text" | "template" | "document" = "text";
   let text = m.text;
   if (m.templateFirst && m.template && deps.provider.sendTemplate) {
     // Same path as a 131047 answer, without the doomed text attempt.
     r = { ok: false, errorCode: "131047", errorMessage: "window closed (known)", retryable: false, windowClosed: true };
   }
-  if (!r && m.interactive &&deps.provider.sendInteractive && validInteractive(m.interactive, m.text)) {
+  if (!r && m.document) {
+    if (!deps.provider.sendDocument) return { ok: false, reason: "send_failed", error: "provider cannot send documents" };
+    r = await deps.provider.sendDocument(m.to, m.document, m.text, { externalId: m.externalId });
+    via = "document";
+    text = `📄 ${m.document.filename}\n${m.text}`;
+  }
+  if (!r && m.interactive && deps.provider.sendInteractive && validInteractive(m.interactive, m.text)) {
     r = await deps.provider.sendInteractive(m.to, { ...m.interactive, body: m.text } as InteractiveMessage, { externalId: m.externalId });
     via = "interactive";
     if (!r.ok && !r.windowClosed) {

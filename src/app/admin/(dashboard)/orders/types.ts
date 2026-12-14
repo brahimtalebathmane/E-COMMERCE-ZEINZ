@@ -51,6 +51,8 @@ export type AdminOrderRow = {
   delivery_agent_id?: string | null;
   /** 109: ar / fr (null on old rows = ar). */
   customer_language?: string | null;
+  /** 118: the customer's answer under the invoice (satisfied / problem). */
+  feedback_status?: string | null;
   treasury_parties?: { name: string } | null;
   /** The WhatsApp conversation the order came from (null without one or without view_whatsapp_conversations). */
   wa_conversations?: { wa_id: string | null } | null;

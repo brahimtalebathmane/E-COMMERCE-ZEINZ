@@ -446,6 +446,8 @@ type Props = {
   products: { id: string; name: string }[];
   /** «المؤكدة» / «المؤجلة» (section 7b). */
   queues?: Queues;
+  /** 118: orders with a customer complaint after delivery (country-wide). */
+  problemCount?: number;
   /** ?open=<order id> (a push): the order opens on arrival. */
   openOrderId?: string | null;
 };
@@ -459,6 +461,7 @@ export function OrdersAdminView({
   dateBounds,
   products,
   queues = EMPTY_QUEUES,
+  problemCount = 0,
   openOrderId = null,
 }: Props) {
   const router = useRouter();
@@ -890,7 +893,7 @@ export function OrdersAdminView({
       ) : null}
 
       {rows.length > 0 || filtersActive ? (
-        <OrderFiltersBar filters={filters} search={search} products={products} />
+        <OrderFiltersBar filters={filters} search={search} products={products} problemCount={problemCount} />
       ) : null}
 
       {filtersActive || search.trim() ? (
@@ -1144,6 +1147,7 @@ export function OrdersAdminView({
                           {o.source === "manual" ? <ManualSaleBadge /> : null}
                           <DeliveryBadge state={o.delivery_state} agent={o.treasury_parties?.name ?? null} />
                           {o.status === "confirmed" ? <CustomerLanguageBadge language={orderLanguage(o)} /> : null}
+                          {o.feedback_status === "problem" ? <AdminBadge hue="red">شكوى</AdminBadge> : null}
                           {canResendToAgents(o.status, o.delivery_state) ? (
                             <ResendToAgentsButton
                               compact
@@ -1239,6 +1243,7 @@ export function OrdersAdminView({
                           {o.source === "manual" ? <ManualSaleBadge /> : null}
                           <DeliveryBadge state={o.delivery_state} agent={o.treasury_parties?.name ?? null} />
                           {o.status === "confirmed" ? <CustomerLanguageBadge language={orderLanguage(o)} /> : null}
+                          {o.feedback_status === "problem" ? <AdminBadge hue="red">شكوى</AdminBadge> : null}
                           {canResendToAgents(o.status, o.delivery_state) ? (
                             <ResendToAgentsButton
                               compact

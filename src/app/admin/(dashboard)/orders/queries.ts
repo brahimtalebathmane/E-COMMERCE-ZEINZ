@@ -33,6 +33,7 @@ export const ADMIN_ORDER_SELECT = `
   delivery_state,
   delivery_agent_id,
   customer_language,
+  feedback_status,
   treasury_parties!orders_delivery_agent_id_fkey ( name ),
   wa_conversations!orders_wa_conversation_id_fkey ( wa_id ),
   products (
@@ -76,6 +77,7 @@ export type RealtimeOrderPayload = {
   note?: string | null;
   quantity?: number;
   deleted_at?: string | null;
+  feedback_status?: string | null;
 };
 
 /** Merge scalar fields from a Realtime payload into an existing admin row. */
@@ -97,6 +99,7 @@ export function mergeOrderPayload(
     delivery_cost: payload.delivery_cost ?? existing.delivery_cost,
     note: payload.note ?? existing.note,
     quantity: payload.quantity ?? existing.quantity,
+    feedback_status: payload.feedback_status ?? existing.feedback_status,
   };
 }
 

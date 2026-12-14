@@ -43,6 +43,11 @@ export type AutomationSettings = {
   daily_report_hour: number;
   owner_report_phone: string | null;
   last_report_on: string | null;
+  /** 118: the invoice (PDF) and the feedback message after «تم التسليم». */
+  invoice_feedback_enabled: boolean;
+  /** 118: zeinz_order_invoice per language, e.g. { ar: "APPROVED", fr: "PENDING" }, and when it was last read. */
+  invoice_template_status: Record<string, string>;
+  invoice_template_checked_at: string | null;
   /** From bot_settings (test mode uses the bot whitelist). */
   whitelist_mode: boolean;
   whitelist_numbers: string[];
@@ -77,6 +82,9 @@ export const AUTOMATION_OFF: AutomationSettings = {
   daily_report_hour: 22,
   owner_report_phone: null,
   last_report_on: null,
+  invoice_feedback_enabled: false,
+  invoice_template_status: {},
+  invoice_template_checked_at: null,
   whitelist_mode: true,
   whitelist_numbers: [],
 };
@@ -121,6 +129,12 @@ export function readSettings(raw: unknown): AutomationSettings {
     daily_report_hour: num("daily_report_hour", 22),
     owner_report_phone: str("owner_report_phone"),
     last_report_on: str("last_report_on"),
+    invoice_feedback_enabled: bool("invoice_feedback_enabled", false),
+    invoice_template_status:
+      r.invoice_template_status && typeof r.invoice_template_status === "object" && !Array.isArray(r.invoice_template_status)
+        ? (r.invoice_template_status as Record<string, string>)
+        : {},
+    invoice_template_checked_at: str("invoice_template_checked_at"),
     whitelist_mode: bool("whitelist_mode", true),
     whitelist_numbers: Array.isArray(r.whitelist_numbers) ? (r.whitelist_numbers as unknown[]).filter((x): x is string => typeof x === "string") : [],
   };
@@ -204,6 +218,8 @@ export type Payload =
   | { kind: "agent_cancel"; orderId: string; reason: CancelReason }
   /** «طلباتي»: the agent's open orders (also «ليس هذا الطلب»). */
   | { kind: "agent_mine" }
+  /** 118: «راضٍ عن الخدمة» / «عندي مشكلة» under the invoice. */
+  | { kind: "feedback"; orderId: string; satisfied: boolean }
   /** The customer answers «هل تريد إلغاء طلبك؟» (section 5). */
   | { kind: "cancel"; orderId: string; confirm: boolean };
 
@@ -242,6 +258,8 @@ export function encodePayload(p: Payload): string {
       return `za:ag:${p.orderId}:cxr:${p.reason}`;
     case "agent_mine":
       return "za:ag:mine";
+    case "feedback":
+      return `za:fb:${p.orderId}:${p.satisfied ? "ok" : "problem"}`;
     case "cancel":
       return `za:cx:${p.orderId}:${p.confirm ? "yes" : "no"}`;
   }
@@ -260,6 +278,7 @@ export function parsePayload(raw: string | null | undefined): Payload | null {
     const n = Number(a);
     return Number.isInteger(n) && n >= 1 && n <= NOUAKCHOTT_DISTRICTS.length ? { kind: "area", index: n } : null;
   }
+  if (kind === "fb" && UUID.test(a ?? "") && (b === "ok" || b === "problem") && parts.length === 4) return { kind: "feedback", orderId: a, satisfied: b === "ok" };
   if (kind === "cx" && UUID.test(a ?? "") && (b === "yes" || b === "no") && parts.length === 4) return { kind: "cancel", orderId: a, confirm: b === "yes" };
   if (kind === "ag") {
     if (parts.length === 3 && a === "mine") return { kind: "agent_mine" };
@@ -292,7 +311,7 @@ export function customerRoute(raw: string | null | undefined): "bot" | "button" 
   const p = parsePayload(raw);
   if (!p) return null;
   if (p.kind === "say" || p.kind === "area") return "bot";
-  if (p.kind === "confirm" || p.kind === "upsell" || p.kind === "area_out" || p.kind === "cancel") return "button";
+  if (p.kind === "confirm" || p.kind === "upsell" || p.kind === "area_out" || p.kind === "cancel" || p.kind === "feedback") return "button";
   return null; // agent payloads from a customer number: ignored by the handler, the bot runs
 }
 
@@ -519,6 +538,126 @@ const DISTRICT_ALIASES: Array<[string, string]> = [
   ["الرياض", "الرياض"], ["riyad", "الرياض"], ["riadh", "الرياض"],
   ["تيارت", "تيارت"], ["teyarett", "تيارت"], ["teyaret", "تيارت"],
 ];
+
+// ------------------------------------------------------ place names, ar ⇄ fr
+
+/** The interior wilayas in French (keys = INTERIOR_FALLBACK). */
+const WILAYA_FR: Record<string, string> = {
+  "آدرار": "Adrar",
+  "لعصابة": "Assaba",
+  "لبراكنة": "Brakna",
+  "داخلت نواذيبو": "Dakhlet Nouadhibou",
+  "كوركول": "Gorgol",
+  "كيدي ماغا": "Guidimakha",
+  "الحوض الشرقي": "Hodh Ech Chargui",
+  "الحوض الغربي": "Hodh El Gharbi",
+  "إينشيري": "Inchiri",
+  "تكانت": "Tagant",
+  "تيرس زمور": "Tiris Zemmour",
+  "الترارزة": "Trarza",
+  "نواكشوط": "Nouakchott",
+};
+
+/** Interior towns (moughataas) in French (Arabic spellings of INTERIOR_FALLBACK). */
+const TOWN_FR: Record<string, string> = {
+  "أطار": "Atar", "أوجفت": "Aoujeft", "شنقيط": "Chinguetti", "وادان": "Ouadane",
+  "كيفة": "Kiffa", "باركيول": "Barkéol", "بومديد": "Boumdeid", "كرو": "Guérou", "كنكوصة": "Kankossa",
+  "ألاك": "Aleg", "بابابي": "Bababé", "بوكي": "Boghé", "امبان": "M'Bagne", "مقطع لحجار": "Magta-Lahjar",
+  "نواذيبو": "Nouadhibou", "الشامي": "Chami",
+  "كيهيدي": "Kaédi", "لكصيبة": "Lexeiba", "امبود": "M'Bout", "مقامة": "Maghama", "مونكل": "Monguel",
+  "سيلبابي": "Sélibaby", "غابو": "Ghabou", "ولد ينجه": "Ould Yengé", "ونبو": "Wompou",
+  "النعمة": "Néma", "عدل بكرو": "Adel Bagrou", "أمرج": "Amourj", "باسكنو": "Bassikounou", "جكني": "Djiguenni",
+  "انبيكت لحواش": "Nbeiket Lahwach", "ولاتة": "Oualata", "تمبدغة": "Timbédra",
+  "العيون": "Aïoun", "كوبني": "Kobenni", "تامشكط": "Tamchekett", "الطينطان": "Tintane", "الطويل": "Touil",
+  "أكجوجت": "Akjoujt", "بنشاب": "Bennichab",
+  "تجكجة": "Tidjikja", "المجرية": "Moudjeria", "تيشيت": "Tichit",
+  "ازويرات": "Zouérate", "أفديرك": "F'Dérik", "بير أم اكرين": "Bir Moghrein",
+  "روصو": "Rosso", "بوتلميت": "Boutilimit", "كرمسين": "Keur Macène", "المذرذرة": "Méderdra",
+  "واد الناقة": "Ouad Naga", "اركيز": "R'Kiz", "تكند": "Tékane",
+};
+
+/**
+ * Transport companies in French when the row has no name_fr (table
+ * transport_companies). The owner can set the official name in name_fr.
+ */
+export const TRANSPORT_FR: Record<string, string> = {
+  "الأمانة للنقل": "Amana Transport",
+  "التيسير للنقل": "Taysir Transport",
+  "ساليمة فوياج": "Salima Voyages",
+  "سونف": "SONEF",
+  "STM": "STM",
+  "طيبة للنقل": "Taiba Transport",
+  "الفلاح للنقل": "El Fellah Transport",
+  "قرطبة للنقل": "Cordoue Transport",
+  "الهجرة للنقل": "El Hijra Transport",
+  "بريمير كلاس": "Premier Class",
+  "المسافر للنقل": "El Moussafir Transport",
+  "السلامة للنقل": "Es Salama Transport",
+  "الموريتانية للنقل": "Mauritanienne Transport",
+  "28 نوفمبر": "28 Novembre",
+};
+
+/** Every known place / company: normalized Arabic or French spelling → [ar, fr]. */
+const PLACE_PAIRS: Map<string, [string, string]> = (() => {
+  const map = new Map<string, [string, string]>();
+  const add = (ar: string, fr: string, extra: string[] = []) => {
+    for (const n of [ar, fr, ...extra]) {
+      const k = normalizeArabic(n);
+      if (k && !map.has(k)) map.set(k, [ar, fr]);
+    }
+  };
+  TEXTS.ar.districts.forEach((ar, i) => add(ar, TEXTS.fr.districts[i]));
+  for (const [alias, ar] of DISTRICT_ALIASES) {
+    const i = TEXTS.ar.districts.indexOf(ar);
+    if (i >= 0) add(ar, TEXTS.fr.districts[i], [alias]);
+  }
+  // Hassaniya / short spellings: «اترارزة», «ترارزة», «العصابة», «البراكنة», «نواذيبو».
+  const article = (w: string) =>
+    w.startsWith("ال") ? [w.slice(2), `ا${w.slice(2)}`] : w.startsWith("ل") ? [`ا${w}`, `ال${w.slice(1)}`] : [];
+  for (const [ar, fr] of Object.entries(WILAYA_FR)) add(ar, fr, ar === "داخلت نواذيبو" ? [] : article(ar));
+  for (const [ar, fr] of Object.entries(TOWN_FR)) add(ar, fr);
+  for (const [ar, fr] of Object.entries(TRANSPORT_FR)) add(ar, fr);
+  // Latin spellings already on the interior list (Kaedi, Nema, Zouerat…).
+  for (const towns of Object.values(INTERIOR_FALLBACK)) {
+    for (const t of towns) if (/^[a-z]/i.test(t)) {
+      const hit = map.get(normalizeArabic(t)) ?? [...map.values()].find(([, fr]) => normalizeArabic(fr.normalize("NFD").replace(/\p{M}/gu, "")) === normalizeArabic(t));
+      if (hit) add(hit[0], hit[1], [t]);
+    }
+  }
+  return map;
+})();
+
+/** A known place / company name in the given language, else the name unchanged. */
+export function placeNameFor(name: string | null | undefined, lang: Lang): string {
+  const raw = (name ?? "").trim();
+  const hit = PLACE_PAIRS.get(normalizeArabic(raw));
+  return hit ? hit[lang === "fr" ? 1 : 0] : raw;
+}
+
+/**
+ * An area text with its known place names in the given language: each part
+ * («تفرغ زينة - قرب المسجد», «الترارزة - روصو»…) is translated when it is, or
+ * starts with, a known name; the rest stays as the customer wrote it.
+ */
+export function localizeArea(text: string | null | undefined, lang: Lang): string {
+  const s = (text ?? "").trim();
+  if (!s) return s;
+  return s
+    .split(/(\s*[-–،,|/]\s*)/)
+    .map((part) => {
+      if (/^\s*[-–،,|/]\s*$/.test(part) || !part.trim()) return part;
+      const whole = PLACE_PAIRS.get(normalizeArabic(part));
+      if (whole) return whole[lang === "fr" ? 1 : 0];
+      // A known name followed by more words: the longest known prefix.
+      const words = part.trim().split(/\s+/);
+      for (let n = Math.min(words.length - 1, 4); n >= 1; n--) {
+        const hit = PLACE_PAIRS.get(normalizeArabic(words.slice(0, n).join(" ")));
+        if (hit) return [hit[lang === "fr" ? 1 : 0], ...words.slice(n)].join(" ");
+      }
+      return part;
+    })
+    .join("");
+}
 
 /**
  * The customer's place from what they said: a Nouakchott district (or
@@ -929,6 +1068,7 @@ export const NOTIFY_KINDS = [
   { kind: "postponed_due", label: "حان موعد طلب مؤجل", on: true },
   { kind: "parse_failed", label: "فشل فهم مبلغ أو موعد من المندوب مرتين", on: true },
   { kind: "customer_cancel", label: "إلغاء من الزبون", on: true },
+  { kind: "customer_problem", label: "شكوى زبون بعد التسليم («عندي مشكلة» تحت الفاتورة)", on: true },
   { kind: "wallet_payment", label: "دفع داخلي بانتظار التأكيد", on: true },
   { kind: "delivered", label: "✅ تسليم طلب", on: true },
   { kind: "automation_error", label: "تعذّر تنفيذ خطوة آلية (تأكيد، تسليم، إلغاء)", on: true },

@@ -38,6 +38,8 @@ export type OrderListFilters = {
   source: OrderSourceFilter | null;
   /** Delivery agent progress: offered and not taken, postponed, customer did not answer. */
   delivery: OrderDeliveryFilter | null;
+  /** «شكاوى الزبائن» (118): the customer tapped «عندي مشكلة» under the invoice. */
+  feedback: "problem" | null;
   /** Free-text search (name / phone), applied on top of the filters. */
   q: string;
 };
@@ -50,6 +52,7 @@ export const EMPTY_ORDER_FILTERS: OrderListFilters = {
   productId: null,
   source: null,
   delivery: null,
+  feedback: null,
   q: "",
 };
 
@@ -91,6 +94,7 @@ export function parseOrderListFilters(params: RawParams): OrderListFilters {
     productId: product && UUID_RE.test(product) ? product : null,
     source: source === "manual" || source === "storefront" ? source : null,
     delivery: (DELIVERY_FILTERS as string[]).includes(delivery ?? "") ? (delivery as OrderDeliveryFilter) : null,
+    feedback: get(params, "feedback") === "problem" ? "problem" : null,
     q: (get(params, "q") ?? "").slice(0, 100),
   };
 }
@@ -104,13 +108,14 @@ export function serializeOrderListFilters(f: OrderListFilters): string {
   if (f.productId) p.set("product", f.productId);
   if (f.source) p.set("source", f.source);
   if (f.delivery) p.set("delivery", f.delivery);
+  if (f.feedback) p.set("feedback", f.feedback);
   if (f.q.trim()) p.set("q", f.q.trim());
   return p.toString();
 }
 
 /** True when a filter narrows the server query (the text search does not). */
 export function hasServerFilters(f: OrderListFilters): boolean {
-  return Boolean(f.statuses.length || f.from || f.to || f.olderThanDays || f.productId || f.source || f.delivery);
+  return Boolean(f.statuses.length || f.from || f.to || f.olderThanDays || f.productId || f.source || f.delivery || f.feedback);
 }
 
 /** Half-open ISO bounds on ordered_at: gte ≤ ordered_at < lt. */
@@ -141,6 +146,7 @@ export type FilterableOrder = {
   source: string;
   delivery_state?: string | null;
   delivery_agent_id?: string | null;
+  feedback_status?: string | null;
 };
 
 /** Does an order match a delivery filter (same rule as the server query)? */
@@ -156,6 +162,7 @@ export function matchesOrderListFilters(row: FilterableOrder, f: OrderListFilter
   if (f.productId && row.product_id !== f.productId) return false;
   if (f.source && row.source !== f.source) return false;
   if (!matchesDeliveryFilter(row, f.delivery)) return false;
+  if (f.feedback && row.feedback_status !== f.feedback) return false;
   if (bounds.gte || bounds.lt) {
     const t = new Date(row.ordered_at).getTime();
     if (Number.isNaN(t)) return false;

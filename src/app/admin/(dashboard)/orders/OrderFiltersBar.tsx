@@ -23,10 +23,13 @@ export function OrderFiltersBar({
   filters,
   search,
   products,
+  problemCount,
 }: {
   filters: OrderListFilters;
   search: string;
   products: { id: string; name: string }[];
+  /** 118: orders whose customer tapped «عندي مشكلة», in the whole country. */
+  problemCount: number;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -67,6 +70,15 @@ export function OrderFiltersBar({
             {a.orderStatus[status]}
           </button>
         ))}
+        <button
+          type="button"
+          aria-pressed={filters.feedback === "problem"}
+          disabled={pending}
+          className={`${chip(filters.feedback === "problem")} ${problemCount > 0 ? "text-[var(--danger)]" : ""}`}
+          onClick={() => apply({ feedback: filters.feedback === "problem" ? null : "problem" })}
+        >
+          شكاوى الزبائن ({problemCount})
+        </button>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

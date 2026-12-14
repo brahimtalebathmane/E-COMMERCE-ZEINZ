@@ -67,6 +67,8 @@ export const TEMPLATES = {
   customerAgentCalling: "zeinz_delivery_calling",
   agentPostponedDue: "zeinz_agent_postponed_due",
   agentNewOrder: "zeinz_agent_new_order",
+  /** 118: the invoice (document header), ar and fr; its texts are in invoice.ts. */
+  orderInvoice: "zeinz_order_invoice",
 } as const;
 
 const T = {
