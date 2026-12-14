@@ -22,7 +22,7 @@ import {
 import { autoSend, type AutoResult, type SendDeps } from "./send.ts";
 import { t, type Lang } from "./texts.ts";
 import type { AutomationStore } from "./store.ts";
-import { notifyAgentCancelled } from "./agents.ts";
+import { notifyAddOnAccepted, notifyAgentCancelled } from "./agents.ts";
 import { usageVideoBeforeSummary } from "./video.ts";
 
 export type CustomerDeps = SendDeps & {
@@ -198,10 +198,19 @@ export async function handleCustomerButton(input: ButtonInput, settings: Automat
       await reply(TEXTS.upsellDeclined, "upsell_answer");
       return "upsell_declined";
     }
-    const lines = [TEXTS.upsellAdded(r.product_name ?? (lang === "fr" ? "Le produit" : "المنتج"))];
+    const productName = r.product_name ?? (lang === "fr" ? "Le produit" : "المنتج");
+    const lines = [TEXTS.upsellAdded(productName)];
+    // 117: one more piece of the ordered product — the order line now reads × 2.
+    if (r.same_product && r.quantity) lines.push(`📦 ${productName} × ${r.quantity}`);
     if (r.total !== undefined) lines.push(TEXTS.upsellNewTotal(fmtAmount(r.total)));
     lines.push(TEXTS.upsellFreeDelivery);
     await reply(lines.join("\n"), "upsell_answer");
+    // 117: an agent already holding the order gets the new quantity / lines and total.
+    if (r.order_id) {
+      await notifyAddOnAccepted(r.order_id, settings, deps).catch((e) =>
+        deps.log("automation: agent add-on notice failed", { orderId: r.order_id, error: e instanceof Error ? e.message : String(e) }),
+      );
+    }
     return "upsell_accepted";
   }
 

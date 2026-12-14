@@ -10,8 +10,10 @@
  *             (the admin test chat; nothing is sent or created)
  *   ping_app  → checks that the Next.js internal endpoint accepts our calls
  *   followups_tick → sends the due automatic follow-ups (Netlify, every 10 min); a summary
- *   upsell_confirmed { order_id } → 202; the add-on offer of an order the team just confirmed
- *             (orders trigger via pg_net, 097; see upsell.ts)
+ *   upsell_confirmed { order_id } → 202; the add-on offer of one confirmed order, at once
+ *             (097's trigger called it; since 117 the offers wait upsell_delay_minutes and go
+ *             from automation_tick — see upsell.ts)
+ *   automation_tick → the minute tick (Netlify); also sends the add-on offers that are due (117)
  *   resend_to_agents { order_id, user_id?, expected_agent_id?, ignore_language? } → 200 { ok, sent | error }
  *             (staff «إعادة الإرسال للمندوبين», 108; see automation/agents.ts resendOrder)
  *   retry_fallbacks { count_only? } → count_only: 200 { count, total }; else 202 { count, total }, the
@@ -49,6 +51,8 @@ export type BotHandlerDeps = {
   automation?: AutomationHandlers | null;
   /** 110: chats stuck in human mode go back to the bot (run on every automation tick). */
   humanResume?: () => Promise<Record<string, unknown>>;
+  /** 117: the add-on offers whose delay has passed (run on every automation tick). */
+  upsellDue?: () => Promise<Record<string, unknown>>;
 };
 
 export type AutomationHandlers = {
@@ -178,7 +182,14 @@ export async function handleBotRequest(req: Request, deps: BotHandlerDeps): Prom
           return { error: true };
         });
       }
-      return json(200, { ok: true, ...summary, ...(human ? { human } : {}) });
+      let upsell: Record<string, unknown> | null = null;
+      if (deps.upsellDue) {
+        upsell = await deps.upsellDue().catch((e) => {
+          bot.log("upsell: due tick failed", { error: e instanceof Error ? e.message : String(e) });
+          return { error: true };
+        });
+      }
+      return json(200, { ok: true, ...summary, ...(human ? { human } : {}), ...(upsell ? { upsell } : {}) });
     } catch (e) {
       bot.log("automation: tick failed", { error: e instanceof Error ? e.message : String(e) });
       return json(500, { error: "tick failed" });

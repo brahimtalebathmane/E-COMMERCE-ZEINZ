@@ -89,7 +89,18 @@ export type BotPendingUpsell = {
 };
 
 export type UpsellAnswer =
-  | { ok: true; accepted: boolean; total?: number; currency?: string; product_name?: string; unit_price?: number }
+  | {
+      ok: true;
+      accepted: boolean;
+      total?: number;
+      currency?: string;
+      product_name?: string;
+      unit_price?: number;
+      /** 117: the order's quantity after the answer, and whether the offer was one more piece of the ordered product. */
+      quantity?: number;
+      same_product?: boolean;
+      order_id?: string;
+    }
   | { ok: false; error: string };
 
 export type BotRule = { id: string; title: string; content: string; category: string | null };

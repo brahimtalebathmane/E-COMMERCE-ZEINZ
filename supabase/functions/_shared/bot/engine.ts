@@ -114,6 +114,8 @@ export type EngineAutomation = {
     is: (waId: string | null) => Promise<boolean>;
     handle: (input: { conversationId: string; messageId: string | null }) => Promise<string>;
   } | null;
+  /** 117: the customer accepted an add-on offer (accept_upsell): tell the agent holding the order. */
+  addOnAccepted?: (orderId: string) => Promise<string>;
 };
 
 export type NegotiationHooks = {
@@ -792,6 +794,7 @@ async function lockedRun(
     app: deps.app,
     log: deps.log,
     noReplyRefusal: () => noReplyRefusal(pending, firstContact, (ctx.orders ?? []).some((o) => o.status !== "cancelled")),
+    addOnAccepted: deps.automation?.addOnAccepted,
     extraTool: negotiation ? { name: negotiation.tool.name, run: (input) => negotiation.run(convId, conv.area ?? null, input) } : null,
     extraTools: [
       {
@@ -1052,18 +1055,41 @@ async function lockedRun(
 
 /**
  * The offer for an ordered product: the most specific (fewest trigger
- * products), then the latest edited. Never the ordered product itself, never a
- * product the bot cannot sell now.
+ * products), then the latest edited. Never a product the bot cannot sell now.
+ * An offer of the ordered product itself ("one more piece", 117) matches only
+ * an order of quantity 1.
  */
-export function pickUpsell(offers: BotUpsellOffer[], orderedProductId: string, products: BotProduct[]): BotUpsellOffer | null {
+export function pickUpsell(
+  offers: BotUpsellOffer[],
+  orderedProductId: string,
+  products: BotProduct[],
+  orderedQuantity = 1,
+): BotUpsellOffer | null {
   const sellable = new Set(products.map((p) => p.id));
   const matches = offers.filter(
-    (o) => o.trigger_product_ids.includes(orderedProductId) && o.offer_product_id !== orderedProductId && sellable.has(o.offer_product_id),
+    (o) =>
+      o.trigger_product_ids.includes(orderedProductId) &&
+      sellable.has(o.offer_product_id) &&
+      (o.offer_product_id !== orderedProductId || orderedQuantity === 1),
   );
   matches.sort(
     (a, b) => a.trigger_product_ids.length - b.trigger_product_ids.length || Date.parse(b.updated_at) - Date.parse(a.updated_at),
   );
   return matches[0] ?? null;
+}
+
+/** True when the only reason no offer matched is the quantity: a same-product offer exists but the order is not 1 piece. */
+export function upsellBlockedByQuantity(
+  offers: BotUpsellOffer[],
+  orderedProductId: string,
+  products: BotProduct[],
+  orderedQuantity: number,
+): boolean {
+  if (orderedQuantity === 1) return false;
+  const sellable = new Set(products.map((p) => p.id));
+  return offers.some(
+    (o) => o.trigger_product_ids.includes(orderedProductId) && o.offer_product_id === orderedProductId && sellable.has(o.offer_product_id),
+  );
 }
 
 /** The offer's text: the team's message, the price (and the usual one when lower), free delivery, the question. */

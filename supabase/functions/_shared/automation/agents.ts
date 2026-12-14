@@ -886,6 +886,23 @@ export async function notifyAgentCancelled(orderId: string, agentId: string, set
 }
 
 /** B → F: the staff changed the price of an order an agent holds. */
+/**
+ * 117: the customer accepted an add-on offer (one more piece of the product, or
+ * another product) after an agent took the order: he gets the new lines and total.
+ */
+export async function notifyAddOnAccepted(orderId: string, settings: AutomationSettings, deps: AgentDeps): Promise<string> {
+  if (!settings.agents_dispatch_enabled) return "off";
+  const o = await deps.store.agentOrder?.(orderId);
+  if (!o?.delivery_agent_id || !["accepted", "no_answer", "postponed"].includes(o.delivery_state ?? "")) return "no_agent";
+  const agent = await agentById(o.delivery_agent_id, deps);
+  if (!agent) return "no_agent";
+  const lines = [agentHeader(o), "*تحديث الطلب: أضاف الزبون العرض التكميلي* ✅", `📦 ${o.product_name} × ${o.quantity}`];
+  for (const i of o.upsell_items ?? []) if (i.name_ar) lines.push(`➕ ${i.name_ar} × ${i.quantity ?? 1}`);
+  lines.push(`💰 ${fmtAmount(Number(o.total_price))} أوقية`);
+  const r = await say(agent, lines.join("\n"), settings, deps, { purpose: "agent_price_update" }, o.id);
+  return r.ok ? "sent" : r.reason;
+}
+
 export async function notifyPriceUpdate(orderId: string, settings: AutomationSettings, deps: AgentDeps): Promise<string> {
   if (!settings.agents_dispatch_enabled) return "off";
   const o = await deps.store.agentOrder?.(orderId);

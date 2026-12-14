@@ -194,6 +194,9 @@ export function createBotStore(db: BotDb, now: () => number = Date.now): BotStor
         currency: typeof r.currency === "string" ? r.currency : undefined,
         product_name: typeof r.product_name === "string" ? r.product_name : undefined,
         unit_price: r.unit_price === undefined ? undefined : Number(r.unit_price),
+        quantity: r.quantity === undefined || r.quantity === null ? undefined : Number(r.quantity),
+        same_product: r.same_product === true,
+        order_id: typeof r.order_id === "string" ? r.order_id : undefined,
       };
     },
     async dryContext() {

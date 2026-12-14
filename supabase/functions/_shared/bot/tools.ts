@@ -164,6 +164,8 @@ export type ToolContext = {
   extraTool?: { name: string; run: (input: Record<string, unknown>) => Promise<{ ok: boolean; result: string }> } | null;
   /** More automation tools (request_order_cancellation while customer cancel is on, 103). */
   extraTools?: Array<{ name: string; run: (input: Record<string, unknown>) => Promise<{ ok: boolean; result: string }> }>;
+  /** 117: after an accepted add-on, tell the agent holding the order (new quantity / total). */
+  addOnAccepted?: (orderId: string) => Promise<string>;
 };
 
 /** Section 5 (customer_cancel_enabled): the customer wants to cancel an order not yet delivered. */
@@ -458,16 +460,25 @@ export class ToolRunner {
     this.effects.sideEffects = true;
     if (!accept) return { ok: true, result: "Recorded. Reply briefly and politely; do not offer it again." };
     this.effects.orderTotal = r.total ?? null;
+    if (r.order_id && this.ctx.addOnAccepted) {
+      const orderId = r.order_id;
+      await this.ctx.addOnAccepted(orderId).catch((e) =>
+        this.ctx.log("bot: agent add-on notice failed", { orderId, error: e instanceof Error ? e.message : String(e) }),
+      );
+    }
     return {
       ok: true,
       result: JSON.stringify({
         added: true,
         product: r.product_name ?? u.product_name,
         unit_price: r.unit_price ?? u.unit_price,
+        ...(r.same_product ? { one_more_piece_of_the_ordered_product: true, new_quantity: r.quantity } : {}),
         new_order_total: r.total,
         currency: r.currency ?? u.currency,
         delivery: "free",
-        instruction: "Confirm in one short message that it was added to the same order, with the new total and free delivery. The team will call to confirm.",
+        instruction: r.same_product
+          ? `Confirm in one short message that a second piece was added to the same order (now × ${r.quantity ?? 2}), with the new total and free delivery. The team will call to confirm.`
+          : "Confirm in one short message that it was added to the same order, with the new total and free delivery. The team will call to confirm.",
       }),
     };
   }
