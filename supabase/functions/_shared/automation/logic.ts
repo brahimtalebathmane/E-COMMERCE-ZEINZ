@@ -198,6 +198,9 @@ export type Payload =
   | { kind: "agent_postpone"; orderId: string; option: number | "other" }
   | { kind: "agent_date"; orderId: string; at: number }
   | { kind: "agent_amount"; orderId: string; amount: number }
+  /** 116: the treasury account the customer's money went to; «المزيد» pages of the list. */
+  | { kind: "agent_pay"; orderId: string; accountId: string }
+  | { kind: "agent_pay_page"; orderId: string; page: number }
   | { kind: "agent_cancel"; orderId: string; reason: CancelReason }
   /** «طلباتي»: the agent's open orders (also «ليس هذا الطلب»). */
   | { kind: "agent_mine" }
@@ -231,6 +234,10 @@ export function encodePayload(p: Payload): string {
       return `za:ag:${p.orderId}:date:${Math.round(p.at / 60_000)}`;
     case "agent_amount":
       return `za:ag:${p.orderId}:amt:${p.amount}`;
+    case "agent_pay":
+      return `za:ag:${p.orderId}:pay:${p.accountId}`;
+    case "agent_pay_page":
+      return `za:ag:${p.orderId}:payp:${p.page}`;
     case "agent_cancel":
       return `za:ag:${p.orderId}:cxr:${p.reason}`;
     case "agent_mine":
@@ -267,6 +274,8 @@ export function parsePayload(raw: string | null | undefined): Payload | null {
     }
     if (parts.length === 5 && b === "date" && /^[0-9]{6,9}$/.test(c ?? "")) return { kind: "agent_date", orderId: a, at: Number(c) * 60_000 };
     if (parts.length === 5 && b === "amt" && /^[0-9]{1,7}$/.test(c ?? "") && Number(c) > 0) return { kind: "agent_amount", orderId: a, amount: Number(c) };
+    if (parts.length === 5 && b === "pay" && UUID.test(c ?? "")) return { kind: "agent_pay", orderId: a, accountId: c };
+    if (parts.length === 5 && b === "payp" && /^[0-9]{1,2}$/.test(c ?? "")) return { kind: "agent_pay_page", orderId: a, page: Number(c) };
     if (parts.length === 5 && b === "cxr" && (CANCEL_REASONS.map((r) => r.code) as string[]).includes(c)) {
       return { kind: "agent_cancel", orderId: a, reason: c as CancelReason };
     }
@@ -953,6 +962,35 @@ export function fitsButtons(titles: string[]): boolean {
 }
 export function fitsRows(titles: string[]): boolean {
   return titles.length >= 1 && titles.length <= LIMITS.rows && titles.every((t) => Array.from(t).length <= LIMITS.rowTitle);
+}
+
+// ------------------------------------------- delivery payment method (116)
+
+export type PaymentAccount = { id: string; name: string };
+
+const cut = (s: string, n: number) => {
+  const c = Array.from(s.trim());
+  return c.length <= n ? c.join("") : `${c.slice(0, n - 1).join("")}…`;
+};
+
+/**
+ * The payment methods (active treasury accounts, never a fixed list) and
+ * «مبلغ مختلف», inside WhatsApp's limits: three reply buttons when all fit,
+ * else a list of at most ten rows, with «المزيد» when there are more accounts.
+ */
+export function paymentChoices(orderId: string, accounts: PaymentAccount[], page = 0) {
+  const other = { id: encodePayload({ kind: "agent", orderId, action: "amt_diff" }), title: "مبلغ مختلف" };
+  const choice = (a: PaymentAccount, n: number) => ({ id: encodePayload({ kind: "agent_pay", orderId, accountId: a.id }), title: cut(a.name, n) });
+  if (fitsButtons([...accounts.map((a) => a.name.trim()), other.title])) {
+    return { type: "buttons" as const, buttons: [...accounts.map((a) => choice(a, LIMITS.buttonTitle)), other] };
+  }
+  const oneList = accounts.length < LIMITS.rows;
+  const size = oneList ? LIMITS.rows - 1 : LIMITS.rows - 2;
+  const pages = Math.max(1, Math.ceil(accounts.length / size));
+  const at = Math.min(Math.max(page, 0), pages - 1);
+  const rows = accounts.slice(at * size, (at + 1) * size).map((a) => choice(a, LIMITS.rowTitle));
+  if (pages > 1) rows.push({ id: encodePayload({ kind: "agent_pay_page", orderId, page: (at + 1) % pages }), title: "المزيد…" });
+  return { type: "list" as const, button: "طريقة الدفع", sectionTitle: "طرق الدفع", rows: [...rows, other] };
 }
 
 // ------------------------------------------------- agents, brief 2026-12-03

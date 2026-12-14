@@ -2,7 +2,7 @@
  * Automation storage: one RPC per call (migrations 098–101), service role
  * only. Typed structurally so Node tests can use a fake.
  */
-import { readSettings, type AgentOrder, type AutomationSettings, type OrderBrief } from "./logic.ts";
+import { readSettings, type AgentOrder, type AutomationSettings, type OrderBrief, type PaymentAccount } from "./logic.ts";
 
 type DbError = { message: string } | null;
 export type AutomationDb = { rpc(fn: string, args?: Record<string, unknown>): PromiseLike<{ data: unknown; error: DbError }> };
@@ -31,6 +31,11 @@ export type DispatchDue = {
   /** Postponed orders whose time came (not re-sent yet). */
   postponed_due: string[];
 };
+
+/** 116: record_delivery_collection — the order delivered and its money in the treasury, in one transaction. */
+export type CollectionResult =
+  | { ok: true; unchanged: boolean; amount: number; account: string }
+  | { ok: false; error: string };
 
 export type ClaimResult = "won" | "taken" | "not_open" | "withdrawn";
 
@@ -84,6 +89,9 @@ export interface AutomationStore {
   rejectOffer?(orderId: string, agentId: string): Promise<void>;
   setDeliveryState?(orderId: string, agentId: string, from: string[], to: string, extra?: Record<string, unknown>): Promise<boolean>;
   markPostponedNotified?(orderId: string): Promise<boolean>;
+  /** 116: the active treasury accounts of the order's country (the payment methods shown to the agent). */
+  paymentAccounts?(orderId: string): Promise<PaymentAccount[]>;
+  recordCollection?(orderId: string, accountId: string, agentId: string): Promise<CollectionResult>;
   session?(agentId: string): Promise<AgentSession>;
   setSession?(agentId: string, session: AgentSession): Promise<void>;
   /** The agents whose offers for this order are still unanswered (to tell them it is gone). */
@@ -206,6 +214,14 @@ export function createAutomationStore(db: AutomationDb): AutomationStore {
     },
     async markPostponedNotified(orderId) {
       return (await call<boolean>(db, "automation_mark_postponed_notified", { p_order: orderId })) === true;
+    },
+    async paymentAccounts(orderId) {
+      return (await call<PaymentAccount[]>(db, "delivery_payment_accounts", { p_order: orderId })) ?? [];
+    },
+    async recordCollection(orderId, accountId, agentId) {
+      const r = await call<Record<string, unknown>>(db, "record_delivery_collection", { p_order: orderId, p_account: accountId, p_agent: agentId });
+      if (r?.ok !== true) return { ok: false, error: String(r?.error ?? "failed") };
+      return { ok: true, unchanged: r.unchanged === true, amount: num(r.amount), account: String(r.account ?? "") };
     },
     async session(agentId) {
       const r = await call<{ order_id: string; kind: "amount" | "date"; failures: number }>(db, "automation_agent_session_get", { p_agent: agentId });
