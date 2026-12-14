@@ -21,6 +21,7 @@ import {
   updateOrderQuantityAction,
 } from "./actions";
 import { OrderAutomationPanel } from "./OrderAutomationPanel";
+import { canCollect, CollectButton } from "./CollectionDialog";
 import { AdminBadge } from "@/components/admin/ui";
 import { WaLinkButtons } from "../whatsapp/WaLinkButtons";
 
@@ -46,9 +47,12 @@ type Props = {
         | "delivery_agent_id"
         | "treasury_parties"
         | "customer_language"
+        | "uncollected"
       >
     >,
   ) => void;
+  /** 116: opens the collection dialog (absent: no permission, or not the local market). */
+  onCollect?: (orderId: string) => void;
 };
 
 const DETAIL_DATE_FORMATTER = new Intl.DateTimeFormat("ar", {
@@ -163,7 +167,7 @@ function toastMetaRetryResult(
   }
 }
 
-export function OrderDetailModal({ order, open, onClose, onDeleted, onOrderUpdated }: Props) {
+export function OrderDetailModal({ order, open, onClose, onDeleted, onOrderUpdated, onCollect }: Props) {
   const titleId = useId();
   const [draftStatus, setDraftStatus] = useState<OrderStatus>("pending");
   const [returnDisposition, setReturnDisposition] = useState<"resellable" | "damaged">("resellable");
@@ -206,6 +210,11 @@ export function OrderDetailModal({ order, open, onClose, onDeleted, onOrderUpdat
 
   async function onSaveChanges() {
     if (saveLockRef.current || saving || !hasChanges) return;
+    // «تم التسليم» always asks where the money went: status and treasury change together.
+    if (draftStatus === "shipped" && onCollect && canCollect(currentOrder)) {
+      onCollect(currentOrder.id);
+      return;
+    }
     saveLockRef.current = true;
     const prevStatus = currentOrder.status;
 
@@ -375,6 +384,7 @@ export function OrderDetailModal({ order, open, onClose, onDeleted, onOrderUpdat
               onSaveChanges={() => void onSaveChanges()}
               onDeleted={onDeleted}
               onOrderUpdated={onOrderUpdated}
+              onCollect={onCollect}
             />
           </ErrorBoundary>
         </div>
@@ -412,9 +422,11 @@ type SectionsProps = {
         | "delivery_agent_id"
         | "treasury_parties"
         | "customer_language"
+        | "uncollected"
       >
     >,
   ) => void;
+  onCollect?: (orderId: string) => void;
 };
 
 /**
@@ -434,6 +446,7 @@ function OrderDetailSections({
   onSaveChanges,
   onDeleted,
   onOrderUpdated,
+  onCollect,
 }: SectionsProps) {
   const access = useAdminAccess();
   const canDeleteOrders = useHasPermission(PERMISSIONS.cancel_orders);
@@ -631,6 +644,9 @@ function OrderDetailSections({
           {a.orders.sectionActions}
         </h3>
         <div className="mt-3 flex flex-col gap-3">
+          {onCollect && canCollect({ ...order, products: product }) ? (
+            <CollectButton status={order.status} onClick={() => onCollect(order.id)} />
+          ) : null}
           <select
             disabled={saving}
             className="min-h-[44px] w-full max-w-full rounded-xl border border-[var(--accent-muted)] bg-[var(--background)] px-3 py-2 text-sm disabled:opacity-60"
@@ -714,6 +730,8 @@ function OrderDetailSections({
         </div>
         <div className="mt-3 border-t border-[var(--accent-muted)] pt-3">
           <OrderAutomationPanel
+            // Reloads after a delivery / collection (payment and delivery state).
+            key={`${order.id}-${order.status}-${order.uncollected === true}`}
             orderId={order.id}
             onPriceSaved={(total) => onOrderUpdated(order.id, { total_price: total })}
             onResent={() => onOrderUpdated(order.id, { delivery_state: "offered", delivery_agent_id: null, treasury_parties: null })}

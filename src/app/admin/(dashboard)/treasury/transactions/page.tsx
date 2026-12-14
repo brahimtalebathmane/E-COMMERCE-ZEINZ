@@ -132,7 +132,7 @@ export default async function TreasuryTransactionsPage({
         ) : null}
         <TransactionsTable
           rows={result.rows}
-          canManage={ctx.canManage}
+          canReverse={ctx.isOwner}
           owner={ctx.isOwner ? { accounts, categories, parties } : undefined}
         />
       </AdminCard>

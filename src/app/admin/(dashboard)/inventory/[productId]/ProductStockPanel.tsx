@@ -36,7 +36,7 @@ export function ProductStockPanel({
   row: StockRow;
   movements: MovementRow[];
   live: boolean;
-  /** Owner only: edit any movement, set the stock, reset manual orders. */
+  /** Owner only: adjust (116), edit any movement, set the stock, reset manual orders. */
   owner?: { products: { id: string; name: string }[] };
   showDeleted?: boolean;
 }) {
@@ -138,7 +138,7 @@ export function ProductStockPanel({
           </AdminCard>
         ) : null}
 
-        {live ? (
+        {owner && live ? (
           <AdminCard title={a.inventory.adjustTitle}>
             <p className="text-xs text-[var(--muted)]">{a.inventory.adjustHint}</p>
             <div className="mt-3 space-y-3">

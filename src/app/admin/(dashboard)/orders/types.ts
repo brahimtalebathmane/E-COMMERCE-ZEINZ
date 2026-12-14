@@ -56,5 +56,7 @@ export type AdminOrderRow = {
   treasury_parties?: { name: string } | null;
   /** The WhatsApp conversation the order came from (null without one or without view_whatsapp_conversations). */
   wa_conversations?: { wa_id: string | null } | null;
+  /** Delivered, and its money is not in the treasury yet (116; set by the orders page, local market only). */
+  uncollected?: boolean;
   products: AdminOrderProduct;
 };

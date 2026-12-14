@@ -21,11 +21,11 @@ export default async function TreasurySetupPage() {
   }
 
   if (!ctx.goLive) {
-    const shipped = ctx.canManage ? await loadRecentlyShippedForGoLive(ctx.service, ctx.countryId) : [];
+    const shipped = ctx.isOwner ? await loadRecentlyShippedForGoLive(ctx.service, ctx.countryId) : [];
     return (
       <div className="space-y-5">
         <AdminPageHeader title={a.treasury.setupTitle} subtitle={a.treasury.notLiveBody} />
-        {ctx.canManage ? (
+        {ctx.isOwner ? (
           <GoLiveForm shippedOrders={shipped} today={todayKeyNouakchott()} />
         ) : (
           <p className="text-sm text-[var(--muted)]">{a.treasury.notLiveTitle}</p>
@@ -43,7 +43,7 @@ export default async function TreasurySetupPage() {
     <div className="space-y-5">
       <AdminPageHeader title={a.treasury.settingsTitle} />
       <TreasuryTabs />
-      <TreasurySettings accounts={accounts} categories={categories} parties={parties} canManage={ctx.canManage} />
+      <TreasurySettings accounts={accounts} categories={categories} parties={parties} canManage={ctx.canManage} isOwner={ctx.isOwner} />
     </div>
   );
 }

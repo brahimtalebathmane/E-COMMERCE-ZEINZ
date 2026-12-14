@@ -58,7 +58,7 @@ export default async function TreasuryPartyPage({ params }: { params: Promise<{ 
 
       {isAgent ? (
         <AdminCard title={a.treasury.settlementsTitle}>
-          <SettlementsList settlements={settlements} canManage={ctx.canManage} />
+          <SettlementsList settlements={settlements} canVoid={ctx.isOwner} />
         </AdminCard>
       ) : null}
 
@@ -76,7 +76,7 @@ export default async function TreasuryPartyPage({ params }: { params: Promise<{ 
         ) : (
           <TransactionsTable
             rows={transactions.rows}
-            canManage={ctx.canManage}
+            canReverse={ctx.isOwner}
             owner={ctx.isOwner ? { accounts, categories, parties } : undefined}
           />
         )}

@@ -31,7 +31,7 @@ export default async function TreasuryPage() {
         <AdminPageHeader title={a.treasury.title} subtitle={a.treasury.subtitle} />
         <AdminCard title={a.treasury.notLiveTitle}>
           <p className="text-sm text-[var(--muted)]">{a.treasury.notLiveBody}</p>
-          {ctx.canManage ? (
+          {ctx.isOwner ? (
             <div className="mt-4">
               <AdminLinkButton href="/admin/treasury/setup">{a.treasury.setUp}</AdminLinkButton>
             </div>
@@ -62,6 +62,7 @@ export default async function TreasuryPage() {
         categories={categories}
         parties={parties}
         canManage={ctx.canManage}
+        isOwner={ctx.isOwner}
         today={todayKeyNouakchott()}
       />
       <AdminCard
@@ -75,7 +76,7 @@ export default async function TreasuryPage() {
       >
         <TransactionsTable
           rows={recent.rows}
-          canManage={ctx.canManage}
+          canReverse={ctx.isOwner}
           owner={ctx.isOwner ? { accounts, categories, parties } : undefined}
         />
       </AdminCard>

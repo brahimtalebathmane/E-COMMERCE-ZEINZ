@@ -47,6 +47,9 @@ export const ROUTE_PERMISSIONS: Record<string, PermissionKey | PermissionKey[] |
   "/admin/analytics": PERMISSIONS.view_analytics,
   "/admin/meta": PERMISSIONS.view_meta_monitoring,
   "/admin/marketing": PERMISSIONS.marketing_messages,
+  // First match wins: the stocktake pages are the owner's (116).
+  "/admin/inventory/opening": "owner",
+  "/admin/inventory/count-sheet": "owner",
   "/admin/inventory": PERMISSIONS.manage_inventory,
   "/admin/treasury": [PERMISSIONS.view_treasury, PERMISSIONS.manage_treasury],
   // First match wins: more specific /admin/whatsapp/* routes must be listed
@@ -154,7 +157,7 @@ export const PERMISSION_CATALOG: PermissionMeta[] = [
     key: PERMISSIONS.confirm_orders,
     labelAr: "تأكيد الطلبات",
     shortAr: "تأكيد",
-    descriptionAr: "تغيير حالة الطلب إلى «مؤكد» أو «تم التسليم».",
+    descriptionAr: "تغيير حالة الطلب إلى «مؤكد» أو «تم التسليم» مع تسجيل التحصيل في الخزينة.",
   },
   {
     key: PERMISSIONS.cancel_orders,
@@ -190,7 +193,7 @@ export const PERMISSION_CATALOG: PermissionMeta[] = [
     key: PERMISSIONS.manage_inventory,
     labelAr: "إدارة المخزون",
     shortAr: "المخزون",
-    descriptionAr: "عرض المخزون وتسجيل المشتريات والتعديلات (موريتانيا فقط).",
+    descriptionAr: "عرض المخزون وتسجيل المشتريات (موريتانيا فقط). الجرد وتعديل الكميات للمالك فقط.",
   },
   {
     key: PERMISSIONS.view_treasury,
@@ -202,7 +205,7 @@ export const PERMISSION_CATALOG: PermissionMeta[] = [
     key: PERMISSIONS.manage_treasury,
     labelAr: "إدارة الخزينة",
     shortAr: "تسجيل مالي",
-    descriptionAr: "تسجيل المصاريف والتحويلات والتحصيلات (موريتانيا فقط).",
+    descriptionAr: "تسجيل المصاريف والتحويلات والتحصيلات (موريتانيا فقط). تعديل الحركات والحسابات والجرد للمالك فقط.",
   },
   {
     key: PERMISSIONS.view_whatsapp_conversations,

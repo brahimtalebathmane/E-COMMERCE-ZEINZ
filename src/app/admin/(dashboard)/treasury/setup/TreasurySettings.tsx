@@ -40,11 +40,14 @@ export function TreasurySettings({
   categories,
   parties,
   canManage,
+  isOwner,
 }: {
   accounts: TreasuryAccount[];
   categories: TreasuryCategory[];
   parties: TreasuryParty[];
   canManage: boolean;
+  /** Accounts: create, archive (116). */
+  isOwner: boolean;
 }) {
   const router = useRouter();
   const refresh = () => router.refresh();
@@ -98,7 +101,7 @@ export function TreasurySettings({
                 <span className="tabular-nums text-sm" dir="ltr">
                   {formatMoney(acc.balance, "MRU")}
                 </span>
-                {canManage ? (
+                {isOwner ? (
                   <button
                     type="button"
                     disabled={busy}
@@ -112,7 +115,7 @@ export function TreasurySettings({
             </li>
           ))}
         </ul>
-        {canManage ? (
+        {isOwner ? (
           <div className="mt-4 grid gap-2 border-t border-[var(--admin-border)] pt-4 sm:grid-cols-3 sm:items-end">
             <AdminInput label={a.treasury.newAccount} value={accName} disabled={busy} onChange={(e) => setAccName(e.target.value)} />
             <AdminSelect label={a.treasury.accountType} value={accType} disabled={busy} onChange={(e) => setAccType(e.target.value as AccountType)}>

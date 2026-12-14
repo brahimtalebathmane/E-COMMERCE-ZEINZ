@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { adminAr as a } from "@/locales/admin-ar";
 import { AdminCard, AdminLinkButton, AdminPageHeader } from "@/components/admin/ui";
 import { formatDateTimeAr } from "@/lib/format-date";
@@ -10,6 +11,8 @@ export const dynamic = "force-dynamic";
 
 export default async function InventoryOpeningPage() {
   const ctx = await getInventoryPageContext();
+  // 116: the stocktake is the owner's.
+  if (ctx.ok && !ctx.isOwner) redirect("/admin/inventory");
   if (!ctx.ok) {
     return (
       <div className="space-y-4">

@@ -613,7 +613,16 @@ with c(num, file, kind, obj, detail, extra) as (values
   ('112','112_prod_catchup_reply_context_interior_phone.sql','column','products','interior_transport_fee',null),
   ('112','112_prod_catchup_reply_context_interior_phone.sql','anon_no_exec','public.wa_bot_run_context(uuid, integer, boolean)',null,null),
   ('114','114_daily_report_ad_spend_catchup.sql','fn_body','automation_daily_report_v2',null,'%''ad_spend'', round(s.ad_spend, 2)%'),
-  ('114','114_daily_report_ad_spend_catchup.sql','anon_no_exec','public.automation_daily_report_v2(date)',null,null)
+  ('114','114_daily_report_ad_spend_catchup.sql','anon_no_exec','public.automation_daily_report_v2(date)',null,null),
+  -- 116
+  ('116','116_delivery_collection_owner_only.sql','column','treasury_transactions','collection_voided_at',null),
+  ('116','116_delivery_collection_owner_only.sql','column','treasury_unsettled_orders','collected',null),
+  ('116','116_delivery_collection_owner_only.sql','trigger','trg_treasury_transactions_collection',null,null),
+  ('116','116_delivery_collection_owner_only.sql','function','record_delivery_collection',null,null),
+  ('116','116_delivery_collection_owner_only.sql','fn_body','orders_reverse_settled_sale',null,'%collection%'),
+  ('116','116_delivery_collection_owner_only.sql','fn_body','record_inventory_adjustment',null,'%require_owner%'),
+  ('116','116_delivery_collection_owner_only.sql','fn_body','treasury_reverse',null,'%require_owner%'),
+  ('116','116_delivery_collection_owner_only.sql','anon_no_exec','public.record_delivery_collection(uuid, uuid, uuid, uuid)',null,null)
 ),
 notes(file, note) as (values
   ('004_product_whatsapp_e164.sql', 'Was deleted from the repo; restored from git 2026-10-06.'),

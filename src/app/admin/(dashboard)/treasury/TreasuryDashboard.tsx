@@ -19,6 +19,7 @@ export function TreasuryDashboard({
   categories,
   parties,
   canManage,
+  isOwner,
   today,
 }: {
   accounts: TreasuryAccount[];
@@ -26,6 +27,8 @@ export function TreasuryDashboard({
   categories: TreasuryCategory[];
   parties: TreasuryParty[];
   canManage: boolean;
+  /** Cash count (116). */
+  isOwner: boolean;
   today: string;
 }) {
   const active = accounts.filter((acc) => acc.isActive);
@@ -67,7 +70,7 @@ export function TreasuryDashboard({
                     <span className={`font-bold tabular-nums ${acc.balance < 0 ? "text-[var(--danger)]" : ""}`} dir="ltr">
                       {formatMoney(acc.balance, "MRU")}
                     </span>
-                    {canManage && acc.isActive ? (
+                    {isOwner && acc.isActive ? (
                       <button
                         type="button"
                         onClick={() => setDialog({ kind: "count", account: acc })}

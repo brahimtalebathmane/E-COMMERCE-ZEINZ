@@ -8,9 +8,11 @@
  *   The winner gets the full details and the «تحديث الحالة» list:
  *     لم يرد → call_attempts + 1, the customer is told; after two, the team
  *     مؤجل → today 18:00 / tomorrow 09:00 / tomorrow 18:00 / after tomorrow 09:00 / other date
- *     تم التسليم → Nouakchott: amount right / different (typed, parsed, confirmed, price via B); interior: no amount
+ *     تم التسليم → Nouakchott: the payment method (the active treasury accounts) or another amount (typed,
+ *       parsed, confirmed, price via B, then the method); the choice delivers the order and records the money
+ *       in one database call (record_delivery_collection, 116). Interior: left at the station, no amount
  *     ملغي → reason list
- *   shipped / cancelled go through the app (updateOrderStatusWithEffects).
+ *   interior shipped / cancelled go through the app (updateOrderStatusWithEffects).
  *
  * Every tap carries the order id and the action; the server checks the
  * transition from the CURRENT state; a repeated or late tap gets a polite
@@ -41,14 +43,16 @@ import {
   parseAgentWhen,
   parseAmount,
   parsePayload,
+  paymentChoices,
   postponeAt,
   STATUS_ROWS,
   type AgentOrder,
   type AutomationSettings,
   type CancelReason,
+  type PaymentAccount,
 } from "./logic.ts";
 import { autoSend, type AutoResult, type SendDeps } from "./send.ts";
-import type { Agent, AgentSession, AutomationStore } from "./store.ts";
+import type { Agent, AgentSession, AutomationStore, CollectionResult } from "./store.ts";
 import { t as customerTexts } from "./texts.ts";
 
 export type AgentDeps = SendDeps & {
@@ -91,7 +95,8 @@ const T = {
   pickOrder: "اختر الطلب 👇",
   replyHint: "لم أفهم. للطلبات المفتوحة اكتب «طلباتي»، أو رد على رسالة الطلب.",
   giveUp: "لم نفهم الرد، سيتواصل معك الفريق 🙏",
-  delivered: "تم تسجيل التسليم ✅ شكراً لك.",
+  askPayment: "كيف دفع الزبون؟ اختر طريقة الدفع 👇",
+  paymentGone: "طريقة الدفع هذه لم تعد متاحة، اختر من جديد 👇",
   deliveredInterior: "تم تسجيل التسليم للمحطة ✅ الزبون يدفع مباشرة للمحفظة. شكراً لك.",
   cancelled: "تم تسجيل الإلغاء ✅",
   failed: "تعذّر التسجيل، أبلغنا الفريق 🙏",
@@ -483,7 +488,7 @@ export async function handleAgentMessage(input: AgentInput, settings: Automation
     return "help";
   }
 
-  if (p.kind !== "agent" && p.kind !== "agent_postpone" && p.kind !== "agent_date" && p.kind !== "agent_amount" && p.kind !== "agent_cancel") {
+  if (p.kind !== "agent" && p.kind !== "agent_postpone" && p.kind !== "agent_date" && p.kind !== "agent_amount" && p.kind !== "agent_cancel" && p.kind !== "agent_pay" && p.kind !== "agent_pay_page") {
     return "not_agent_payload";
   }
   const orderId = p.orderId;
@@ -565,23 +570,12 @@ export async function handleAgentMessage(input: AgentInput, settings: Automation
         await s.setSession?.(agent.id, { order_id: orderId, kind: "date", failures: 0 });
         await say(agent, `${agentHeader(o)}\n${T.askDate}`, settings, deps, {}, orderId);
         return "ask_date";
-      case "dl": {
-        if (!agentMayAct("dl", o.delivery_state)) return stale();
-        if (o.is_interior) return ship(agent, o, settings, deps);
-        await say(agent, `${agentHeader(o)}\nالمبلغ: *${fmtAmount(o.total_price)} أوقية*`, settings, deps, {
-          interactive: {
-            type: "buttons",
-            buttons: [
-              { id: encodePayload({ kind: "agent", orderId, action: "amt_ok" }), title: "المبلغ صحيح" },
-              { id: encodePayload({ kind: "agent", orderId, action: "amt_diff" }), title: "مبلغ مختلف" },
-            ],
-          },
-        }, orderId);
-        return "amount_question";
-      }
+      // «المبلغ صحيح» of messages sent before 116 asks the same question.
+      case "dl":
       case "amt_ok":
         if (!agentMayAct("dl", o.delivery_state)) return stale();
-        return ship(agent, o, settings, deps);
+        if (o.is_interior) return shipInterior(agent, o, settings, deps);
+        return askPayment(agent, o, settings, deps);
       case "amt_diff":
         if (!agentMayAct("dl", o.delivery_state)) return stale();
         await s.setSession?.(agent.id, { order_id: orderId, kind: "amount", failures: 0 });
@@ -625,6 +619,14 @@ export async function handleAgentMessage(input: AgentInput, settings: Automation
     }
     return postpone(agent, o, p.at, settings, deps);
   }
+  if (p.kind === "agent_pay_page") {
+    if (!agentMayAct("dl", o.delivery_state)) return stale();
+    return askPayment(agent, o, settings, deps, p.page);
+  }
+  if (p.kind === "agent_pay") {
+    if (!agentMayAct("dl", o.delivery_state)) return stale();
+    return collect(agent, o, p.accountId, settings, deps);
+  }
   if (p.kind === "agent_amount") {
     if (!agentMayAct("dl", o.delivery_state)) return stale();
     if (!deps.app.setPrice) return "failed";
@@ -634,7 +636,8 @@ export async function handleAgentMessage(input: AgentInput, settings: Automation
       await say(agent, T.failed, settings, deps);
       return "failed";
     }
-    return ship(agent, { ...o, total_price: p.amount }, settings, deps);
+    const priced = { ...o, total_price: p.amount };
+    return o.is_interior ? shipInterior(agent, priced, settings, deps) : askPayment(agent, priced, settings, deps);
   }
   // agent_cancel
   if (!agentMayAct("cx", o.delivery_state)) return stale();
@@ -784,7 +787,57 @@ async function postpone(agent: Agent, o: AgentOrder, at: number, settings: Autom
   return "postponed";
 }
 
-async function ship(agent: Agent, o: AgentOrder, settings: AutomationSettings, deps: AgentDeps): Promise<string> {
+/** 116: «تم التسليم» changes nothing yet: the agent first says where the money went. */
+async function askPayment(agent: Agent, o: AgentOrder, settings: AutomationSettings, deps: AgentDeps, page = 0, text: string = T.askPayment): Promise<string> {
+  let accounts: PaymentAccount[] = [];
+  try {
+    accounts = (await deps.store.paymentAccounts?.(o.id)) ?? [];
+  } catch (e) {
+    deps.log("automation: payment accounts failed", { orderId: o.id, error: e instanceof Error ? e.message : String(e) });
+  }
+  if (!accounts.length) {
+    await alertTeam(o.id, `المندوب سلّم الطلب ولا توجد طرق دفع مفعّلة في الخزينة، سجّل التحصيل يدوياً ${agentHeader(o, false)}`, deps, o.wa_conversation_id);
+    await say(agent, T.failed, settings, deps);
+    return "failed";
+  }
+  await say(agent, `${agentHeader(o)}\nالمبلغ: *${fmtAmount(o.total_price)} أوقية*\n${text}`, settings, deps, {
+    interactive: paymentChoices(o.id, accounts, page),
+  }, o.id);
+  return "ask_payment";
+}
+
+/**
+ * 116: the order delivered and its money on the chosen account, in one
+ * database transaction. A second tap (or the same webhook twice) finds the
+ * collection already there and records nothing.
+ */
+async function collect(agent: Agent, o: AgentOrder, accountId: string, settings: AutomationSettings, deps: AgentDeps): Promise<string> {
+  let r: CollectionResult;
+  try {
+    r = (await deps.store.recordCollection?.(o.id, accountId, agent.id)) ?? { ok: false, error: "unavailable" };
+  } catch (e) {
+    r = { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+  if (!r.ok) {
+    if (r.error === "unknown_account") return askPayment(agent, o, settings, deps, 0, T.paymentGone);
+    if (r.error === "bad_status") return (await say(agent, T.stale, settings, deps), "stale");
+    await alertTeam(o.id, `تعذّر تسجيل التسليم والتحصيل من المندوب: ${r.error}`, deps);
+    await say(agent, T.failed, settings, deps);
+    return "failed";
+  }
+  if (r.unchanged) {
+    await say(agent, T.stale, settings, deps);
+    return "stale";
+  }
+  const code = orderCode(o);
+  await say(agent, `تم تسجيل التسليم ✅ ${code}\nالمبلغ: *${fmtAmount(r.amount)} أوقية* — ${r.account}`, settings, deps);
+  // Section 9: ✅ delivered.
+  await notifyTeam(o.id, "تم التسليم", `✅ تم تسليم ${code}، ${o.product_name}، ${fmtAmount(r.amount)} أوقية (${r.account})، ${agent.name}`, "delivered", deps, o.wa_conversation_id);
+  return "delivered";
+}
+
+/** Interior: left at the transport station. The customer pays the wallet; the team confirms that payment. */
+async function shipInterior(agent: Agent, o: AgentOrder, settings: AutomationSettings, deps: AgentDeps): Promise<string> {
   if (!deps.app.orderAction) return "failed";
   const r = await deps.app.orderAction({ action: "ship", orderId: o.id, agentId: agent.id });
   if (!r.ok) {
@@ -796,13 +849,11 @@ async function ship(agent: Agent, o: AgentOrder, settings: AutomationSettings, d
     await say(agent, T.stale, settings, deps);
     return "stale";
   }
-  await say(agent, o.is_interior ? T.deliveredInterior : T.delivered, settings, deps);
+  await say(agent, T.deliveredInterior, settings, deps);
   // Section 9: ✅ delivered (and, for the interior, the wallet payment to confirm).
   const code = o.short_code ? `#${o.short_code}` : `#${o.id.slice(0, 6).toUpperCase()}`;
   await notifyTeam(o.id, "تم التسليم", `✅ تم تسليم ${code}، ${o.product_name}، ${fmtAmount(o.total_price)} أوقية، ${agent.name}`, "delivered", deps, o.wa_conversation_id);
-  if (o.is_interior) {
-    await notifyTeam(o.id, "دفع بانتظار التأكيد", `💳 ${code}، ${o.product_name}: سُلّم للمحطة، تأكد من دفع ${fmtAmount(o.total_price)} أوقية في المحفظة`, "wallet_payment", deps, o.wa_conversation_id);
-  }
+  await notifyTeam(o.id, "دفع بانتظار التأكيد", `💳 ${code}، ${o.product_name}: سُلّم للمحطة، تأكد من دفع ${fmtAmount(o.total_price)} أوقية في المحفظة`, "wallet_payment", deps, o.wa_conversation_id);
   return "delivered";
 }
 

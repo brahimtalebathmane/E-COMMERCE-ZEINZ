@@ -10,7 +10,7 @@ import { AdminBadge, AdminButton, AdminInput } from "@/components/admin/ui";
 import type { SettlementRow } from "@/lib/treasury/data";
 import { voidSettlementAction } from "../../actions";
 
-export function SettlementsList({ settlements, canManage }: { settlements: SettlementRow[]; canManage: boolean }) {
+export function SettlementsList({ settlements, canVoid }: { settlements: SettlementRow[]; canVoid: boolean }) {
   const router = useRouter();
   const [voiding, setVoiding] = useState<SettlementRow | null>(null);
   const [reason, setReason] = useState("");
@@ -59,7 +59,7 @@ export function SettlementsList({ settlements, canManage }: { settlements: Settl
               <span className="font-bold">= {formatMoney(s.received, "MRU")}</span>
               {s.difference !== 0 ? <span className="text-[var(--warning)]">({formatMoney(s.difference, "MRU")})</span> : null}
             </span>
-            {canManage && !s.voidedAt ? (
+            {canVoid && !s.voidedAt ? (
               <button
                 type="button"
                 onClick={() => setVoiding(s)}

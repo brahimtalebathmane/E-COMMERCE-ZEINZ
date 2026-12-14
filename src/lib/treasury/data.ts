@@ -12,7 +12,7 @@ export type AccountType = "cash" | "bank" | "mobile_wallet" | "person_custody";
 export type CategoryDirection = "income" | "expense" | "adjustment";
 export type CountedInProfitBy = "orders" | "opex" | "none";
 export type PartyType = "delivery_agent" | "supplier" | "employee" | "other";
-export type TransactionKind = "normal" | "opening" | "transfer" | "reversal" | "adjustment" | "settlement";
+export type TransactionKind = "normal" | "opening" | "transfer" | "reversal" | "adjustment" | "settlement" | "collection";
 
 export type TreasuryAccount = {
   id: string;

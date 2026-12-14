@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, forwardRef, memo, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, forwardRef, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { toast } from "sonner";
@@ -16,7 +16,7 @@ import {
   updateOrdersStatusBulkAction,
 } from "./actions";
 import { useAdminAccess, useHasPermission } from "@/components/admin/AdminPermissionsContext";
-import { hasPermission, permissionForOrderStatus, PERMISSIONS } from "@/lib/auth/permissions";
+import { canChangeOrderStatus, hasPermission, permissionForOrderStatus, PERMISSIONS } from "@/lib/auth/permissions";
 import { useOrdersRealtime } from "@/hooks/useOrdersRealtime";
 import { sanitizePhoneForMetaE164 } from "@/lib/meta-user-data";
 import { ConfirmDialog } from "@/components/admin/ConfirmDialog";
@@ -36,6 +36,7 @@ import { CustomerLanguageBadge, DELIVERY_STATE_LABEL } from "./OrderAutomationPa
 import { orderLanguage } from "@/lib/automation/logic";
 import { canResendToAgents, ResendToAgentsButton } from "./ResendToAgentsButton";
 import { DeliveryQueues } from "./DeliveryQueues";
+import { canCollect, CollectButton, CollectionDialog } from "./CollectionDialog";
 import { EMPTY_QUEUES, type DeliveryQueues as Queues } from "@/lib/orders/delivery-queues";
 import {
   AdminBadge,
@@ -497,6 +498,10 @@ export function OrdersAdminView({
   const canDeleteOrders = useHasPermission(PERMISSIONS.cancel_orders);
   const canCreateManualSale =
     useHasPermission(PERMISSIONS.confirm_orders) && canRecordWhatsAppSale;
+  // 116: «تم التسليم / تسجيل التحصيل» (the local market, where the treasury is).
+  const mayCollect = canRecordWhatsAppSale && canChangeOrderStatus(access, "shipped");
+  const [collectingId, setCollectingId] = useState<string | null>(null);
+  const closeCollection = useCallback(() => setCollectingId(null), []);
   const [manualSaleOpen, setManualSaleOpen] = useState(false);
   const [rows, setRows] = useState<AdminOrderRow[]>(orders);
   const [active, setActive] = useState<AdminOrderRow | null>(() =>
@@ -698,6 +703,7 @@ export function OrdersAdminView({
         | "delivery_agent_id"
         | "treasury_parties"
         | "customer_language"
+        | "uncollected"
       >
     >,
   ) {
@@ -828,7 +834,7 @@ export function OrdersAdminView({
           res.failedIds.push(...chunk);
           continue;
         }
-        for (const id of part.succeededIds) patchOrder(id, { status: nextStatus });
+        for (const id of part.succeededIds) patchOrder(id, { status: nextStatus, uncollected: nextStatus === "shipped" });
         res.succeededIds.push(...part.succeededIds);
         res.failedIds.push(...part.failedIds);
         setBulkProgress({ done: res.succeededIds.length + res.failedIds.length, total: ids.length });
@@ -1169,6 +1175,10 @@ export function OrdersAdminView({
 
                       <NoteEditor order={o} onSaved={(note) => patchOrder(o.id, { note })} />
 
+                      {mayCollect && canCollect(o) ? (
+                        <CollectButton status={o.status} onClick={() => setCollectingId(o.id)} />
+                      ) : null}
+
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <OrderStatusBadge status={o.status} />
@@ -1299,6 +1309,10 @@ export function OrdersAdminView({
                         </span>
                       </td>
                       <td className="px-4 py-4 align-middle">
+                        <div className="flex flex-wrap items-center gap-2">
+                        {mayCollect && canCollect(o) ? (
+                          <CollectButton compact status={o.status} onClick={() => setCollectingId(o.id)} />
+                        ) : null}
                         {canDeleteOrders ? (
                         <button
                           type="button"
@@ -1312,9 +1326,10 @@ export function OrdersAdminView({
                         >
                           {deletingId === o.id ? a.orders.deleting : a.orderActions.delete}
                         </button>
-                        ) : (
+                        ) : mayCollect && canCollect(o) ? null : (
                           <span className="text-xs text-[var(--muted)]">—</span>
                         )}
+                        </div>
                       </td>
                     </tr>
                     <tr className="border-none">
@@ -1339,6 +1354,20 @@ export function OrdersAdminView({
         onClose={() => setActive(null)}
         onDeleted={(orderId) => requestDelete(orderId)}
         onOrderUpdated={patchOrder}
+        onCollect={mayCollect ? setCollectingId : undefined}
+      />
+
+      <CollectionDialog
+        orderId={collectingId}
+        onClose={closeCollection}
+        onRecorded={(id) => {
+          const row = rows.find((r) => r.id === id);
+          patchOrder(id, {
+            status: "shipped",
+            uncollected: false,
+            ...(row?.delivery_state ? { delivery_state: "delivered" } : {}),
+          });
+        }}
       />
 
       <WhatsAppSaleForm open={manualSaleOpen} onClose={() => setManualSaleOpen(false)} />

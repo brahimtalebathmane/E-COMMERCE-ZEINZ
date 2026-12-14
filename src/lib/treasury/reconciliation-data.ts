@@ -271,6 +271,10 @@ export async function loadReconciliation(
     if (error) throw new Error(error.message);
     for (const r of data ?? []) settledIds.add(String(r.order_id));
   }
+  // 116: a collection recorded at delivery, or a confirmed wallet payment, is in the treasury without a settlement.
+  const saleNet = new Map<string, number>();
+  for (const e of saleEntries) saleNet.set(e.orderId, (saleNet.get(e.orderId) ?? 0) + e.amount);
+  for (const [orderId, net] of saleNet) if (net > 0) settledIds.add(orderId);
   const unsettledIds = new Set(unsettled.filter((u) => u.kind === "sale").map((u) => u.orderId));
 
   const opex = summarizeOpex(txns, categories, range);

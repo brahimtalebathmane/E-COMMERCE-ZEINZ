@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import { adminAr as a } from "@/locales/admin-ar";
 import { AdminPageHeader } from "@/components/admin/ui";
 import { formatMoney } from "@/lib/currency";
@@ -11,6 +12,8 @@ export const dynamic = "force-dynamic";
 /** Printable list of every active owned product, with blank columns to fill by hand. */
 export default async function InventoryCountSheetPage() {
   const ctx = await getInventoryPageContext();
+  // 116: the stocktake is the owner's.
+  if (ctx.ok && !ctx.isOwner) redirect("/admin/inventory");
   if (!ctx.ok) {
     return (
       <div className="space-y-4">

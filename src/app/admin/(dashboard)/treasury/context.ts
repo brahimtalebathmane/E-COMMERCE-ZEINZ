@@ -15,9 +15,9 @@ export type TreasuryPageContext =
       countryId: string;
       service: SupabaseClient;
       goLive: { goLiveOn: string; goLiveAt: string } | null;
-      /** manage_treasury: may record, transfer, settle, reverse. view_treasury alone is read-only. */
+      /** manage_treasury: may record, transfer, settle. view_treasury alone is read-only. */
       canManage: boolean;
-      /** Owner: may edit, delete and restore any record (migration 076). */
+      /** Owner: cash count, accounts, reverse / void, and edit / delete / restore any record (076, 116). */
       isOwner: boolean;
     }
   | { ok: false; reason: "not_local" };

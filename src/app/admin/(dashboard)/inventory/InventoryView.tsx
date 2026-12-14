@@ -65,12 +65,14 @@ export function InventoryView({
       {!goLiveAt ? (
         <AdminCard title={a.inventory.notLiveTitle}>
           <p className="text-sm text-[var(--muted)]">{a.inventory.notLiveBody}</p>
+          {isOwner ? (
           <div className="mt-4 flex flex-col gap-2 sm:flex-row">
             <AdminLinkButton href="/admin/inventory/count-sheet" variant="ghost">
               {a.inventory.printCountSheet}
             </AdminLinkButton>
             <AdminLinkButton href="/admin/inventory/opening">{a.inventory.enterOpeningCount}</AdminLinkButton>
           </div>
+          ) : null}
         </AdminCard>
       ) : null}
 

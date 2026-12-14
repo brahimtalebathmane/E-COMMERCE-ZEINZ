@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { assertPermission, AuthError } from "@/lib/auth/admin";
+import { assertOwnerUser, assertPermission, AuthError } from "@/lib/auth/admin";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { requireLocalOperationsScope, type RequiredCountryScope } from "@/lib/auth/country-scope";
 import { createServiceClient } from "@/lib/supabase/service";
@@ -14,6 +14,7 @@ const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Arabic message for the errors the inventory functions raise (migration 072). */
 function inventoryErrorMessage(raw: string): string {
+  if (raw.includes("owner_only")) return "الجرد وتعديل المخزون للمالك فقط.";
   if (raw.includes("inventory_not_live")) return "أدخل الجرد الافتتاحي أولاً لتفعيل المخزون.";
   if (raw.includes("inventory_already_live")) return "المخزون مُفعّل مسبقاً — لا يمكن إدخال الجرد الافتتاحي مرة ثانية.";
   if (raw.includes("inventory_movements_opening_key")) return "منتج مكرر في الجرد الافتتاحي.";
@@ -31,6 +32,15 @@ function failure(error: unknown, fallback: string): ActionError {
 
 async function requireInventoryAccess(): Promise<{ userId: string; scope: RequiredCountryScope }> {
   const session = await assertPermission(PERMISSIONS.manage_inventory);
+  const scope = await requireLocalOperationsScope();
+  return { userId: session.access.userId, scope };
+}
+
+/** 116: the stocktake and manual stock changes are the owner's; the database functions check it again. */
+async function requireInventoryOwner(): Promise<{ userId: string; scope: RequiredCountryScope }> {
+  const session = await assertOwnerUser().catch((e) => {
+    throw e instanceof AuthError ? new AuthError(e.status, "الجرد وتعديل المخزون للمالك فقط.") : e;
+  });
   const scope = await requireLocalOperationsScope();
   return { userId: session.access.userId, scope };
 }
@@ -75,7 +85,7 @@ export async function goLiveInventoryAction(
   counts: OpeningCountLine[],
 ): Promise<{ ok: true; goLiveAt: string } | ActionError> {
   try {
-    const { userId, scope } = await requireInventoryAccess();
+    const { userId, scope } = await requireInventoryOwner();
     const lines = (counts ?? []).filter((c) => c.productId);
     for (const line of lines) {
       if (!Number.isInteger(line.quantity) || line.quantity < 0) {
@@ -228,7 +238,7 @@ export async function recordInventoryAdjustmentAction(
   input: AdjustmentInput,
 ): Promise<{ ok: true } | ActionError> {
   try {
-    const { userId, scope } = await requireInventoryAccess();
+    const { userId, scope } = await requireInventoryOwner();
     if (!Number.isInteger(input.quantity) || input.quantity === 0) {
       return { ok: false, error: "الكمية يجب أن تكون رقماً صحيحاً غير الصفر." };
     }

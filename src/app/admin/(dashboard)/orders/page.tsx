@@ -88,7 +88,8 @@ export default async function AdminOrdersPage({
     );
   }
 
-  const rows = sortOrdersNewestFirst(fetched);
+  const uncollected = hasLocalOperations(selectedCountry) ? await loadUncollectedIds(selectedCountryId) : null;
+  const rows = sortOrdersNewestFirst(fetched).map((r) => (uncollected?.has(r.id) ? { ...r, uncollected: true } : r));
 
   // The affiliate panels always describe the whole country, never the filtered
   // list: with filters on, their orders are read separately.
@@ -122,6 +123,34 @@ export default async function AdminOrdersPage({
       />
     </>
   );
+}
+
+/**
+ * Delivered orders whose money is not in the treasury (116): cash still with
+ * the agent, or an interior wallet payment nobody confirmed. Read with the
+ * service role (the page is behind view_orders; only ids leave this function).
+ */
+async function loadUncollectedIds(countryId: string): Promise<Set<string>> {
+  const supabase = createServiceClient();
+  const [cash, wallet] = await Promise.all([
+    fetchAllRows<{ order_id: string }>(
+      () => supabase.from("treasury_unsettled_orders").select("order_id").eq("country_id", countryId).eq("kind", "sale") as never,
+      "order_id",
+    ),
+    fetchAllRows<{ id: string }>(
+      () =>
+        supabase
+          .from("orders")
+          .select("id")
+          .eq("country_id", countryId)
+          .eq("status", "shipped")
+          .eq("payment_state", "awaiting_payment")
+          .is("deleted_at", null) as never,
+      "id",
+    ),
+  ]);
+  if (cash.error || wallet.error) console.error("[orders] uncollected orders failed", { error: cash.error ?? wallet.error });
+  return new Set([...cash.rows.map((r) => r.order_id), ...wallet.rows.map((r) => r.id)]);
 }
 
 /** Every live affiliate order of the country (for the panels above the list). */

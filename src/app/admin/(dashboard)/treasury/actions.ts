@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { assertPermission, AuthError } from "@/lib/auth/admin";
+import { assertOwnerUser, assertPermission, AuthError } from "@/lib/auth/admin";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import {
   assertInCountryScope,
@@ -20,6 +20,7 @@ const PARTY_TYPES = ["delivery_agent", "supplier", "employee", "other"] as const
 /** Arabic message for the errors the treasury functions raise (migration 074). */
 function treasuryErrorMessage(raw: string): string {
   const map: Array<[string, string]> = [
+    ["owner_only", "هذه العملية للمالك فقط."],
     ["treasury_not_live", "فعّل الخزينة أولاً."],
     ["treasury_already_live", "الخزينة مُفعّلة مسبقاً."],
     ["order_not_unsettled", "أحد الطلبات سُوّي مسبقاً أو لم يعد مستحقاً — حدّث الصفحة."],
@@ -56,6 +57,18 @@ async function requireTreasuryWrite(): Promise<{ userId: string; scope: Required
   return { userId: session.access.userId, scope, service: createServiceClient() };
 }
 
+/**
+ * 116: accounts, balances (cash count) and every correction of a recorded
+ * entry belong to the owner; the database functions check it again.
+ */
+async function requireTreasuryOwner(): Promise<{ userId: string; scope: RequiredCountryScope; service: Service }> {
+  const session = await assertOwnerUser().catch((e) => {
+    throw e instanceof AuthError ? new AuthError(e.status, "هذه العملية للمالك فقط.") : e;
+  });
+  const scope = await requireLocalOperationsScope();
+  return { userId: session.access.userId, scope, service: createServiceClient() };
+}
+
 async function assertRowCountry(service: Service, scope: RequiredCountryScope, table: string, id: string) {
   const { data, error } = await service.from(table).select("country_id").eq("id", id).maybeSingle();
   if (error) throw new Error(error.message);
@@ -84,7 +97,7 @@ export async function treasuryGoLiveAction(input: {
   carriedOverOrderIds: string[];
 }): Promise<{ ok: true } | ActionError> {
   try {
-    const { userId, scope, service } = await requireTreasuryWrite();
+    const { userId, scope, service } = await requireTreasuryOwner();
     if (!ISO_DATE_RE.test(input.goLiveOn ?? "")) return { ok: false, error: "تاريخ التفعيل غير صالح." };
     const accounts = (input.accounts ?? []).filter((a) => a.name?.trim());
     if (accounts.length === 0) return { ok: false, error: "أضف حساباً واحداً على الأقل." };
@@ -119,7 +132,7 @@ export async function createAccountAction(input: {
   openingBalance: number;
 }): Promise<{ ok: true } | ActionError> {
   try {
-    const { userId, scope, service } = await requireTreasuryWrite();
+    const { userId, scope, service } = await requireTreasuryOwner();
     if (!input.name?.trim()) return { ok: false, error: "اسم الحساب مطلوب." };
     if (!ACCOUNT_TYPES.includes(input.type)) return { ok: false, error: "نوع حساب غير صالح." };
     await rpc(service, "treasury_create_account", {
@@ -142,7 +155,7 @@ export async function updateAccountAction(input: {
   isActive?: boolean;
 }): Promise<{ ok: true } | ActionError> {
   try {
-    const { userId, scope, service } = await requireTreasuryWrite();
+    const { userId, scope, service } = await requireTreasuryOwner();
     await assertRowCountry(service, scope, "treasury_accounts", input.accountId);
     await rpc(service, "treasury_update_account", {
       p_account_id: input.accountId,
@@ -297,7 +310,7 @@ export async function transferAction(input: {
 
 export async function reverseTransactionAction(transactionId: string, reason: string): Promise<{ ok: true } | ActionError> {
   try {
-    const { userId, scope, service } = await requireTreasuryWrite();
+    const { userId, scope, service } = await requireTreasuryOwner();
     if (!reason?.trim()) return { ok: false, error: "السبب مطلوب." };
     await assertRowCountry(service, scope, "treasury_transactions", transactionId);
     await rpc(service, "treasury_reverse", { p_transaction_id: transactionId, p_reason: reason.trim(), p_user: userId });
@@ -314,7 +327,7 @@ export async function cashCountAction(input: {
   reason: string;
 }): Promise<{ ok: true; difference: number } | ActionError> {
   try {
-    const { userId, scope, service } = await requireTreasuryWrite();
+    const { userId, scope, service } = await requireTreasuryOwner();
     if (!Number.isFinite(input.counted) || input.counted < 0) return { ok: false, error: "المبلغ المعدود غير صالح." };
     await assertRowCountry(service, scope, "treasury_accounts", input.accountId);
     const diff = await rpc(service, "treasury_cash_count", {
@@ -377,7 +390,7 @@ export async function settleAction(input: {
 
 export async function voidSettlementAction(settlementId: string, reason: string): Promise<{ ok: true } | ActionError> {
   try {
-    const { userId, scope, service } = await requireTreasuryWrite();
+    const { userId, scope, service } = await requireTreasuryOwner();
     if (!reason?.trim()) return { ok: false, error: "السبب مطلوب." };
     await assertRowCountry(service, scope, "treasury_settlements", settlementId);
     await rpc(service, "treasury_void_settlement", { p_settlement_id: settlementId, p_reason: reason.trim(), p_user: userId });

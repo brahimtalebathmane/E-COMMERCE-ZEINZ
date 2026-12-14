@@ -28,6 +28,7 @@ function ownerErrorMessage(raw: string): string {
     ["restore the", "استرجع السجل أولاً ثم عدّله."],
     ["must belong to the", "الحساب أو الفئة أو الطرف لا يتبع هذه الدولة."],
     ["treasury_transactions_reversal", "نوع «عكس» يحتاج عملية أصلية — اختر نوعاً آخر."],
+    ["treasury_transactions_one_collection", "يوجد تحصيل آخر مسجّل لهذا الطلب."],
     ["treasury_transactions_order_role_once", "يوجد قيد مبيعات آخر لنفس الطلب في نفس التسوية."],
     ["inventory_movements_order_primary_key", "يوجد قيد آخر لنفس الطلب والمنتج والنوع."],
     ["inventory_movements_opening_key", "يوجد رصيد افتتاحي آخر لهذا المنتج."],

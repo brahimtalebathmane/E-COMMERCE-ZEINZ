@@ -22,11 +22,12 @@ import { OwnerTransactionEditor, type OwnerTreasuryOptions } from "./OwnerTransa
 
 export function TransactionsTable({
   rows,
-  canManage,
+  canReverse,
   owner,
 }: {
   rows: TreasuryTransaction[];
-  canManage: boolean;
+  /** Owner only (116). */
+  canReverse: boolean;
   /** Owner only: edit / delete / restore any row. */
   owner?: OwnerTreasuryOptions;
 }) {
@@ -75,7 +76,7 @@ export function TransactionsTable({
           {rows.map((t) => {
             const kindLabel = a.treasury.kinds[t.kind];
             const reversible =
-              !t.deletedAt && canManage && t.kind !== "reversal" && !t.isReversed && !t.settlementId && !t.stockPurchaseId;
+              !t.deletedAt && canReverse && t.kind !== "reversal" && !t.isReversed && !t.settlementId && !t.stockPurchaseId;
             return (
               <AdminTableRow key={t.id} className={t.isReversed || t.deletedAt ? "opacity-60" : ""}>
                 <AdminTd className="whitespace-nowrap text-xs">{formatDateAr(t.occurredOn)}</AdminTd>
