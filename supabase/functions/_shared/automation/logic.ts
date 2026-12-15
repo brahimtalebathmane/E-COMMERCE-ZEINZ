@@ -198,7 +198,7 @@ export function mayAutoSend(s: Pick<AutomationSettings, "test_mode" | "whitelist
 /** Every automation button id starts with this (template quick replies use other payloads). */
 export const PAYLOAD_PREFIX = "za:";
 
-export type AgentAction = "acc" | "rej" | "na" | "pp" | "dl" | "cx" | "amt_ok" | "amt_diff" | "status" | "no";
+export type AgentAction = "acc" | "rej" | "na" | "pp" | "dl" | "cx" | "amt_ok" | "amt_diff" | "status" | "no" | "inp";
 
 export type Payload =
   | { kind: "confirm"; orderId: string; choice: "ok" | "edit" }
@@ -215,6 +215,9 @@ export type Payload =
   /** 116: the treasury account the customer's money went to; «المزيد» pages of the list. */
   | { kind: "agent_pay"; orderId: string; accountId: string }
   | { kind: "agent_pay_page"; orderId: string; page: number }
+  /** 119: interior order left at the station — the account the wallet payment reached; «المزيد» pages. «لم يدفع بعد» is action "inp". */
+  | { kind: "agent_ipay"; orderId: string; accountId: string }
+  | { kind: "agent_ipay_page"; orderId: string; page: number }
   | { kind: "agent_cancel"; orderId: string; reason: CancelReason }
   /** «طلباتي»: the agent's open orders (also «ليس هذا الطلب»). */
   | { kind: "agent_mine" }
@@ -224,7 +227,7 @@ export type Payload =
   | { kind: "cancel"; orderId: string; confirm: boolean };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const AGENT_ACTIONS: AgentAction[] = ["acc", "rej", "na", "pp", "dl", "cx", "amt_ok", "amt_diff", "status", "no"];
+const AGENT_ACTIONS: AgentAction[] = ["acc", "rej", "na", "pp", "dl", "cx", "amt_ok", "amt_diff", "status", "no", "inp"];
 
 export function encodePayload(p: Payload): string {
   switch (p.kind) {
@@ -254,6 +257,10 @@ export function encodePayload(p: Payload): string {
       return `za:ag:${p.orderId}:pay:${p.accountId}`;
     case "agent_pay_page":
       return `za:ag:${p.orderId}:payp:${p.page}`;
+    case "agent_ipay":
+      return `za:ag:${p.orderId}:ipay:${p.accountId}`;
+    case "agent_ipay_page":
+      return `za:ag:${p.orderId}:ipayp:${p.page}`;
     case "agent_cancel":
       return `za:ag:${p.orderId}:cxr:${p.reason}`;
     case "agent_mine":
@@ -295,6 +302,8 @@ export function parsePayload(raw: string | null | undefined): Payload | null {
     if (parts.length === 5 && b === "amt" && /^[0-9]{1,7}$/.test(c ?? "") && Number(c) > 0) return { kind: "agent_amount", orderId: a, amount: Number(c) };
     if (parts.length === 5 && b === "pay" && UUID.test(c ?? "")) return { kind: "agent_pay", orderId: a, accountId: c };
     if (parts.length === 5 && b === "payp" && /^[0-9]{1,2}$/.test(c ?? "")) return { kind: "agent_pay_page", orderId: a, page: Number(c) };
+    if (parts.length === 5 && b === "ipay" && UUID.test(c ?? "")) return { kind: "agent_ipay", orderId: a, accountId: c };
+    if (parts.length === 5 && b === "ipayp" && /^[0-9]{1,2}$/.test(c ?? "")) return { kind: "agent_ipay_page", orderId: a, page: Number(c) };
     if (parts.length === 5 && b === "cxr" && (CANCEL_REASONS.map((r) => r.code) as string[]).includes(c)) {
       return { kind: "agent_cancel", orderId: a, reason: c as CancelReason };
     }
@@ -996,6 +1005,8 @@ export type AgentOrder = {
   total_price: number;
   station_fee: number | null;
   is_interior: boolean | null;
+  /** Interior: 'awaiting_payment' until the wallet payment is confirmed (agent 119 or team). */
+  payment_state?: string | null;
   note: string | null;
   call_attempts: number;
   postponed_until: string | null;
@@ -1119,9 +1130,15 @@ const cut = (s: string, n: number) => {
  * «مبلغ مختلف», inside WhatsApp's limits: three reply buttons when all fit,
  * else a list of at most ten rows, with «المزيد» when there are more accounts.
  */
-export function paymentChoices(orderId: string, accounts: PaymentAccount[], page = 0) {
-  const other = { id: encodePayload({ kind: "agent", orderId, action: "amt_diff" }), title: "مبلغ مختلف" };
-  const choice = (a: PaymentAccount, n: number) => ({ id: encodePayload({ kind: "agent_pay", orderId, accountId: a.id }), title: cut(a.name, n) });
+export function paymentChoices(orderId: string, accounts: PaymentAccount[], page = 0, interior = false) {
+  // 119: interior (left at the station): the account the wallet payment reached, or «لم يدفع بعد».
+  const other = interior
+    ? { id: encodePayload({ kind: "agent", orderId, action: "inp" }), title: "لم يدفع بعد" }
+    : { id: encodePayload({ kind: "agent", orderId, action: "amt_diff" }), title: "مبلغ مختلف" };
+  const choice = (a: PaymentAccount, n: number) => ({
+    id: encodePayload(interior ? { kind: "agent_ipay", orderId, accountId: a.id } : { kind: "agent_pay", orderId, accountId: a.id }),
+    title: cut(a.name, n),
+  });
   if (fitsButtons([...accounts.map((a) => a.name.trim()), other.title])) {
     return { type: "buttons" as const, buttons: [...accounts.map((a) => choice(a, LIMITS.buttonTitle)), other] };
   }
@@ -1130,7 +1147,10 @@ export function paymentChoices(orderId: string, accounts: PaymentAccount[], page
   const pages = Math.max(1, Math.ceil(accounts.length / size));
   const at = Math.min(Math.max(page, 0), pages - 1);
   const rows = accounts.slice(at * size, (at + 1) * size).map((a) => choice(a, LIMITS.rowTitle));
-  if (pages > 1) rows.push({ id: encodePayload({ kind: "agent_pay_page", orderId, page: (at + 1) % pages }), title: "المزيد…" });
+  if (pages > 1) {
+    const next = (at + 1) % pages;
+    rows.push({ id: encodePayload(interior ? { kind: "agent_ipay_page", orderId, page: next } : { kind: "agent_pay_page", orderId, page: next }), title: "المزيد…" });
+  }
   return { type: "list" as const, button: "طريقة الدفع", sectionTitle: "طرق الدفع", rows: [...rows, other] };
 }
 
