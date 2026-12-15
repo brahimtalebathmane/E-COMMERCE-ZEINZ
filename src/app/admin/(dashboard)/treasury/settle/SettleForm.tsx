@@ -30,6 +30,9 @@ export function SettleForm({
   const mine = useMemo(() => unsettled.filter((o) => o.deliveryAgentId === selectedAgentId), [unsettled, selectedAgentId]);
   const sales = mine.filter((o) => o.kind === "sale");
   const returns = mine.filter((o) => o.kind === "return_fee");
+  // 119: interior wallet payments awaiting confirmation — shown apart, never ticked into a settlement.
+  const interiorAwaiting = mine.filter((o) => o.kind === "interior_payment");
+  const settleable = sales.length + returns.length;
   const unassigned = unsettled.filter((o) => !o.deliveryAgentId);
 
   const [ticked, setTicked] = useState<Set<string>>(new Set());
@@ -235,7 +238,7 @@ export function SettleForm({
         </AdminCard>
       ) : null}
 
-      {mine.length === 0 ? (
+      {settleable === 0 ? (
         <p className="text-sm text-[var(--muted)]">{a.treasury.noUnsettled}</p>
       ) : (
         <>
@@ -248,7 +251,28 @@ export function SettleForm({
         </>
       )}
 
-      {canManage && mine.length > 0 ? (
+      {interiorAwaiting.length > 0 ? (
+        <AdminCard title={`${a.treasury.interiorAwaiting} (${interiorAwaiting.length})`}>
+          <p className="text-xs text-[var(--muted)]">{a.treasury.interiorAwaitingHint}</p>
+          <ul className="mt-3 divide-y divide-[var(--admin-border)] text-sm">
+            {interiorAwaiting.map((o) => (
+              <li key={o.orderId} className="flex items-center justify-between gap-3 py-2">
+                <span>
+                  <span className="font-semibold">{o.productName}</span>{" "}
+                  <span className="text-xs text-[var(--muted)]">
+                    {o.customerName ?? "—"} · {formatDateAr(o.shippedAt ?? o.orderedAt)}
+                  </span>
+                </span>
+                <span className="tabular-nums" dir="ltr">
+                  {formatMoney(o.totalPrice, "MRU")}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </AdminCard>
+      ) : null}
+
+      {canManage && settleable > 0 ? (
         <AdminCard>
           <div className="space-y-2 text-sm">
             <label className="flex items-center gap-2">

@@ -35,6 +35,8 @@ export default async function TreasuryPartyPage({ params }: { params: Promise<{ 
   ]);
   const owed = unsettled.filter((o) => o.deliveryAgentId === partyId && o.kind === "sale");
   const owedTotal = owed.reduce((s, o) => s + o.totalPrice, 0);
+  const interiorAwaiting = unsettled.filter((o) => o.deliveryAgentId === partyId && o.kind === "interior_payment");
+  const interiorAwaitingTotal = interiorAwaiting.reduce((s, o) => s + o.totalPrice, 0);
   const net = transactions.rows.reduce((s, t) => s + t.amount, 0);
 
   return (
@@ -53,6 +55,13 @@ export default async function TreasuryPartyPage({ params }: { params: Promise<{ 
               {formatMoney(owedTotal, "MRU")}
             </span>
           </p>
+          {interiorAwaiting.length > 0 ? (
+            <p className="mt-1 text-xs text-[var(--muted)]">
+              {a.treasury.interiorAwaitingLine
+                .replace("{count}", String(interiorAwaiting.length))
+                .replace("{amount}", formatMoney(interiorAwaitingTotal, "MRU"))}
+            </p>
+          ) : null}
         </AdminCard>
       ) : null}
 

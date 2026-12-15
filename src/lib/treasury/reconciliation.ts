@@ -210,6 +210,8 @@ export type RevenueSplit = {
   withAgents: { count: number; amount: number };
   /** Shipped before go-live and not carried over: paid outside the treasury. */
   outside: { count: number; amount: number };
+  /** 119: interior orders whose wallet payment is not confirmed yet (neither settled nor with the agents). */
+  interiorAwaiting: { count: number; amount: number };
 };
 
 /** Where the revenue of the period's shipped orders is now: settled, still with agents, or outside the treasury. */
@@ -217,18 +219,22 @@ export function splitRevenue(
   orders: RevenueOrder[],
   settledOrderIds: Set<string>,
   unsettledOrderIds: Set<string>,
+  interiorAwaitingIds: Set<string> = new Set(),
 ): RevenueSplit {
   const split: RevenueSplit = {
     settled: { count: 0, amount: 0 },
     withAgents: { count: 0, amount: 0 },
     outside: { count: 0, amount: 0 },
+    interiorAwaiting: { count: 0, amount: 0 },
   };
   for (const o of orders) {
     const bucket = settledOrderIds.has(o.id)
       ? split.settled
       : unsettledOrderIds.has(o.id)
         ? split.withAgents
-        : split.outside;
+        : interiorAwaitingIds.has(o.id)
+          ? split.interiorAwaiting
+          : split.outside;
     bucket.count += 1;
     bucket.amount += Number(o.totalPrice) || 0;
   }

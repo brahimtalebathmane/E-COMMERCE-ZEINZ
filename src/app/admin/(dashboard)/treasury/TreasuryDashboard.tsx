@@ -107,6 +107,11 @@ export function TreasuryDashboard({
                       {h.returnsAwaitingFee > 0
                         ? ` · ${a.treasury.agentReturns.replace("{count}", String(h.returnsAwaitingFee))}`
                         : ""}
+                      {h.interiorAwaitingOrders > 0
+                        ? ` · ${a.treasury.interiorAwaitingLine
+                            .replace("{count}", String(h.interiorAwaitingOrders))
+                            .replace("{amount}", formatMoney(h.interiorAwaitingAmount, "MRU"))}`
+                        : ""}
                     </span>
                   </span>
                   <span className="flex items-center gap-3">

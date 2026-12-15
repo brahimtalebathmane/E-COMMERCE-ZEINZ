@@ -184,6 +184,12 @@ function Report({ report, period }: { report: ReconciliationReport; period: Peri
             <Row label={r.shippedRevenue} value={report.profit.grossRevenue} strong />
             <Row label={`${r.settled} (${revenue.settled.count})`} value={revenue.settled.amount} />
             <Row label={`${r.withAgents} (${revenue.withAgents.count})`} value={revenue.withAgents.amount} />
+            {revenue.interiorAwaiting.count > 0 ? (
+              <Row
+                label={`${r.interiorAwaiting} (${revenue.interiorAwaiting.count})`}
+                value={revenue.interiorAwaiting.amount}
+              />
+            ) : null}
             {revenue.outside.count > 0 ? (
               <Row label={`${r.outside} (${revenue.outside.count})`} value={revenue.outside.amount} />
             ) : null}
@@ -229,6 +235,11 @@ function Report({ report, period }: { report: ReconciliationReport; period: Peri
                       {a.treasury.agentOrders.replace("{count}", String(ag.unsettledOrders))}
                       {ag.returnsAwaitingFee > 0
                         ? ` · ${a.treasury.agentReturns.replace("{count}", String(ag.returnsAwaitingFee))}`
+                        : ""}
+                      {ag.interiorAwaitingOrders > 0
+                        ? ` · ${a.treasury.interiorAwaitingLine
+                            .replace("{count}", String(ag.interiorAwaitingOrders))
+                            .replace("{amount}", formatMoney(ag.interiorAwaitingAmount, "MRU"))}`
                         : ""}
                     </span>
                   </span>

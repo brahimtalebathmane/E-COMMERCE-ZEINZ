@@ -42,11 +42,22 @@ export type TreasuryParty = {
   isActive: boolean;
 };
 
-export type AgentHolding = { partyId: string | null; unsettledOrders: number; cashHeld: number; returnsAwaitingFee: number };
+export type AgentHolding = {
+  partyId: string | null;
+  unsettledOrders: number;
+  cashHeld: number;
+  returnsAwaitingFee: number;
+  /** 119: interior orders left at the station whose wallet payment is not confirmed — never cash the agent holds. */
+  interiorAwaitingOrders: number;
+  interiorAwaitingAmount: number;
+};
+
+/** 119: "interior_payment" = interior order awaiting the wallet payment (not owed by the agent, not settleable). */
+export type UnsettledKind = "sale" | "return_fee" | "interior_payment";
 
 export type UnsettledOrder = {
   orderId: string;
-  kind: "sale" | "return_fee";
+  kind: UnsettledKind;
   deliveryAgentId: string | null;
   totalPrice: number;
   deliveryCost: number | null;
@@ -186,7 +197,7 @@ export async function loadParties(service: SupabaseClient, countryId: string): P
 export async function loadAgentHoldings(service: SupabaseClient, countryId: string): Promise<AgentHolding[]> {
   const { data, error } = await service
     .from("treasury_agent_holdings")
-    .select("party_id, unsettled_orders, cash_held, returns_awaiting_fee")
+    .select("party_id, unsettled_orders, cash_held, returns_awaiting_fee, interior_awaiting_orders, interior_awaiting_amount")
     .eq("country_id", countryId);
   if (error) throw new Error(error.message);
   return (data ?? []).map((h) => ({
@@ -194,13 +205,15 @@ export async function loadAgentHoldings(service: SupabaseClient, countryId: stri
     unsettledOrders: Number(h.unsettled_orders) || 0,
     cashHeld: Number(h.cash_held) || 0,
     returnsAwaitingFee: Number(h.returns_awaiting_fee) || 0,
+    interiorAwaitingOrders: Number(h.interior_awaiting_orders) || 0,
+    interiorAwaitingAmount: Number(h.interior_awaiting_amount) || 0,
   }));
 }
 
 export async function loadUnsettledOrders(service: SupabaseClient, countryId: string): Promise<UnsettledOrder[]> {
   const { rows, error } = await fetchAllRows<{
     order_id: string;
-    kind: "sale" | "return_fee";
+    kind: UnsettledKind;
     delivery_agent_id: string | null;
     total_price: number;
     delivery_cost: number | null;

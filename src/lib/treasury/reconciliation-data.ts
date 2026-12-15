@@ -111,7 +111,15 @@ export type ReconciliationReport = {
   bridge: Bridge;
   revenue: RevenueSplit;
   unlinkedSales: { count: number; amount: number };
-  agents: { partyId: string | null; name: string; unsettledOrders: number; cashHeld: number; returnsAwaitingFee: number }[];
+  agents: {
+    partyId: string | null;
+    name: string;
+    unsettledOrders: number;
+    cashHeld: number;
+    returnsAwaitingFee: number;
+    interiorAwaitingOrders: number;
+    interiorAwaitingAmount: number;
+  }[];
   flags: {
     missingDeliveryCost: FlaggedOrder[];
     missingCostProducts: string[];
@@ -276,6 +284,8 @@ export async function loadReconciliation(
   for (const e of saleEntries) saleNet.set(e.orderId, (saleNet.get(e.orderId) ?? 0) + e.amount);
   for (const [orderId, net] of saleNet) if (net > 0) settledIds.add(orderId);
   const unsettledIds = new Set(unsettled.filter((u) => u.kind === "sale").map((u) => u.orderId));
+  // 119: the interior wallet payments not confirmed yet: their own bucket, not "outside the treasury".
+  const interiorAwaitingIds = new Set(unsettled.filter((u) => u.kind === "interior_payment").map((u) => u.orderId));
 
   const opex = summarizeOpex(txns, categories, range);
   const cash = bucketCash(txns, categories, range);
@@ -284,6 +294,7 @@ export async function loadReconciliation(
     revenueOrders.map((o) => ({ id: o.id, totalPrice: o.total_price })),
     settledIds,
     unsettledIds,
+    interiorAwaitingIds,
   );
 
   const nameOf = (productId: string) => products.get(productId)?.name ?? "—";
@@ -325,7 +336,9 @@ export async function loadReconciliation(
         .filter((id) => !linked.has(id))
         .map(nameOf)
         .sort(),
-      outsideTreasury: revenueOrders.filter((o) => !settledIds.has(o.id) && !unsettledIds.has(o.id)).map(flagged),
+      outsideTreasury: revenueOrders
+        .filter((o) => !settledIds.has(o.id) && !unsettledIds.has(o.id) && !interiorAwaitingIds.has(o.id))
+        .map(flagged),
       saleMismatches: saleMismatches(
         saleEntries,
         new Map(revenueOrders.filter((o) => settledIds.has(o.id)).map((o) => [o.id, o.total_price])),
