@@ -37,6 +37,8 @@ export type CollectionResult =
   | { ok: true; unchanged: boolean; amount: number; account: string }
   | { ok: false; error: string };
 
+export type InteriorPayDue = { id: string; action: "ask" | "alert"; asks: number };
+
 export type ClaimResult = "won" | "taken" | "not_open" | "withdrawn";
 
 export type ReofferPrepare =
@@ -92,6 +94,10 @@ export interface AutomationStore {
   /** 116: the active treasury accounts of the order's country (the payment methods shown to the agent). */
   paymentAccounts?(orderId: string): Promise<PaymentAccount[]>;
   recordCollection?(orderId: string, accountId: string, agentId: string): Promise<CollectionResult>;
+  /** 119: next re-ask of an interior order's wallet payment in `minutes` (reset: the count starts again). */
+  interiorPaySchedule?(orderId: string, minutes: number, reset: boolean): Promise<boolean>;
+  /** 119: due re-asks, claimed once (ask while fewer than `max` were sent, then one alert). */
+  interiorPayDueClaim?(limit: number, max: number, minutes: number): Promise<InteriorPayDue[]>;
   session?(agentId: string): Promise<AgentSession>;
   setSession?(agentId: string, session: AgentSession): Promise<void>;
   /** The agents whose offers for this order are still unanswered (to tell them it is gone). */
@@ -228,6 +234,13 @@ export function createAutomationStore(db: AutomationDb): AutomationStore {
       const r = await call<Record<string, unknown>>(db, "record_delivery_collection", { p_order: orderId, p_account: accountId, p_agent: agentId });
       if (r?.ok !== true) return { ok: false, error: String(r?.error ?? "failed") };
       return { ok: true, unchanged: r.unchanged === true, amount: num(r.amount), account: String(r.account ?? "") };
+    },
+    async interiorPaySchedule(orderId, minutes, reset) {
+      return (await call<boolean>(db, "automation_interior_pay_schedule", { p_order: orderId, p_minutes: minutes, p_reset: reset })) === true;
+    },
+    async interiorPayDueClaim(limit, max, minutes) {
+      const r = await call<InteriorPayDue[]>(db, "automation_interior_pay_due_claim", { p_limit: limit, p_max: max, p_minutes: minutes });
+      return (r ?? []).filter((x) => x?.id && (x.action === "ask" || x.action === "alert")).map((x) => ({ id: x.id, action: x.action, asks: num(x.asks) }));
     },
     async session(agentId) {
       const r = await call<{ order_id: string; kind: "amount" | "date"; failures: number }>(db, "automation_agent_session_get", { p_agent: agentId });

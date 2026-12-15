@@ -2,7 +2,7 @@
  * The automation phases that plug into the runtime: agents (E/F),
  * negotiation (C) and the daily report (G).
  */
-import { handleAgentMessage, notifyAddOnAccepted, notifyPriceUpdate, resendOrder, runDispatchTick, runPostponedDue, type AgentDeps } from "./agents.ts";
+import { handleAgentMessage, notifyAddOnAccepted, notifyPriceUpdate, resendOrder, runDispatchTick, runInteriorPayDue, runPostponedDue, type AgentDeps } from "./agents.ts";
 import { ensureInvoiceTemplates, runInvoiceTick, sendInvoiceManually, type InvoiceDeps } from "./invoice.ts";
 import { createNegotiation } from "./negotiation.ts";
 import { handleOwnerMessage, isOwnerPhone, runReportTick } from "./report.ts";
@@ -51,6 +51,8 @@ export function extendAutomation(base: AutomationRuntime): Partial<AutomationRun
       { name: "dispatch", run: (settings) => runDispatchTick(settings, agentDeps) },
       // Section 7b: always on (staff postponements too); the push is claimed once.
       { name: "postponed", run: (settings) => runPostponedDue(settings, agentDeps) },
+      // 119: interior wallet payment not confirmed by the agent: re-ask every 60 minutes (3 times), then the team.
+      { name: "interior_pay", run: (settings) => runInteriorPayDue(settings, agentDeps) },
       { name: "report", run: (settings) => runReportTick(settings, { ...base.customer, siteUrl: base.siteUrl, db: base.db }) },
       // 118: the invoice and the feedback message of delivered orders.
       { name: "invoice", run: (settings) => runInvoiceTick(settings, invoiceDeps) },

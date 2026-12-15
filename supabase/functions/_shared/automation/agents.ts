@@ -53,6 +53,9 @@ import {
 } from "./logic.ts";
 import { autoSend, type AutoResult, type SendDeps } from "./send.ts";
 import type { Agent, AgentSession, AutomationStore, CollectionResult } from "./store.ts";
+
+/** 119: interior wallet payment — re-ask every 60 minutes, at most 3 times, then the team is alerted. */
+export const INTERIOR_PAY = { everyMinutes: 60, maxReasks: 3 } as const;
 import { t as customerTexts } from "./texts.ts";
 
 export type AgentDeps = SendDeps & {
@@ -100,6 +103,10 @@ const T = {
   askPayment: "كيف دفع الزبون؟ اختر طريقة الدفع 👇",
   paymentGone: "طريقة الدفع هذه لم تعد متاحة، اختر من جديد 👇",
   deliveredInterior: "تم تسجيل التسليم للمحطة ✅ الزبون يدفع مباشرة للمحفظة. شكراً لك.",
+  askInteriorPay: "سلّمت الطرد للمحطة ✅ هل دفع الزبون؟ على أي حساب وصل المبلغ؟",
+  reaskInteriorPay: "⏰ تذكير: هل دفع الزبون؟ على أي حساب وصل المبلغ؟",
+  interiorNotPaid: "حسناً 👍 سنسألك مرة أخرى بعد ساعة.",
+  interiorPaidAlready: "تم تسجيل الدفع سابقاً 👍",
   cancelled: "تم تسجيل الإلغاء ✅",
   failed: "تعذّر التسجيل، أبلغنا الفريق 🙏",
   optionGone: "انتهى هذا الموعد، اختر من جديد.",
@@ -490,7 +497,7 @@ export async function handleAgentMessage(input: AgentInput, settings: Automation
     return "help";
   }
 
-  if (p.kind !== "agent" && p.kind !== "agent_postpone" && p.kind !== "agent_date" && p.kind !== "agent_amount" && p.kind !== "agent_cancel" && p.kind !== "agent_pay" && p.kind !== "agent_pay_page") {
+  if (p.kind !== "agent" && p.kind !== "agent_postpone" && p.kind !== "agent_date" && p.kind !== "agent_amount" && p.kind !== "agent_cancel" && p.kind !== "agent_pay" && p.kind !== "agent_pay_page" && p.kind !== "agent_ipay" && p.kind !== "agent_ipay_page") {
     return "not_agent_payload";
   }
   const orderId = p.orderId;
@@ -583,6 +590,8 @@ export async function handleAgentMessage(input: AgentInput, settings: Automation
         await s.setSession?.(agent.id, { order_id: orderId, kind: "amount", failures: 0 });
         await say(agent, `${agentHeader(o)}\n${T.askAmount}`, settings, deps, {}, orderId);
         return "ask_amount";
+      case "inp":
+        return interiorNotPaid(agent, o, settings, deps);
       case "cx":
         if (!agentMayAct("cx", o.delivery_state)) return stale();
         await say(agent, `${agentHeader(o)}\nما سبب الإلغاء؟`, settings, deps, {
@@ -628,6 +637,14 @@ export async function handleAgentMessage(input: AgentInput, settings: Automation
   if (p.kind === "agent_pay") {
     if (!agentMayAct("dl", o.delivery_state)) return stale();
     return collect(agent, o, p.accountId, settings, deps);
+  }
+  if (p.kind === "agent_ipay_page") {
+    if (!interiorAwaiting(o)) return interiorStale(agent, o, settings, deps);
+    return askInteriorPayment(agent, o, settings, deps, p.page);
+  }
+  if (p.kind === "agent_ipay") {
+    if (!interiorAwaiting(o)) return interiorStale(agent, o, settings, deps);
+    return collectInterior(agent, o, p.accountId, settings, deps);
   }
   if (p.kind === "agent_amount") {
     if (!agentMayAct("dl", o.delivery_state)) return stale();
@@ -851,12 +868,129 @@ async function shipInterior(agent: Agent, o: AgentOrder, settings: AutomationSet
     await say(agent, T.stale, settings, deps);
     return "stale";
   }
-  await say(agent, T.deliveredInterior, settings, deps);
-  // Section 9: ✅ delivered (and, for the interior, the wallet payment to confirm).
-  const code = o.short_code ? `#${o.short_code}` : `#${o.id.slice(0, 6).toUpperCase()}`;
-  await notifyTeam(o.id, "تم التسليم", `✅ تم تسليم ${code}، ${o.product_name}، ${fmtAmount(o.total_price)} أوقية، ${agent.name}`, "delivered", deps, o.wa_conversation_id);
-  await notifyTeam(o.id, "دفع بانتظار التأكيد", `💳 ${code}، ${o.product_name}: سُلّم للمحطة، تأكد من دفع ${fmtAmount(o.total_price)} أوقية في المحفظة`, "wallet_payment", deps, o.wa_conversation_id);
+  // 119: the agent now says whether the customer paid and on which account (re-asked every
+  // 60 minutes, at most 3 times). The team hears «تم التسليم» once the account is known,
+  // or «دفع بانتظار التأكيد» on «لم يدفع بعد».
+  const fresh = (await deps.store.agentOrder?.(o.id)) ?? o;
+  const code = orderCode(o);
+  const asked = interiorAwaiting(fresh) ? await askInteriorPayment(agent, fresh, settings, deps) : "not_awaiting";
+  if (asked === "ask_interior_payment" || asked === "send_failed") {
+    await deps.store.interiorPaySchedule?.(o.id, INTERIOR_PAY.everyMinutes, true).catch((e) => deps.log("automation: interior pay schedule failed", { orderId: o.id, error: String(e) }));
+  }
+  if (asked !== "ask_interior_payment") {
+    // Nothing to ask (no account, or no wallet payment awaited): the team confirms as before.
+    if (asked === "not_awaiting") await say(agent, T.deliveredInterior, settings, deps);
+    await notifyTeam(o.id, "تم التسليم", `✅ تم تسليم ${code}، ${o.product_name}، ${fmtAmount(o.total_price)} أوقية، ${agent.name}`, "delivered", deps, o.wa_conversation_id);
+    await notifyTeam(o.id, "دفع بانتظار التأكيد", `💳 ${code}، ${o.product_name}: سُلّم للمحطة، تأكد من دفع ${fmtAmount(o.total_price)} أوقية في المحفظة`, "wallet_payment", deps, o.wa_conversation_id);
+  }
   return "delivered";
+}
+
+/** 119: interior order shipped and still waiting for the wallet payment. */
+function interiorAwaiting(o: AgentOrder): boolean {
+  return o.status === "shipped" && o.payment_state === "awaiting_payment";
+}
+
+async function interiorStale(agent: Agent, o: AgentOrder, settings: AutomationSettings, deps: AgentDeps): Promise<string> {
+  if (o.status === "cancelled") return (await say(agent, `❌ أُلغي الطلب ${agentHeader(o)}`, settings, deps), "stale");
+  await say(agent, o.payment_state === "paid" ? T.interiorPaidAlready : T.stale, settings, deps);
+  return "stale";
+}
+
+/** 119: «هل دفع الزبون؟ على أي حساب وصل المبلغ؟» — the active treasury accounts and «لم يدفع بعد». */
+async function askInteriorPayment(
+  agent: Agent,
+  o: AgentOrder,
+  settings: AutomationSettings,
+  deps: AgentDeps,
+  page = 0,
+  text: string = T.askInteriorPay,
+  purpose = "agent",
+): Promise<string> {
+  let accounts: PaymentAccount[] = [];
+  try {
+    accounts = (await deps.store.paymentAccounts?.(o.id)) ?? [];
+  } catch (e) {
+    deps.log("automation: payment accounts failed", { orderId: o.id, error: e instanceof Error ? e.message : String(e) });
+  }
+  if (!accounts.length) {
+    await say(agent, T.deliveredInterior, settings, deps);
+    return "no_accounts";
+  }
+  const r = await say(agent, `${agentHeader(o)}\nالمبلغ: *${fmtAmount(o.total_price)} أوقية*\n${text}`, settings, deps, {
+    purpose,
+    interactive: paymentChoices(o.id, accounts, page, true),
+  }, o.id);
+  return r.ok ? "ask_interior_payment" : "send_failed";
+}
+
+/** 119: the wallet payment reached this account — same transaction as Nouakchott (record_delivery_collection). */
+async function collectInterior(agent: Agent, o: AgentOrder, accountId: string, settings: AutomationSettings, deps: AgentDeps): Promise<string> {
+  let r: CollectionResult;
+  try {
+    r = (await deps.store.recordCollection?.(o.id, accountId, agent.id)) ?? { ok: false, error: "unavailable" };
+  } catch (e) {
+    r = { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+  if (!r.ok) {
+    if (r.error === "unknown_account") return askInteriorPayment(agent, o, settings, deps, 0, T.paymentGone);
+    if (r.error === "bad_status") return interiorStale(agent, o, settings, deps);
+    await alertTeam(o.id, `تعذّر تسجيل دفع طلب الداخل من المندوب: ${r.error} ${agentHeader(o, false)}`, deps, o.wa_conversation_id);
+    await say(agent, T.failed, settings, deps);
+    return "failed";
+  }
+  if (r.unchanged) {
+    await say(agent, T.interiorPaidAlready, settings, deps);
+    return "stale";
+  }
+  const code = orderCode(o);
+  await say(agent, `تم تسجيل الدفع ✅ ${code} — ${fmtAmount(r.amount)} أوقية — ${r.account}`, settings, deps);
+  // Section 9: ✅ delivered (the station) and paid.
+  await notifyTeam(o.id, "تم التسليم", `✅ تم تسليم ${code} للمحطة ودفع الزبون، ${o.product_name}، ${fmtAmount(r.amount)} أوقية (${r.account})، ${agent.name}`, "delivered", deps, o.wa_conversation_id);
+  return "interior_paid";
+}
+
+/** 119: «لم يدفع بعد» — still awaiting_payment; the team is told, the agent is asked again in 60 minutes. */
+async function interiorNotPaid(agent: Agent, o: AgentOrder, settings: AutomationSettings, deps: AgentDeps): Promise<string> {
+  if (!interiorAwaiting(o)) return interiorStale(agent, o, settings, deps);
+  const code = orderCode(o);
+  await deps.store.interiorPaySchedule?.(o.id, INTERIOR_PAY.everyMinutes, false).catch((e) => deps.log("automation: interior pay schedule failed", { orderId: o.id, error: String(e) }));
+  await say(agent, `${code}\n${T.interiorNotPaid}`, settings, deps, {}, o.id);
+  await notifyTeam(o.id, "دفع بانتظار التأكيد", `💳 ${code}، ${o.product_name}: سُلّم للمحطة، الزبون لم يدفع بعد ${fmtAmount(o.total_price)} أوقية (${agent.name})`, "wallet_payment", deps, o.wa_conversation_id);
+  return "interior_not_paid";
+}
+
+/**
+ * 119: the minute tick — interior orders whose wallet payment is still not
+ * confirmed: the agent is asked again (claimed once per due time), and after
+ * three unanswered re-asks the team is alerted.
+ */
+export async function runInteriorPayDue(settings: AutomationSettings, deps: AgentDeps): Promise<Record<string, unknown>> {
+  const s = deps.store;
+  if (!s.interiorPayDueClaim) return { state: "unsupported" };
+  if (!settings.agents_dispatch_enabled) return { state: "off" };
+  const due = await s.interiorPayDueClaim(20, INTERIOR_PAY.maxReasks, INTERIOR_PAY.everyMinutes);
+  let asked = 0;
+  let alerted = 0;
+  for (const d of due) {
+    const o = await s.agentOrder?.(d.id);
+    if (!o || !interiorAwaiting(o) || !o.delivery_agent_id) continue;
+    const agent = await agentById(o.delivery_agent_id, deps);
+    if (d.action === "alert" || !agent) {
+      await alertTeam(
+        o.id,
+        `المندوب${agent ? ` ${agent.name}` : ""} لم يؤكد دفع طلب الداخل بعد ${d.asks} تذكيرات: ${agentHeader(o, false)} — ${fmtAmount(o.total_price)} أوقية. أكّد الدفع يدوياً.`,
+        deps,
+        o.wa_conversation_id,
+        "wallet_payment",
+      );
+      alerted += 1;
+      continue;
+    }
+    const r = await askInteriorPayment(agent, o, settings, deps, 0, T.reaskInteriorPay, "agent_reminder");
+    if (r === "ask_interior_payment") asked += 1;
+  }
+  return { due: due.length, asked, alerted };
 }
 
 async function cancel(agent: Agent, o: AgentOrder, reason: CancelReason, settings: AutomationSettings, deps: AgentDeps): Promise<string> {
