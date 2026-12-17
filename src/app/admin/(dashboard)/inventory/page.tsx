@@ -6,8 +6,10 @@ import { InventoryView } from "./InventoryView";
 
 export const dynamic = "force-dynamic";
 
-export default async function InventoryPage({ searchParams }: { searchParams: Promise<{ purchases?: string }> }) {
-  const [ctx, { purchases: purchasesParam }] = await Promise.all([getInventoryPageContext(), searchParams]);
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export default async function InventoryPage({ searchParams }: { searchParams: Promise<{ purchases?: string; purchase?: string }> }) {
+  const [ctx, { purchases: purchasesParam, purchase }] = await Promise.all([getInventoryPageContext(), searchParams]);
   if (!ctx.ok) {
     return (
       <div className="space-y-4">
@@ -20,7 +22,10 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
   const showDeleted = ctx.isOwner && purchasesParam === "deleted";
   const [rows, purchases] = await Promise.all([
     loadStockRows(ctx.service, ctx.countryId),
-    loadRecentPurchases(ctx.service, ctx.countryId, showDeleted ? 50 : 5, { showDeleted }),
+    // ?purchase=<id>: the one a treasury transaction points to.
+    typeof purchase === "string" && UUID_RE.test(purchase)
+      ? loadRecentPurchases(ctx.service, ctx.countryId, 1, { purchaseId: purchase })
+      : loadRecentPurchases(ctx.service, ctx.countryId, showDeleted ? 50 : 5, { showDeleted }),
   ]);
 
   return (

@@ -3,6 +3,7 @@ import { AdminCard, AdminLinkButton, AdminPageHeader } from "@/components/admin/
 import { formatDateAr, todayKeyNouakchott } from "@/lib/format-date";
 import {
   loadAccounts,
+  loadAgentBalances,
   loadAgentHoldings,
   loadCategories,
   loadParties,
@@ -41,9 +42,10 @@ export default async function TreasuryPage() {
     );
   }
 
-  const [accounts, holdings, categories, parties, recent] = await Promise.all([
+  const [accounts, holdings, balances, categories, parties, recent] = await Promise.all([
     loadAccounts(ctx.service, ctx.countryId),
     loadAgentHoldings(ctx.service, ctx.countryId),
+    loadAgentBalances(ctx.service, ctx.countryId),
     loadCategories(ctx.service, ctx.countryId),
     loadParties(ctx.service, ctx.countryId),
     loadTransactions(ctx.service, ctx.countryId, {}, 10),
@@ -59,6 +61,7 @@ export default async function TreasuryPage() {
       <TreasuryDashboard
         accounts={accounts}
         holdings={holdings}
+        balances={balances}
         categories={categories}
         parties={parties}
         canManage={ctx.canManage}

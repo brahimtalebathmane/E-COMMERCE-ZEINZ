@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { toast } from "sonner";
 import { adminAr as a } from "@/locales/admin-ar";
 import { formatMoney } from "@/lib/currency";
@@ -12,13 +12,13 @@ import {
   AdminTable,
   AdminTableBody,
   AdminTableHead,
-  AdminTableRow,
   AdminTd,
   AdminTh,
 } from "@/components/admin/ui";
 import type { TreasuryTransaction } from "@/lib/treasury/data";
 import { reverseTransactionAction } from "./actions";
 import { OwnerTransactionEditor, type OwnerTreasuryOptions } from "./OwnerTransactionEditor";
+import { TransactionDetailsDialog } from "./TransactionDetailsDialog";
 
 export function TransactionsTable({
   rows,
@@ -36,6 +36,8 @@ export function TransactionsTable({
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<TreasuryTransaction | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const closeDetails = useCallback(() => setOpenId(null), []);
 
   async function confirmReverse() {
     if (!reversing || busy) return;
@@ -68,7 +70,7 @@ export function TransactionsTable({
             <AdminTh>{a.treasury.colCategory}</AdminTh>
             <AdminTh>{a.treasury.colParty}</AdminTh>
             <AdminTh align="end">{a.treasury.colAmount}</AdminTh>
-            <AdminTh>{a.treasury.colNote}</AdminTh>
+            <AdminTh>{a.treasury.colDetails}</AdminTh>
             <AdminTh align="end">{a.treasury.colActions}</AdminTh>
           </tr>
         </AdminTableHead>
@@ -78,7 +80,14 @@ export function TransactionsTable({
             const reversible =
               !t.deletedAt && canReverse && t.kind !== "reversal" && !t.isReversed && !t.settlementId && !t.stockPurchaseId;
             return (
-              <AdminTableRow key={t.id} className={t.isReversed || t.deletedAt ? "opacity-60" : ""}>
+              <tr
+                key={t.id}
+                className={`admin-table-row cursor-pointer ${t.isReversed || t.deletedAt ? "opacity-60" : ""}`}
+                onClick={(e) => {
+                  // The row opens the details; its own links and buttons keep their action.
+                  if (!(e.target as HTMLElement).closest("a, button")) setOpenId(t.id);
+                }}
+              >
                 <AdminTd className="whitespace-nowrap text-xs">{formatDateAr(t.occurredOn)}</AdminTd>
                 <AdminTd className="text-xs">{t.accountName}</AdminTd>
                 <AdminTd className="text-xs">
@@ -91,10 +100,24 @@ export function TransactionsTable({
                     {formatMoney(t.amount, "MRU")}
                   </span>
                 </AdminTd>
-                <AdminTd className="max-w-[16rem] text-xs">
-                  {t.orderId ? (
-                    <span className="font-mono text-[var(--muted)]" dir="ltr">
-                      #{t.orderId.slice(0, 8)}{" "}
+                <AdminTd className="max-w-[18rem] text-xs">
+                  {t.items.length > 0 ? (
+                    <span className="block text-[13px] font-semibold">
+                      {t.items.map((i, n) => (
+                        <span key={n}>
+                          {n > 0 ? "، " : ""}
+                          {i.name}
+                          {i.quantity > 1 || t.items.length > 1 || t.stockPurchaseId ? <span dir="ltr"> ×{i.quantity}</span> : null}
+                        </span>
+                      ))}
+                    </span>
+                  ) : null}
+                  {t.orderCode ? (
+                    <span className="block text-[var(--muted)]">
+                      <span className="font-mono" dir="ltr">
+                        #{t.orderCode}
+                      </span>
+                      {t.customerName ? ` · ${t.customerName.slice(0, 24)}` : ""}
                     </span>
                   ) : null}
                   {t.note}
@@ -116,6 +139,13 @@ export function TransactionsTable({
                   {t.deletedAt ? <span className="text-[var(--danger)]"> · {a.owner.deletedBadge}</span> : null}
                 </AdminTd>
                 <AdminTd align="end">
+                  <button
+                    type="button"
+                    onClick={() => setOpenId(t.id)}
+                    className="me-3 min-h-[44px] text-xs font-semibold text-[var(--accent)] underline-offset-2 hover:underline"
+                  >
+                    {a.treasury.details.open}
+                  </button>
                   {owner ? (
                     <button
                       type="button"
@@ -135,11 +165,15 @@ export function TransactionsTable({
                     </button>
                   ) : null}
                 </AdminTd>
-              </AdminTableRow>
+              </tr>
             );
           })}
         </AdminTableBody>
       </AdminTable>
+
+      {openId ? (
+        <TransactionDetailsDialog key={openId} transactionId={openId} isOwner={Boolean(owner)} onClose={closeDetails} />
+      ) : null}
 
       {editing && owner ? (
         <OwnerTransactionEditor key={editing.id} txn={editing} rows={rows} options={owner} onClose={() => setEditing(null)} />

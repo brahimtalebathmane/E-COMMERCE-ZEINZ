@@ -640,7 +640,14 @@ with c(num, file, kind, obj, detail, extra) as (values
   ('118','118_order_invoice_feedback.sql','function','wa_invoice_claim_due',null,null),
   ('118','118_order_invoice_feedback.sql','fn_body','wa_invoice_context',null,'%invoice_attempts%'),
   ('118','118_order_invoice_feedback.sql','anon_no_exec','public.wa_invoice_claim(uuid, boolean, uuid)',null,null),
-  ('118','118_order_invoice_feedback.sql','anon_no_exec','public.wa_invoice_feedback(uuid, uuid, text)',null,null)
+  ('118','118_order_invoice_feedback.sql','anon_no_exec','public.wa_invoice_feedback(uuid, uuid, text)',null,null),
+  -- 120
+  ('120','120_treasury_search_agent_balance.sql','extension','pg_trgm',null,null),
+  ('120','120_treasury_search_agent_balance.sql','function','treasury_search_transactions',null,null),
+  ('120','120_treasury_search_agent_balance.sql','function','treasury_agent_balances',null,null),
+  ('120','120_treasury_search_agent_balance.sql','column','treasury_unsettled_orders','station_fee',null),
+  ('120','120_treasury_search_agent_balance.sql','index','orders_phone_digits_trgm_idx',null,null),
+  ('120','120_treasury_search_agent_balance.sql','anon_no_exec','public.treasury_transaction_details(uuid, uuid)',null,null)
 ),
 notes(file, note) as (values
   ('004_product_whatsapp_e164.sql', 'Was deleted from the repo; restored from git 2026-10-06.'),

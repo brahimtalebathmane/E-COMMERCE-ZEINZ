@@ -1,17 +1,36 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { adminAr as a } from "@/locales/admin-ar";
 import { AdminCard, AdminPageHeader } from "@/components/admin/ui";
 import { formatMoney } from "@/lib/currency";
-import { loadAccounts, loadCategories, loadParties, loadSettlements, loadTransactions, loadUnsettledOrders } from "@/lib/treasury/data";
+import {
+  loadAccounts,
+  loadAgentBalances,
+  loadCategories,
+  loadParties,
+  loadSettlements,
+  loadTransactions,
+  loadUnsettledOrders,
+} from "@/lib/treasury/data";
+import { monthBounds } from "@/lib/treasury/filters";
 import { getTreasuryPageContext } from "../../context";
 import { TreasuryTabs } from "../../TreasuryTabs";
 import { TransactionsTable } from "../../TransactionsTable";
+import { AgentBalanceSummary } from "../../AgentBalanceSummary";
 import { SettlementsList } from "./SettlementsList";
 
 export const dynamic = "force-dynamic";
 
-export default async function TreasuryPartyPage({ params }: { params: Promise<{ partyId: string }> }) {
-  const { partyId } = await params;
+export default async function TreasuryPartyPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ partyId: string }>;
+  searchParams: Promise<{ month?: string | string[] }>;
+}) {
+  const [{ partyId }, { month: monthParam }] = await Promise.all([params, searchParams]);
+  const period = monthBounds(typeof monthParam === "string" ? monthParam : null);
+  const month = period ? period.from.slice(0, 7) : "";
   const ctx = await getTreasuryPageContext();
   if (!ctx.ok || !ctx.goLive) {
     return (
@@ -26,8 +45,9 @@ export default async function TreasuryPartyPage({ params }: { params: Promise<{ 
   if (!party) notFound();
 
   const isAgent = party.type === "delivery_agent";
-  const [transactions, settlements, unsettled, accounts, categories] = await Promise.all([
-    loadTransactions(ctx.service, ctx.countryId, { partyId }),
+  const [transactions, balances, settlements, unsettled, accounts, categories] = await Promise.all([
+    loadTransactions(ctx.service, ctx.countryId, { partyId, ...period }),
+    isAgent ? loadAgentBalances(ctx.service, ctx.countryId, period ?? {}) : Promise.resolve([]),
     isAgent ? loadSettlements(ctx.service, ctx.countryId, partyId) : Promise.resolve([]),
     isAgent ? loadUnsettledOrders(ctx.service, ctx.countryId) : Promise.resolve([]),
     ctx.isOwner ? loadAccounts(ctx.service, ctx.countryId) : Promise.resolve([]),
@@ -37,7 +57,9 @@ export default async function TreasuryPartyPage({ params }: { params: Promise<{ 
   const owedTotal = owed.reduce((s, o) => s + o.totalPrice, 0);
   const interiorAwaiting = unsettled.filter((o) => o.deliveryAgentId === partyId && o.kind === "interior_payment");
   const interiorAwaitingTotal = interiorAwaiting.reduce((s, o) => s + o.totalPrice, 0);
-  const net = transactions.rows.reduce((s, t) => s + t.amount, 0);
+  const net = transactions.sum;
+  const balance = balances.find((b) => b.partyId === partyId);
+  const allHref = `/admin/treasury/transactions?party=${partyId}${period ? `&from=${period.from}&to=${period.to}` : ""}`;
 
   return (
     <div className="space-y-5">
@@ -46,6 +68,29 @@ export default async function TreasuryPartyPage({ params }: { params: Promise<{ 
         subtitle={`${a.treasury.partyTypes[party.type]}${party.phone ? ` · ${party.phone}` : ""}`}
       />
       <TreasuryTabs />
+
+      <form method="get" className="flex flex-wrap items-end gap-2">
+        <label className="block space-y-1.5">
+          <span className="text-xs font-semibold">{a.treasury.search.month}</span>
+          <input type="month" name="month" defaultValue={month} dir="ltr" className="admin-input" />
+        </label>
+        <button type="submit" className="admin-btn-primary">
+          {a.treasury.filters.apply}
+        </button>
+        <Link
+          href={`/admin/treasury/parties/${partyId}`}
+          aria-current={period ? undefined : "page"}
+          className={period ? "admin-btn-ghost" : "admin-btn-ghost font-bold text-[var(--accent)]"}
+        >
+          {a.treasury.agentBalance.allPeriods}
+        </Link>
+      </form>
+
+      {balance ? (
+        <AdminCard title={`${a.treasury.agentBalance.title} · ${month || a.treasury.agentBalance.allPeriods}`}>
+          <AgentBalanceSummary balance={balance} />
+        </AdminCard>
+      ) : null}
 
       {isAgent ? (
         <AdminCard title={a.treasury.agentsTitle}>
@@ -89,6 +134,13 @@ export default async function TreasuryPartyPage({ params }: { params: Promise<{ 
             owner={ctx.isOwner ? { accounts, categories, parties } : undefined}
           />
         )}
+        {transactions.count > transactions.rows.length ? (
+          <div className="p-4 text-center">
+            <Link href={allHref} className="inline-flex min-h-[44px] items-center text-[15px] font-semibold text-[var(--accent)]">
+              {a.treasury.viewAll} ({transactions.count})
+            </Link>
+          </div>
+        ) : null}
       </AdminCard>
     </div>
   );

@@ -61,6 +61,8 @@ export type UnsettledOrder = {
   deliveryAgentId: string | null;
   totalPrice: number;
   deliveryCost: number | null;
+  /** Part of deliveryCost (interior orders), never on top of it. */
+  stationFee: number;
   quantity: number;
   customerName: string | null;
   phone: string | null;
@@ -97,7 +99,15 @@ export type TreasuryTransaction = {
   deletedAt: string | null;
   /** Last owner edit, if any. */
   editedAt: string | null;
+  /** Products of the linked order (or of the stock purchase). */
+  items: TransactionItem[];
+  orderCode: string | null;
+  customerName: string | null;
 };
+
+export type TransactionItem = { name: string; quantity: number };
+
+export type TransactionType = "income" | "expense" | "settlement" | "collection" | "transfer" | "adjustment";
 
 export type TransactionFilters = {
   from?: string | null;
@@ -105,8 +115,108 @@ export type TransactionFilters = {
   accountId?: string | null;
   categoryId?: string | null;
   partyId?: string | null;
+  /** Free text: product, order number, customer, phone, party, account, category, note, amount. */
+  q?: string | null;
+  type?: TransactionType | null;
+  settlementId?: string | null;
   /** Owner only: list soft-deleted rows instead of live ones. */
   showDeleted?: boolean;
+};
+
+/** One page of rows; count and sums cover every matching transaction. */
+export type TransactionPage = {
+  rows: TreasuryTransaction[];
+  count: number;
+  sum: number;
+  sumIn: number;
+  sumOut: number;
+};
+
+/** A delivery agent's fees (120). Station fees are part of every total, never on top of it. */
+export type AgentBalance = {
+  partyId: string;
+  name: string;
+  isActive: boolean;
+  owedTotal: number;
+  owedStation: number;
+  owedOrders: number;
+  /** Part of owedTotal: interior orders whose wallet payment is not confirmed yet. */
+  owedInteriorAwaiting: number;
+  owedMissingFee: number;
+  takenTotal: number;
+  takenStation: number;
+  takenDirect: number;
+  cashHeld: number;
+  cashOrders: number;
+  /** Fees of settlements saved as "I pay his fees later" with no payment recorded. Not in owedTotal; all periods. */
+  deferred: number;
+};
+
+export type LinkedTransaction = { id: string; amount: number; occurred_on: string; account_name: string };
+
+/** treasury_transaction_details() as returned by the database, plus the signed receipt URL. */
+export type TransactionDetails = {
+  id: string;
+  amount: number;
+  kind: TransactionKind;
+  order_role: "sale" | "delivery_fee" | null;
+  note: string | null;
+  direction: CategoryDirection;
+  category_name: string;
+  account_name: string;
+  party_id: string | null;
+  party_name: string | null;
+  party_type: PartyType | null;
+  occurred_on: string;
+  receipt_path: string | null;
+  receiptUrl: string | null;
+  created_at: string;
+  created_by: string | null;
+  edited_at: string | null;
+  edited_by: string | null;
+  deleted_at: string | null;
+  deleted_by: string | null;
+  order: {
+    id: string;
+    code: string;
+    items: TransactionItem[];
+    total_price: number;
+    unit_price: number | null;
+    currency: string;
+    delivery_cost: number | null;
+    station_fee: number | null;
+    customer_name: string | null;
+    area: string | null;
+    agent_name: string | null;
+    status: string;
+    deleted: boolean;
+  } | null;
+  settlement: {
+    id: string;
+    settled_on: string;
+    party_name: string;
+    collected: number;
+    fees: number;
+    received: number;
+    voided: boolean;
+  } | null;
+  purchase: {
+    id: string;
+    supplier: string | null;
+    purchased_on: string;
+    extra_costs: number;
+    lines: { name: string; quantity: number; unit_cost: number }[];
+  } | null;
+  reverses: LinkedTransaction | null;
+  reversed_by: LinkedTransaction | null;
+  transfer: LinkedTransaction | null;
+  audit: {
+    at: string;
+    action: string;
+    by: string | null;
+    reason: string | null;
+    changes: { field: string; from: string | null; to: string | null }[] | null;
+  }[];
 };
 
 export type SettlementRow = {
@@ -217,6 +327,7 @@ export async function loadUnsettledOrders(service: SupabaseClient, countryId: st
     delivery_agent_id: string | null;
     total_price: number;
     delivery_cost: number | null;
+    station_fee: number | null;
     quantity: number;
     customer_name: string | null;
     phone: string | null;
@@ -229,7 +340,7 @@ export async function loadUnsettledOrders(service: SupabaseClient, countryId: st
     () =>
       service
         .from("treasury_unsettled_orders")
-        .select("order_id, kind, delivery_agent_id, total_price, delivery_cost, quantity, customer_name, phone, ordered_at, shipped_at, returned_at, product_name, carried_over")
+        .select("order_id, kind, delivery_agent_id, total_price, delivery_cost, station_fee, quantity, customer_name, phone, ordered_at, shipped_at, returned_at, product_name, carried_over")
         .eq("country_id", countryId) as never,
     "order_id",
   );
@@ -241,6 +352,7 @@ export async function loadUnsettledOrders(service: SupabaseClient, countryId: st
       deliveryAgentId: o.delivery_agent_id,
       totalPrice: Number(o.total_price) || 0,
       deliveryCost: o.delivery_cost == null ? null : Number(o.delivery_cost),
+      stationFee: Number(o.station_fee) || 0,
       quantity: Number(o.quantity) || 1,
       customerName: o.customer_name,
       phone: o.phone,
@@ -295,6 +407,7 @@ export async function loadRecentlyShippedForGoLive(
         deliveryAgentId: null,
         totalPrice: Number(o.total_price) || 0,
         deliveryCost: o.delivery_cost == null ? null : Number(o.delivery_cost),
+        stationFee: 0,
         quantity: Number(o.quantity) || 1,
         customerName: o.customer_name,
         phone: o.phone,
@@ -308,87 +421,146 @@ export async function loadRecentlyShippedForGoLive(
     .sort((a, b) => b.orderedAt.localeCompare(a.orderedAt));
 }
 
+type SearchRow = {
+  id: string;
+  account_id: string;
+  account_name: string;
+  amount: number;
+  category_id: string;
+  category_name: string;
+  party_id: string | null;
+  party_name: string | null;
+  occurred_on: string;
+  note: string | null;
+  receipt_path: string | null;
+  kind: TransactionKind;
+  order_id: string | null;
+  order_role: "sale" | "delivery_fee" | null;
+  settlement_id: string | null;
+  transfer_group_id: string | null;
+  reverses_id: string | null;
+  stock_purchase_id: string | null;
+  created_at: string;
+  deleted_at: string | null;
+  edited_at: string | null;
+  is_reversed: boolean;
+  order_code: string | null;
+  customer_name: string | null;
+  items: TransactionItem[] | null;
+};
+
+async function signReceipts(service: SupabaseClient, paths: string[]): Promise<Map<string, string>> {
+  const urls = new Map<string, string>();
+  if (paths.length === 0) return urls;
+  const { data } = await service.storage.from(RECEIPT_BUCKET).createSignedUrls(paths, RECEIPT_URL_TTL_SECONDS);
+  for (const s of data ?? []) if (s.path && s.signedUrl) urls.set(s.path, s.signedUrl);
+  return urls;
+}
+
+/** Search + filters over every transaction (120); the database does the matching and the totals. */
 export async function loadTransactions(
   service: SupabaseClient,
   countryId: string,
   filters: TransactionFilters = {},
-  // Kept at 200: the reversal lookup below passes these ids in the URL.
-  limit = 200,
-): Promise<{ rows: TreasuryTransaction[]; truncated: boolean }> {
-  let query = service
-    .from("treasury_transactions")
-    .select(
-      "id, account_id, amount, category_id, party_id, occurred_on, note, receipt_path, kind, order_id, order_role, settlement_id, transfer_group_id, reverses_id, stock_purchase_id, created_at, deleted_at, edited_at, treasury_accounts(name), treasury_categories(name_ar), treasury_parties(name)",
-    )
-    .eq("country_id", countryId);
-  query = filters.showDeleted ? query.not("deleted_at", "is", null) : query.is("deleted_at", null);
-  if (filters.from) query = query.gte("occurred_on", filters.from);
-  if (filters.to) query = query.lte("occurred_on", filters.to);
-  if (filters.accountId) query = query.eq("account_id", filters.accountId);
-  if (filters.categoryId) query = query.eq("category_id", filters.categoryId);
-  if (filters.partyId) query = query.eq("party_id", filters.partyId);
-  const { data, error } = await query
-    .order("occurred_on", { ascending: false })
-    .order("created_at", { ascending: false })
-    .limit(limit + 1);
+  limit = 50,
+  offset = 0,
+): Promise<TransactionPage> {
+  const { data, error } = await service.rpc("treasury_search_transactions", {
+    p_country_id: countryId,
+    p_q: filters.q ?? null,
+    p_from: filters.from ?? null,
+    p_to: filters.to ?? null,
+    p_account: filters.accountId ?? null,
+    p_party: filters.partyId ?? null,
+    p_category: filters.categoryId ?? null,
+    p_type: filters.type ?? null,
+    p_settlement: filters.settlementId ?? null,
+    p_deleted: Boolean(filters.showDeleted),
+    p_limit: limit,
+    p_offset: offset,
+  });
   if (error) throw new Error(error.message);
-  const list = data ?? [];
-  const truncated = list.length > limit;
-  const rows = list.slice(0, limit);
-
-  const ids = rows.map((t) => String(t.id));
-  const reversed = new Set<string>();
-  if (ids.length > 0) {
-    const { data: revs } = await service
-      .from("treasury_transactions")
-      .select("reverses_id")
-      .in("reverses_id", ids)
-      .is("deleted_at", null);
-    for (const r of revs ?? []) reversed.add(String(r.reverses_id));
-  }
-
-  const receiptPaths = rows.map((t) => t.receipt_path as string | null).filter((p): p is string => Boolean(p));
-  const receiptUrls = new Map<string, string>();
-  if (receiptPaths.length > 0) {
-    const { data: signed } = await service.storage.from(RECEIPT_BUCKET).createSignedUrls(receiptPaths, RECEIPT_URL_TTL_SECONDS);
-    for (const s of signed ?? []) {
-      if (s.path && s.signedUrl) receiptUrls.set(s.path, s.signedUrl);
-    }
-  }
-
-  const name = (rel: unknown, key: string): string | null => {
-    const v = Array.isArray(rel) ? rel[0] : rel;
-    return v && typeof v === "object" && key in v ? String((v as Record<string, unknown>)[key] ?? "") : null;
-  };
-
+  const page = data as { count: number; sum: number; sum_in: number; sum_out: number; rows: SearchRow[] };
+  const receiptUrls = await signReceipts(
+    service,
+    page.rows.map((t) => t.receipt_path).filter((p): p is string => Boolean(p)),
+  );
   return {
-    truncated,
-    rows: rows.map((t) => ({
-      id: String(t.id),
-      accountId: String(t.account_id),
-      accountName: name(t.treasury_accounts, "name") ?? "—",
+    count: Number(page.count) || 0,
+    sum: Number(page.sum) || 0,
+    sumIn: Number(page.sum_in) || 0,
+    sumOut: Number(page.sum_out) || 0,
+    rows: page.rows.map((t) => ({
+      id: t.id,
+      accountId: t.account_id,
+      accountName: t.account_name,
       amount: Number(t.amount) || 0,
-      categoryId: String(t.category_id),
-      categoryName: name(t.treasury_categories, "name_ar") ?? "—",
-      partyId: (t.party_id as string | null) ?? null,
-      partyName: name(t.treasury_parties, "name"),
-      occurredOn: String(t.occurred_on),
-      note: (t.note as string | null) ?? null,
-      receiptPath: (t.receipt_path as string | null) ?? null,
-      receiptUrl: t.receipt_path ? receiptUrls.get(String(t.receipt_path)) ?? null : null,
-      kind: t.kind as TransactionKind,
-      orderId: (t.order_id as string | null) ?? null,
-      orderRole: (t.order_role as "sale" | "delivery_fee" | null) ?? null,
-      settlementId: (t.settlement_id as string | null) ?? null,
-      transferGroupId: (t.transfer_group_id as string | null) ?? null,
-      reversesId: (t.reverses_id as string | null) ?? null,
-      isReversed: reversed.has(String(t.id)),
-      stockPurchaseId: (t.stock_purchase_id as string | null) ?? null,
-      createdAt: String(t.created_at),
-      deletedAt: (t.deleted_at as string | null) ?? null,
-      editedAt: (t.edited_at as string | null) ?? null,
+      categoryId: t.category_id,
+      categoryName: t.category_name,
+      partyId: t.party_id,
+      partyName: t.party_name,
+      occurredOn: t.occurred_on,
+      note: t.note,
+      receiptPath: t.receipt_path,
+      receiptUrl: t.receipt_path ? receiptUrls.get(t.receipt_path) ?? null : null,
+      kind: t.kind,
+      orderId: t.order_id,
+      orderRole: t.order_role,
+      settlementId: t.settlement_id,
+      transferGroupId: t.transfer_group_id,
+      reversesId: t.reverses_id,
+      isReversed: t.is_reversed,
+      stockPurchaseId: t.stock_purchase_id,
+      createdAt: t.created_at,
+      deletedAt: t.deleted_at,
+      editedAt: t.edited_at,
+      items: t.items ?? [],
+      orderCode: t.order_code,
+      customerName: t.customer_name,
     })),
   };
+}
+
+export async function loadTransactionDetails(
+  service: SupabaseClient,
+  countryId: string,
+  id: string,
+): Promise<TransactionDetails | null> {
+  const { data, error } = await service.rpc("treasury_transaction_details", { p_country_id: countryId, p_id: id });
+  if (error) throw new Error(error.message);
+  if (!data) return null;
+  const details = data as Omit<TransactionDetails, "receiptUrl">;
+  const urls = await signReceipts(service, details.receipt_path ? [details.receipt_path] : []);
+  return { ...details, receiptUrl: details.receipt_path ? urls.get(details.receipt_path) ?? null : null };
+}
+
+export async function loadAgentBalances(
+  service: SupabaseClient,
+  countryId: string,
+  period: { from?: string | null; to?: string | null } = {},
+): Promise<AgentBalance[]> {
+  const { data, error } = await service.rpc("treasury_agent_balances", {
+    p_country_id: countryId,
+    p_from: period.from ?? null,
+    p_to: period.to ?? null,
+  });
+  if (error) throw new Error(error.message);
+  return ((data ?? []) as Record<string, unknown>[]).map((r) => ({
+    partyId: String(r.party_id),
+    name: String(r.name),
+    isActive: Boolean(r.is_active),
+    owedTotal: Number(r.owed_total) || 0,
+    owedStation: Number(r.owed_station) || 0,
+    owedOrders: Number(r.owed_orders) || 0,
+    owedInteriorAwaiting: Number(r.owed_interior_awaiting) || 0,
+    owedMissingFee: Number(r.owed_missing_fee) || 0,
+    takenTotal: Number(r.taken_total) || 0,
+    takenStation: Number(r.taken_station) || 0,
+    takenDirect: Number(r.taken_direct) || 0,
+    cashHeld: Number(r.cash_held) || 0,
+    cashOrders: Number(r.cash_orders) || 0,
+    deferred: Number(r.deferred) || 0,
+  }));
 }
 
 export async function loadSettlements(

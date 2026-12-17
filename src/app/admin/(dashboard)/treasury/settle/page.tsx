@@ -1,7 +1,7 @@
 import { adminAr as a } from "@/locales/admin-ar";
 import { AdminPageHeader } from "@/components/admin/ui";
 import { todayKeyNouakchott } from "@/lib/format-date";
-import { loadAccounts, loadParties, loadUnsettledOrders } from "@/lib/treasury/data";
+import { loadAccounts, loadAgentBalances, loadParties, loadUnsettledOrders } from "@/lib/treasury/data";
 import { getTreasuryPageContext } from "../context";
 import { TreasuryTabs } from "../TreasuryTabs";
 import { SettleForm } from "./SettleForm";
@@ -22,11 +22,12 @@ export default async function TreasurySettlePage({
       </div>
     );
   }
-  const [{ agent }, parties, accounts, unsettled] = await Promise.all([
+  const [{ agent }, parties, accounts, unsettled, balances] = await Promise.all([
     searchParams,
     loadParties(ctx.service, ctx.countryId),
     loadAccounts(ctx.service, ctx.countryId),
     loadUnsettledOrders(ctx.service, ctx.countryId),
+    loadAgentBalances(ctx.service, ctx.countryId),
   ]);
   const agents = parties.filter((p) => p.type === "delivery_agent" && p.isActive);
   const selected = agents.find((p) => p.id === agent) ?? agents.find((p) => p.isDefaultAgent) ?? agents[0] ?? null;
@@ -41,6 +42,7 @@ export default async function TreasurySettlePage({
         selectedAgentId={selected?.id ?? null}
         accounts={accounts.filter((acc) => acc.isActive)}
         unsettled={unsettled}
+        balance={balances.find((b) => b.partyId === selected?.id) ?? null}
         canManage={ctx.canManage}
         today={todayKeyNouakchott()}
       />

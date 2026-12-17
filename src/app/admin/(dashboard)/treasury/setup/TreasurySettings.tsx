@@ -9,6 +9,7 @@ import { formatMoney } from "@/lib/currency";
 import { AdminBadge, AdminButton, AdminCard, AdminInput, AdminSelect } from "@/components/admin/ui";
 import type {
   AccountType,
+  AgentBalance,
   CategoryDirection,
   CountedInProfitBy,
   PartyType,
@@ -39,12 +40,14 @@ export function TreasurySettings({
   accounts,
   categories,
   parties,
+  balances,
   canManage,
   isOwner,
 }: {
   accounts: TreasuryAccount[];
   categories: TreasuryCategory[];
   parties: TreasuryParty[];
+  balances: AgentBalance[];
   canManage: boolean;
   /** Accounts: create, archive (116). */
   isOwner: boolean;
@@ -164,7 +167,18 @@ export function TreasurySettings({
                 <Link href={`/admin/treasury/parties/${p.id}`} className="font-semibold hover:underline">
                   {p.name}
                 </Link>{" "}
-                <span className="text-xs text-[var(--muted)]">{a.treasury.partyTypes[p.type]}</span>
+                <span className="text-xs text-[var(--muted)]">
+                  {a.treasury.partyTypes[p.type]}
+                  {p.type === "delivery_agent" ? (
+                    <>
+                      {" "}
+                      · {a.treasury.agentBalance.balance}{" "}
+                      <span dir="ltr" className="font-semibold">
+                        {formatMoney(balances.find((b) => b.partyId === p.id)?.owedTotal ?? 0, "MRU")}
+                      </span>
+                    </>
+                  ) : null}
+                </span>
                 {p.isDefaultAgent ? (
                   <span className="ms-2">
                     <AdminBadge hue="emerald" size="sm">

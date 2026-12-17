@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { assertOwnerUser, assertPermission, AuthError } from "@/lib/auth/admin";
+import { assertAnyPermission, assertOwnerUser, assertPermission, AuthError } from "@/lib/auth/admin";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import {
   assertInCountryScope,
@@ -9,6 +9,14 @@ import {
   type RequiredCountryScope,
 } from "@/lib/auth/country-scope";
 import { createServiceClient } from "@/lib/supabase/service";
+import {
+  loadTransactionDetails,
+  loadTransactions,
+  type TransactionDetails,
+  type TransactionFilters,
+  type TreasuryTransaction,
+} from "@/lib/treasury/data";
+import { cleanTransactionFilters, TRANSACTIONS_PAGE_SIZE } from "@/lib/treasury/filters";
 
 type ActionError = { ok: false; error: string };
 type Service = ReturnType<typeof createServiceClient>;
@@ -69,6 +77,13 @@ async function requireTreasuryOwner(): Promise<{ userId: string; scope: Required
   return { userId: session.access.userId, scope, service: createServiceClient() };
 }
 
+/** Reading the treasury: view_treasury or manage_treasury, like the pages. */
+async function requireTreasuryRead() {
+  const session = await assertAnyPermission([PERMISSIONS.view_treasury, PERMISSIONS.manage_treasury]);
+  const scope = await requireLocalOperationsScope();
+  return { isOwner: session.access.isOwner, scope, service: createServiceClient() };
+}
+
 async function assertRowCountry(service: Service, scope: RequiredCountryScope, table: string, id: string) {
   const { data, error } = await service.from(table).select("country_id").eq("id", id).maybeSingle();
   if (error) throw new Error(error.message);
@@ -83,6 +98,40 @@ async function rpc(service: Service, fn: string, args: Record<string, unknown>) 
   const { data, error } = await service.rpc(fn, args);
   if (error) throw new Error(error.message);
   return data;
+}
+
+// --- Reading -------------------------------------------------------------------
+
+/** The next page of the transactions list, same filters. */
+export async function loadMoreTransactionsAction(
+  filters: TransactionFilters,
+  offset: number,
+): Promise<{ ok: true; rows: TreasuryTransaction[] } | ActionError> {
+  try {
+    const { isOwner, scope, service } = await requireTreasuryRead();
+    const clean = cleanTransactionFilters(filters);
+    const page = await loadTransactions(
+      service,
+      scope.countryId,
+      { ...clean, showDeleted: isOwner && Boolean(filters.showDeleted) },
+      TRANSACTIONS_PAGE_SIZE,
+      Math.max(0, Math.trunc(Number(offset)) || 0),
+    );
+    return { ok: true, rows: page.rows };
+  } catch (error) {
+    return failure(error, "تعذّر تحميل المزيد.");
+  }
+}
+
+export async function transactionDetailsAction(id: string): Promise<{ ok: true; details: TransactionDetails } | ActionError> {
+  try {
+    const { isOwner, scope, service } = await requireTreasuryRead();
+    const details = await loadTransactionDetails(service, scope.countryId, id);
+    if (!details || (details.deleted_at && !isOwner)) return { ok: false, error: "العملية غير موجودة." };
+    return { ok: true, details };
+  } catch (error) {
+    return failure(error, "تعذّر تحميل التفاصيل.");
+  }
 }
 
 // --- Go-live -----------------------------------------------------------------

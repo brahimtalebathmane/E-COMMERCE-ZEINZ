@@ -8,14 +8,16 @@ import { formatMoney } from "@/lib/currency";
 import { formatDateAr } from "@/lib/format-date";
 import { settlementPreview } from "@/lib/treasury/calculations";
 import { AdminBadge, AdminButton, AdminCard, AdminInput, AdminSelect } from "@/components/admin/ui";
-import type { TreasuryAccount, TreasuryParty, UnsettledOrder } from "@/lib/treasury/data";
+import type { AgentBalance, TreasuryAccount, TreasuryParty, UnsettledOrder } from "@/lib/treasury/data";
 import { assignAgentAction, settleAction } from "../actions";
+import { AgentBalanceSummary, FeeSplit } from "../AgentBalanceSummary";
 
 export function SettleForm({
   agents,
   selectedAgentId,
   accounts,
   unsettled,
+  balance,
   canManage,
   today,
 }: {
@@ -23,6 +25,8 @@ export function SettleForm({
   selectedAgentId: string | null;
   accounts: TreasuryAccount[];
   unsettled: UnsettledOrder[];
+  /** The selected agent's fees, all periods. */
+  balance: AgentBalance | null;
   canManage: boolean;
   today: string;
 }) {
@@ -58,7 +62,11 @@ export function SettleForm({
     agentKeepsFees: keepFees,
     received: received.trim() === "" ? null : Number(received),
   });
-  const missingFee = keepFees && [...selectedSales, ...selectedReturns].some((o) => feeOf(o) == null);
+  const selected = [...selectedSales, ...selectedReturns];
+  const stationFees = selected.reduce((s, o) => s + Math.min(o.stationFee, feeOf(o) ?? 0), 0);
+  // The orders leave his balance at the fee recorded on them, even if it is corrected here.
+  const balanceAfter = balance ? balance.owedTotal - selected.reduce((s, o) => s + (o.deliveryCost ?? 0), 0) : 0;
+  const missingFee = keepFees && selected.some((o) => feeOf(o) == null);
 
   function toggle(id: string, on: boolean) {
     setTicked((cur) => {
@@ -166,6 +174,9 @@ export function SettleForm({
               onChange={(e) => setFees((cur) => ({ ...cur, [o.orderId]: e.target.value }))}
               className={`admin-input w-24 !min-h-[36px] text-end tabular-nums ${o.deliveryCost == null && !fees[o.orderId] ? "border-amber-400/60" : ""}`}
             />
+            {o.stationFee > 0 ? (
+              <span className="text-[var(--muted)]">{a.treasury.agentBalance.stationIncluded.replace("{amount}", formatMoney(o.stationFee, "MRU"))}</span>
+            ) : null}
           </label>
           {canManage && agents.length > 1 ? (
             <select
@@ -205,6 +216,11 @@ export function SettleForm({
             </option>
           ))}
         </AdminSelect>
+        {balance ? (
+          <div className="mt-4">
+            <AgentBalanceSummary balance={balance} />
+          </div>
+        ) : null}
       </AdminCard>
 
       {unassigned.length > 0 && canManage ? (
@@ -296,6 +312,11 @@ export function SettleForm({
               <dd className="font-bold tabular-nums" dir="ltr">
                 {formatMoney(preview.fees, "MRU")}
               </dd>
+              {preview.fees > 0 ? (
+                <dd className="text-xs text-[var(--muted)]">
+                  <FeeSplit total={preview.fees} station={stationFees} />
+                </dd>
+              ) : null}
             </div>
             <div>
               <dt className="text-xs text-[var(--muted)]">{a.treasury.expected}</dt>
@@ -304,6 +325,18 @@ export function SettleForm({
               </dd>
             </div>
           </dl>
+          {balance && selected.length > 0 ? (
+            <p className="mt-3 text-sm">
+              {a.treasury.agentBalance.balance}:{" "}
+              <span className="font-bold" dir="ltr">
+                {formatMoney(balance.owedTotal, "MRU")}
+              </span>{" "}
+              · {a.treasury.agentBalance.afterSettlement}:{" "}
+              <span className="font-bold" dir="ltr">
+                {formatMoney(balanceAfter, "MRU")}
+              </span>
+            </p>
+          ) : null}
           {preview.expectedNet < 0 ? <p className="mt-1 text-xs text-[var(--warning)]">{a.treasury.expectedNegative}</p> : null}
           {missingFee ? <p className="mt-1 text-xs text-[var(--warning)]">{a.treasury.feeMissing}</p> : null}
 

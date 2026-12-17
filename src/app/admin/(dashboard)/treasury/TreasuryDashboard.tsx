@@ -7,8 +7,9 @@ import { toast } from "sonner";
 import { adminAr as a } from "@/locales/admin-ar";
 import { formatMoney } from "@/lib/currency";
 import { AdminBadge, AdminButton, AdminCard, AdminInput, AdminSelect } from "@/components/admin/ui";
-import type { AgentHolding, TreasuryAccount, TreasuryCategory, TreasuryParty } from "@/lib/treasury/data";
+import type { AgentBalance, AgentHolding, TreasuryAccount, TreasuryCategory, TreasuryParty } from "@/lib/treasury/data";
 import { addTransactionAction, cashCountAction, transferAction } from "./actions";
+import { FeeSplit } from "./AgentBalanceSummary";
 
 /** Categories that have their own screen and never appear in the quick add. */
 const DEDICATED_KEYS = new Set(["transfer", "opening_balance", "cash_difference", "settlement_difference"]);
@@ -16,6 +17,7 @@ const DEDICATED_KEYS = new Set(["transfer", "opening_balance", "cash_difference"
 export function TreasuryDashboard({
   accounts,
   holdings,
+  balances,
   categories,
   parties,
   canManage,
@@ -24,6 +26,7 @@ export function TreasuryDashboard({
 }: {
   accounts: TreasuryAccount[];
   holdings: AgentHolding[];
+  balances: AgentBalance[];
   categories: TreasuryCategory[];
   parties: TreasuryParty[];
   canManage: boolean;
@@ -34,6 +37,13 @@ export function TreasuryDashboard({
   const active = accounts.filter((acc) => acc.isActive);
   const total = accounts.reduce((s, acc) => s + acc.balance, 0);
   const partyName = (id: string | null) => parties.find((p) => p.id === id)?.name ?? a.treasury.unassigned;
+  // Every active agent has a line, with or without money in hand; unassigned orders keep theirs.
+  const agentRows = [
+    ...holdings,
+    ...balances
+      .filter((b) => b.isActive && !holdings.some((h) => h.partyId === b.partyId))
+      .map((b) => ({ partyId: b.partyId, unsettledOrders: 0, cashHeld: 0, returnsAwaitingFee: 0, interiorAwaitingOrders: 0, interiorAwaitingAmount: 0 })),
+  ].map((h) => ({ ...h, balance: balances.find((b) => b.partyId === h.partyId) ?? null }));
   const [dialog, setDialog] = useState<null | { kind: "count"; account: TreasuryAccount } | { kind: "transfer" }>(null);
 
   return (
@@ -92,13 +102,13 @@ export function TreasuryDashboard({
           )}
         </AdminCard>
 
-        <AdminCard title={a.treasury.agentsTitle}>
-          <p className="text-xs text-[var(--muted)]">{a.treasury.agentsHint}</p>
-          {holdings.length === 0 ? (
+        <AdminCard title={a.treasury.agentBalance.listTitle}>
+          <p className="text-xs text-[var(--muted)]">{a.treasury.agentBalance.listHint}</p>
+          {agentRows.length === 0 ? (
             <p className="mt-3 text-sm text-[var(--muted)]">{a.treasury.noAgents}</p>
           ) : (
             <ul className="mt-3 divide-y divide-[var(--admin-border)]">
-              {holdings.map((h) => (
+              {agentRows.map((h) => (
                 <li key={h.partyId ?? "none"} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
                   <span>
                     <span className="font-semibold">{partyName(h.partyId)}</span>{" "}
@@ -113,10 +123,24 @@ export function TreasuryDashboard({
                             .replace("{amount}", formatMoney(h.interiorAwaitingAmount, "MRU"))}`
                         : ""}
                     </span>
+                    {h.balance ? (
+                      <span className="block text-sm">
+                        {a.treasury.agentBalance.balance}:{" "}
+                        <span className="font-bold tabular-nums text-[var(--success)]" dir="ltr">
+                          {formatMoney(h.balance.owedTotal, "MRU")}
+                        </span>{" "}
+                        <span className="text-xs text-[var(--muted)]">
+                          (<FeeSplit total={h.balance.owedTotal} station={h.balance.owedStation} />)
+                        </span>
+                      </span>
+                    ) : null}
                   </span>
                   <span className="flex items-center gap-3">
-                    <span className="font-bold tabular-nums text-[var(--warning)]" dir="ltr">
-                      {formatMoney(h.cashHeld, "MRU")}
+                    <span className="text-xs text-[var(--muted)]">
+                      {a.treasury.agentBalance.holds}{" "}
+                      <span className="text-sm font-bold tabular-nums text-[var(--warning)]" dir="ltr">
+                        {formatMoney(h.cashHeld, "MRU")}
+                      </span>
                     </span>
                     {h.partyId ? (
                       <>
