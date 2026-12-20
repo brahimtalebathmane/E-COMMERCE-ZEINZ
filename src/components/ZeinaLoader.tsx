@@ -21,14 +21,17 @@ type Props = {
   block?: boolean;
   /** تأخير الظهور بالملّي ثانية (افتراضي 200) */
   delayMs?: number;
+  /** في منتصف الشاشة (تحميل صفحة كاملة)، لا يمنع الضغط على الشريط والقائمة */
+  screen?: boolean;
 };
 
-export function ZeinaLoader({ size = "md", block = true, delayMs = 200 }: Props) {
+export function ZeinaLoader({ size = "md", block = true, delayMs = 200, screen = false }: Props) {
   return (
     <div
       className="zl"
       data-size={size}
       data-block={block ? "" : undefined}
+      data-screen={screen ? "" : undefined}
       role="status"
       aria-live="polite"
       aria-label={a.common.loading}

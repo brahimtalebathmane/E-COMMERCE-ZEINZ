@@ -10,5 +10,5 @@ import { ZeinaLoader } from "@/components/ZeinaLoader";
  * streams in. It stays invisible for the first 200ms so fast loads don't flash.
  */
 export default function AdminDashboardLoading() {
-  return <ZeinaLoader />;
+  return <ZeinaLoader screen />;
 }

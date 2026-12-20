@@ -605,7 +605,7 @@ body {
 
 /* ===== Zeina loader (src/components/ZeinaLoader.tsx) — CSS + SVG only ===== */
 .zl{--zl-mask:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%2290%2018%201690%201040%22%3E%3Cpath%20d%3D%22M1761%2C230%201625%2C232%201622%2C791%201611%2C839%201589%2C868%201584%2C879%201574%2C882%201558%2C893%201530%2C901%201530%2C1046%201607%2C1031%201641%2C1014%201676%2C988%201706%2C952%201729%2C916%201749%2C868%201761%2C814ZM1625%2C101%201613%2C130%201613%2C162%201622%2C181%201761%2C181%201769%2C160%201767%2C123%201755%2C99%201734%2C78%201713%2C70%201666%2C70%201638%2C86ZM133%2C403%20122%2C455%20122%2C551%20136%2C615%20154%2C654%20161%2C655%20166%2C669%20193%2C702%20234%2C733%20276%2C755%20338%2C772%20379%2C772%20379%2C631%20326%2C613%20301%2C591%20284%2C568%20269%2C530%20269%2C461%20285%2C418%20310%2C385%20345%2C365%20383%2C356%20409%2C356%20450%2C366%20476%2C379%20502%2C407%20514%2C431%20517%2C773%201478%2C773%201493%2C767%201510%2C753%201526%2C726%201526%2C233%201387%2C233%201386%2C631%201036%2C630%201036%2C233%20897%2C233%20896%2C631%20656%2C631%20655%2C473%20650%2C426%20638%2C393%20614%2C345%20587%2C309%20564%2C289%20525%2C262%20470%2C239%20419%2C233%20363%2C233%20308%2C241%20264%2C256%20224%2C279%20222%2C286%20212%2C287%20187%2C310%20185%2C320%20178%2C322%20173%2C335%20166%2C337ZM908%2C94%20891%2C128%20894%2C165%20900%2C181%201040%2C180%201048%2C158%201048%2C135%201039%2C105%201033%2C104%201033%2C96%201018%2C81%20993%2C70%20945%2C70%20930%2C75ZM1102%2C836%201108%2C850%201123%2C865%201148%2C879%201198%2C879%201215%2C872%201238%2C850%201243%2C838ZM1274%2C841%201292%2C865%201320%2C879%201371%2C879%201389%2C871%201391%2C864%201399%2C864%201405%2C858%201416%2C836%201274%2C836Z%22/%3E%3C/svg%3E");display:grid;place-items:center;opacity:0;animation:zl-in .25s var(--zl-delay,200ms) ease-out forwards;color:var(--foreground,currentColor)}
-.zl-mark{position:relative;width:clamp(130px,36vw,200px);aspect-ratio:1690/1040;
+.zl-mark{position:relative;width:clamp(100px,26vw,150px);aspect-ratio:1690/1040;
   animation:zl-rise .9s var(--zl-delay,200ms) cubic-bezier(.2,.8,.2,1) both}
 .zl-mark svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 .zl-l{fill:currentColor;fill-opacity:0;stroke:currentColor;stroke-width:14;stroke-linejoin:round;
@@ -637,8 +637,10 @@ body {
 .zl[data-block]{min-height:50vh;width:100%}
 .zl[data-size="sm"] .zl-mark{width:72px}
 .zl[data-size="sm"][data-block]{min-height:160px}
-.zl[data-size="lg"] .zl-mark{width:clamp(160px,44vw,260px)}
+.zl[data-size="lg"] .zl-mark{width:clamp(120px,32vw,190px)}
 .zl[data-size="lg"][data-block]{min-height:100dvh}
+/* Page loads: centred on the screen (not the content area); clicks pass through to the bars. */
+.zl[data-screen]{position:fixed;inset:0;z-index:10;min-height:0;pointer-events:none}
 
 /* Long admin lists: the browser skips layout and paint for rows that are
    off-screen (order cards, inbox rows, product cards). Plain CSS outside any
