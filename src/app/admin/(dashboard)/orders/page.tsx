@@ -6,13 +6,13 @@ import { getCountryScope } from "@/lib/auth/country-scope";
 import { hasLocalOperations } from "@/lib/local-operations";
 import { createServiceClient } from "@/lib/supabase/service";
 import { fetchAllRows } from "@/lib/supabase/fetch-all";
-import { ADMIN_ORDER_SELECT_SCOPED, sortOrdersNewestFirst } from "./queries";
+import { ADMIN_ORDER_SELECT_SCOPED } from "./queries";
+import { loadOrdersPage, loadOrdersSummary, type OrdersListQuery } from "./list-data";
 import { OrdersAdminView } from "./OrdersAdminView";
 import { AffiliateAdminPanels, type SheetFailureRow } from "./AffiliateAdminPanels";
 import type { AdminOrderRow } from "./types";
 import { loadDeliveryQueues } from "@/lib/orders/delivery-queues";
 import {
-  hasServerFilters,
   orderDateBounds,
   parseOrderListFilters,
   serializeOrderListFilters,
@@ -38,46 +38,29 @@ export default async function AdminOrdersPage({
   // time and handed to the client with the rows.
   const filters = parseOrderListFilters(params);
   const bounds = orderDateBounds(filters, new Date());
-  const filtered = hasServerFilters(filters);
   const canViewDeleted = session?.access ? hasPermission(session.access, PERMISSIONS.cancel_orders) : false;
 
   // Deleted rows are invisible to the cookie/RLS client — a head-only, exact
   // count via the service role costs one round trip and no rows, gated on the
   // same permission that can delete/restore (B3).
-  const deletedCount = canViewDeleted
-    ? ((
-        await createServiceClient()
-          .from("orders")
-          .select("id, products!inner(country_id)", { count: "exact", head: true })
-          .not("deleted_at", "is", null)
-          .eq("products.country_id", selectedCountryId)
-      ).count ?? 0)
-    : 0;
-
-  // Every order of the country, read in pages: a single select is silently
-  // cut at PostgREST's 1000-row cap (Mauritania is past it), which hid the
-  // oldest orders and made the status tab counts — computed client-side from
-  // these rows — wrong. Paged by the unique id, then sorted by business date.
-  // Explicit deleted_at filter: the orders_select_admin policy (042) does not
-  // hide soft-deleted rows, and it deliberately stays that way so Realtime
-  // still delivers the UPDATE that removes a deleted order from open tabs.
-  const [{ rows: fetched, error }, productsRes, queues, problems] = await Promise.all([
-    fetchAllRows<AdminOrderRow>(() => {
-      let query = supabase
+  const deletedCountPromise = canViewDeleted
+    ? createServiceClient()
         .from("orders")
-        .select(ADMIN_ORDER_SELECT_SCOPED)
+        .select("id, products!inner(country_id)", { count: "exact", head: true })
+        .not("deleted_at", "is", null)
         .eq("products.country_id", selectedCountryId)
-        .is("deleted_at", null);
-      if (filters.statuses.length > 0) query = query.in("status", filters.statuses);
-      if (filters.productId) query = query.eq("product_id", filters.productId);
-      if (filters.source) query = query.eq("source", filters.source);
-      if (filters.delivery === "unaccepted") query = query.eq("delivery_state", "offered").is("delivery_agent_id", null);
-      else if (filters.delivery) query = query.eq("delivery_state", filters.delivery);
-      if (filters.feedback) query = query.eq("feedback_status", filters.feedback);
-      if (bounds.gte) query = query.gte("ordered_at", bounds.gte);
-      if (bounds.lt) query = query.lt("ordered_at", bounds.lt);
-      return query as never;
-    }, "id"),
+        .then((r) => r.count ?? 0)
+    : Promise.resolve(0);
+
+  // First page only (50, newest first) + every count in one call (121):
+  // the old page read every order of the country and filtered in the browser.
+  // Filters, product tab and search run in SQL (admin_orders_filtered); more
+  // rows load on scroll (list-actions.ts).
+  const listQuery: OrdersListQuery = { filters, bounds, tab: null, q: filters.q };
+  const openId = typeof params.open === "string" && /^[0-9a-f-]{36}$/i.test(params.open) ? params.open : null;
+  const [page, summaryRes, productsRes, queues, problems, affiliateRows, openRes, deletedCount] = await Promise.all([
+    loadOrdersPage(supabase, selectedCountryId, listQuery, null, hasLocalOperations(selectedCountry)),
+    loadOrdersSummary(supabase, selectedCountryId, listQuery),
     supabase.from("products").select("id, name_ar").eq("country_id", selectedCountryId).order("name_ar"),
     // Section 7b: always on, read with the service role (the page itself is behind view_orders).
     loadDeliveryQueues(createServiceClient(), selectedCountryId),
@@ -88,8 +71,22 @@ export default async function AdminOrdersPage({
       .eq("products.country_id", selectedCountryId)
       .eq("feedback_status", "problem")
       .is("deleted_at", null),
+    // The affiliate panels always describe the whole country, never the filtered list.
+    loadAffiliateRows(supabase, selectedCountryId),
+    // ?open=<id> (a push): the order opens on arrival even when it is not on the first page.
+    openId
+      ? supabase
+          .from("orders")
+          .select(ADMIN_ORDER_SELECT_SCOPED)
+          .eq("id", openId)
+          .eq("products.country_id", selectedCountryId)
+          .is("deleted_at", null)
+          .maybeSingle()
+      : Promise.resolve({ data: null, error: null }),
+    deletedCountPromise,
   ]);
 
+  const error = page.error ?? summaryRes.error;
   if (error) {
     return (
       <p className="admin-alert-error">
@@ -97,13 +94,6 @@ export default async function AdminOrdersPage({
       </p>
     );
   }
-
-  const uncollected = hasLocalOperations(selectedCountry) ? await loadUncollectedIds(selectedCountryId) : null;
-  const rows = sortOrdersNewestFirst(fetched).map((r) => (uncollected?.has(r.id) ? { ...r, uncollected: true } : r));
-
-  // The affiliate panels always describe the whole country, never the filtered
-  // list: with filters on, their orders are read separately.
-  const affiliateRows = filtered ? await loadAffiliateRows(supabase, selectedCountryId) : rows;
 
   const awaitingCosts = affiliateRows.filter(
     (r) =>
@@ -121,7 +111,10 @@ export default async function AdminOrdersPage({
       <OrdersAdminView
         // Remount on a filter change: the view keeps its own copy of the rows.
         key={serializeOrderListFilters({ ...filters, q: "" })}
-        orders={rows}
+        orders={page.rows}
+        nextCursor={page.next}
+        summary={summaryRes.summary}
+        openOrder={(openRes.data as unknown as AdminOrderRow | null) ?? null}
         filters={filters}
         dateBounds={bounds}
         products={(productsRes.data ?? []).map((p) => ({ id: String(p.id), name: String(p.name_ar ?? "—") }))}
@@ -130,38 +123,10 @@ export default async function AdminOrdersPage({
         canRecordWhatsAppSale={hasLocalOperations(selectedCountry)}
         queues={queues}
         problemCount={problems.count ?? 0}
-        openOrderId={typeof params.open === "string" && /^[0-9a-f-]{36}$/i.test(params.open) ? params.open : null}
+        openOrderId={openId}
       />
     </>
   );
-}
-
-/**
- * Delivered orders whose money is not in the treasury (116): cash still with
- * the agent, or an interior wallet payment nobody confirmed. Read with the
- * service role (the page is behind view_orders; only ids leave this function).
- */
-async function loadUncollectedIds(countryId: string): Promise<Set<string>> {
-  const supabase = createServiceClient();
-  const [cash, wallet] = await Promise.all([
-    fetchAllRows<{ order_id: string }>(
-      () => supabase.from("treasury_unsettled_orders").select("order_id").eq("country_id", countryId).eq("kind", "sale") as never,
-      "order_id",
-    ),
-    fetchAllRows<{ id: string }>(
-      () =>
-        supabase
-          .from("orders")
-          .select("id")
-          .eq("country_id", countryId)
-          .eq("status", "shipped")
-          .eq("payment_state", "awaiting_payment")
-          .is("deleted_at", null) as never,
-      "id",
-    ),
-  ]);
-  if (cash.error || wallet.error) console.error("[orders] uncollected orders failed", { error: cash.error ?? wallet.error });
-  return new Set([...cash.rows.map((r) => r.order_id), ...wallet.rows.map((r) => r.id)]);
 }
 
 /** Every live affiliate order of the country (for the panels above the list). */

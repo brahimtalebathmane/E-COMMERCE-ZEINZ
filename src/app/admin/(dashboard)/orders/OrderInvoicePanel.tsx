@@ -6,6 +6,7 @@ import { AdminBadge } from "@/components/admin/ui";
 import { useAdminAccess } from "@/components/admin/AdminPermissionsContext";
 import { canEditOrderDetails } from "@/lib/auth/permissions";
 import { loadOrderInvoiceAction, resendInvoiceAction, type OrderInvoiceInfo } from "./invoice-actions";
+import { takePrefetchedInvoice } from "./order-prefetch";
 
 type Hue = "amber" | "emerald" | "red" | "slate";
 
@@ -45,13 +46,14 @@ export function OrderInvoicePanel({ orderId }: { orderId: string }) {
 
   useEffect(() => {
     let live = true;
-    void load().then((d) => {
+    const prefetched = takePrefetchedInvoice(orderId);
+    void (prefetched ? prefetched.then((r) => (r.ok ? r.data : null)) : load()).then((d) => {
       if (live) setInfo(d);
     });
     return () => {
       live = false;
     };
-  }, [load]);
+  }, [load, orderId]);
 
   if (!info) return null;
 

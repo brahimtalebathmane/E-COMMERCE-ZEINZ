@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { takePrefetchedAutomation } from "./order-prefetch";
 import {
   confirmWalletPaymentAction,
   loadOrderAutomationAction,
@@ -88,7 +89,7 @@ export function OrderAutomationPanel({
 
   useEffect(() => {
     let live = true;
-    void loadOrderAutomationAction(orderId).then((r) => {
+    void (takePrefetchedAutomation(orderId) ?? loadOrderAutomationAction(orderId)).then((r) => {
       if (!live || !r.ok) return;
       setInfo(r.data);
       setDraft(String(r.data.totalPrice));

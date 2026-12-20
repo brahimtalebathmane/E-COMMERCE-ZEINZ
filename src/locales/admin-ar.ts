@@ -335,6 +335,12 @@ export const adminAr = {
     // Search
     searchPlaceholder: "ابحث بالاسم أو رقم الهاتف…",
     searchNoResults: "لا توجد نتائج مطابقة للبحث.",
+    /** Paged orders list (performance work, 121). */
+    loadMore: "تحميل المزيد",
+    loadingMore: "جارٍ تحميل المزيد…",
+    listLoadFailed: "تعذّر تحميل الطلبات. أعد المحاولة.",
+    selectingAllMatching: "جارٍ تحديد كل الطلبات المطابقة…",
+    orderOutsideList: "الطلب خارج الفلاتر الحالية، امسح الفلاتر لفتحه.",
     filters: {
       title: "تصفية",
       status: "الحالة",

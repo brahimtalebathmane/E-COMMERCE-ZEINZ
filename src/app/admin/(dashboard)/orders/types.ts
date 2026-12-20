@@ -28,6 +28,8 @@ export type AdminOrderRow = {
   created_at: string;
   /** Business date of the sale, editable by admins. */
   ordered_at: string;
+  /** Short order code (103), searchable in the list. */
+  short_code?: string | null;
   /** When the order became shipped (= delivered to the customer); set by the database. */
   shipped_at?: string | null;
   delivery_cost: number | null;

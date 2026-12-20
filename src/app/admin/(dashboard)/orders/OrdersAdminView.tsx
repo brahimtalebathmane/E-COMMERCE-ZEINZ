@@ -17,7 +17,12 @@ import {
 } from "./actions";
 import { useAdminAccess, useHasPermission } from "@/components/admin/AdminPermissionsContext";
 import { canChangeOrderStatus, hasPermission, permissionForOrderStatus, PERMISSIONS } from "@/lib/auth/permissions";
-import { useOrdersRealtime } from "@/hooks/useOrdersRealtime";
+import { fetchOrderById, useOrdersRealtime } from "@/hooks/useOrdersRealtime";
+import { fetchMatchingOrderIdsAction, fetchOrdersPageAction, fetchOrdersSummaryAction } from "./list-actions";
+import type { OrdersCursor, OrdersListQuery, OrdersSummary } from "./list-data";
+import { sortOrdersNewestFirst } from "./queries";
+import { ZeinaLoader } from "@/components/ZeinaLoader";
+import { prefetchOrderDetails } from "./order-prefetch";
 import { sanitizePhoneForMetaE164 } from "@/lib/meta-user-data";
 import { ConfirmDialog } from "@/components/admin/ConfirmDialog";
 import { formatMoney } from "@/lib/currency";
@@ -26,7 +31,6 @@ import {
   hasServerFilters,
   matchesOrderListFilters,
   serializeOrderListFilters,
-  summarizeOrders,
   type OrderDateBounds,
   type OrderListFilters,
 } from "@/lib/orders/list-filters";
@@ -48,14 +52,6 @@ import {
   orderStatusHue,
 } from "@/components/admin/ui";
 
-/**
- * How many rows are committed to the DOM on first paint, plus the size of each
- * follow-up chunk. Small datasets (the common case) render fully in one frame;
- * large order histories paint the first page instantly and then stream the rest
- * in idle frames so the main thread is never blocked.
- */
-const INITIAL_RENDER = 30;
-const RENDER_CHUNK = 30;
 
 /**
  * Mauritania operates on Africa/Nouakchott (UTC+0, no DST). All day-boundary
@@ -176,30 +172,6 @@ function emptyCounts() {
     needsAttention: 0,
     internalReturn: 0,
   };
-}
-
-function tallyStatus(counts: ReturnType<typeof emptyCounts>, status: OrderStatus) {
-  counts.total += 1;
-  switch (status) {
-    case "pending":
-      counts.pending += 1;
-      break;
-    case "confirmed":
-      counts.confirmed += 1;
-      break;
-    case "shipped":
-      counts.shipped += 1;
-      break;
-    case "cancelled":
-      counts.cancelled += 1;
-      break;
-    case "requires_human_intervention":
-      counts.needsAttention += 1;
-      break;
-    case "internal_return":
-      counts.internalReturn += 1;
-      break;
-  }
 }
 
 const OrderStatusBadge = memo(function OrderStatusBadge({
@@ -464,14 +436,21 @@ type ConfirmState = {
 };
 
 type Props = {
+  /** First page of the list (filters + search applied on the server, newest first). */
   orders: AdminOrderRow[];
+  /** Keyset cursor of the next page, or null when `orders` is the whole list. */
+  nextCursor: OrdersCursor | null;
+  /** Every count of the page (admin_orders_summary, 121). */
+  summary: OrdersSummary;
+  /** ?open=<id> when that order is not on the first page. */
+  openOrder?: AdminOrderRow | null;
   selectedCountryId: string;
   /** Soft-deleted order count for the selected country — 0 (and the link
    *  hidden) when the admin lacks cancel_orders or there are none. */
   deletedCount: number;
   /** WhatsApp sales are recorded only in the local-operations market (owned products). */
   canRecordWhatsAppSale: boolean;
-  /** URL filters; `orders` already holds every order of the country that matches them. */
+  /** URL filters; already applied on the server to `orders` and `summary`. */
   filters: OrderListFilters;
   dateBounds: OrderDateBounds;
   /** Products of the selected country, for the product filter. */
@@ -486,6 +465,9 @@ type Props = {
 
 export function OrdersAdminView({
   orders,
+  nextCursor,
+  summary: initialSummary,
+  openOrder = null,
   selectedCountryId,
   deletedCount,
   canRecordWhatsAppSale,
@@ -508,8 +490,17 @@ export function OrdersAdminView({
   const [manualSaleOpen, setManualSaleOpen] = useState(false);
   const [rows, setRows] = useState<AdminOrderRow[]>(orders);
   const [active, setActive] = useState<AdminOrderRow | null>(() =>
-    openOrderId ? (orders.find((o) => o.id === openOrderId) ?? null) : null,
+    openOrderId ? (orders.find((o) => o.id === openOrderId) ?? openOrder ?? null) : null,
   );
+  // Paging state: the server sends 50 rows; more arrive on scroll.
+  const [summary, setSummary] = useState<OrdersSummary>(initialSummary);
+  const [cursor, setCursor] = useState<OrdersCursor | null>(nextCursor);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [listLoading, setListLoading] = useState(false);
+  const [selectingAll, setSelectingAll] = useState(false);
+  const listRequestRef = useRef(0);
+  const summaryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const sentinelRef = useRef<HTMLDivElement>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [bulkDeleting, setBulkDeleting] = useState(false);
   const [selectionMode, setSelectionMode] = useState(false);
@@ -522,12 +513,50 @@ export function OrdersAdminView({
   const [bulkStatusValue, setBulkStatusValue] = useState<OrderStatus | "">("");
   const [bulkStatusApplying, setBulkStatusApplying] = useState(false);
   const [confirmState, setConfirmState] = useState<ConfirmState | null>(null);
-  const [renderCount, setRenderCount] = useState(() =>
-    Math.min(INITIAL_RENDER, orders.length),
+  // The search is sent to the server 300ms after the last key stroke.
+  const [appliedSearch, setAppliedSearch] = useState(filters.q);
+  const listQuery = useMemo<OrdersListQuery>(
+    () => ({
+      filters,
+      bounds: dateBounds,
+      tab: selectedProduct === ALL_PRODUCTS ? null : selectedProduct,
+      q: appliedSearch,
+    }),
+    [filters, dateBounds, selectedProduct, appliedSearch],
+  );
+  const listQueryRef = useRef(listQuery);
+  listQueryRef.current = listQuery;
+
+  // Counts come from the server (admin_orders_summary); after a change seen
+  // here (Realtime, a status change, a delete) they are re-read once things
+  // settle, instead of being recounted from rows the browser no longer holds.
+  const scheduleSummaryRefresh = useCallback(() => {
+    if (summaryTimerRef.current) clearTimeout(summaryTimerRef.current);
+    summaryTimerRef.current = setTimeout(() => {
+      const query = listQueryRef.current;
+      void fetchOrdersSummaryAction(query)
+        .then((next) => {
+          if (next && query === listQueryRef.current) setSummary(next);
+        })
+        .catch(() => {});
+    }, 1500);
+  }, []);
+  useEffect(
+    () => () => {
+      if (summaryTimerRef.current) clearTimeout(summaryTimerRef.current);
+    },
+    [],
+  );
+  const setRowsFromRealtime = useCallback<typeof setRows>(
+    (value) => {
+      setRows(value);
+      scheduleSummaryRefresh();
+    },
+    [scheduleSummaryRefresh],
   );
 
   const { highlightedIds, trackRows } = useOrdersRealtime({
-    setRows,
+    setRows: setRowsFromRealtime,
     setActive,
     countryId: selectedCountryId,
   });
@@ -546,9 +575,10 @@ export function OrdersAdminView({
     [rows, filters, dateBounds, filtersActive],
   );
 
-  // Keep the text search in the URL too (no server round trip: it runs on the loaded rows).
+  // Keep the text search in the URL too, and send it to the server.
   useEffect(() => {
     const id = setTimeout(() => {
+      setAppliedSearch(search.trim());
       const qs = serializeOrderListFilters({ ...filters, q: search });
       const url = qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
       if (url !== `${window.location.pathname}${window.location.search}`) {
@@ -558,24 +588,79 @@ export function OrdersAdminView({
     return () => clearTimeout(id);
   }, [search, filters]);
 
-  // Aggregate per-product metrics. Order of appearance mirrors `rows` (newest
-  // first), so the most recently active products surface at the front.
-  const productTabs = useMemo<ProductTab[]>(() => {
-    const byId = new Map<string, ProductTab>();
-    for (const row of matchingRows) {
-      let tab = byId.get(row.product_id);
-      if (!tab) {
-        tab = {
-          id: row.product_id,
-          name: row.products?.name_ar ?? a.orders.productUnknown,
-          ...emptyCounts(),
-        };
-        byId.set(row.product_id, tab);
-      }
-      tallyStatus(tab, row.status);
+  // Product tabs and their status counts: the whole filtered list (server
+  // summary), in order of each product's latest order, as before.
+  const productTabs = useMemo<ProductTab[]>(
+    () => summary.tabs.map((t) => ({ ...t, name: t.name ?? a.orders.productUnknown })),
+    [summary.tabs],
+  );
+  /** Orders matching the URL filters (all products, no search) — the old `matchingRows.length`. */
+  const baseCount = useMemo(() => productTabs.reduce((n, t) => n + t.total, 0), [productTabs]);
+
+  // A new product tab or search: the first page and the counts again, from the server.
+  const firstListRef = useRef(true);
+  useEffect(() => {
+    if (firstListRef.current) {
+      firstListRef.current = false;
+      return;
     }
-    return Array.from(byId.values());
-  }, [matchingRows]);
+    const request = ++listRequestRef.current;
+    setListLoading(true);
+    fetchOrdersPageAction(listQueryRef.current, null, true)
+      .then((res) => {
+        if (request !== listRequestRef.current) return;
+        if (res.error) {
+          toast.error(a.orders.listLoadFailed);
+          return;
+        }
+        setRows(res.rows);
+        setCursor(res.next);
+        if (res.summary) setSummary(res.summary);
+      })
+      .catch(() => {
+        if (request === listRequestRef.current) toast.error(a.orders.listLoadFailed);
+      })
+      .finally(() => {
+        if (request === listRequestRef.current) setListLoading(false);
+      });
+  }, [selectedProduct, appliedSearch]);
+
+  const loadMore = useCallback(async () => {
+    if (!cursor || loadingMore || listLoading) return;
+    const request = listRequestRef.current;
+    setLoadingMore(true);
+    try {
+      const res = await fetchOrdersPageAction(listQueryRef.current, cursor, false);
+      if (request !== listRequestRef.current) return;
+      if (res.error) {
+        toast.error(a.orders.listLoadFailed);
+        return;
+      }
+      setRows((prev) => {
+        const seen = new Set(prev.map((r) => r.id));
+        return sortOrdersNewestFirst([...prev, ...res.rows.filter((r) => !seen.has(r.id))]);
+      });
+      setCursor(res.next);
+    } catch {
+      toast.error(a.orders.listLoadFailed);
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [cursor, loadingMore, listLoading]);
+
+  // Automatic «تحميل المزيد» when the end of the list comes near.
+  useEffect(() => {
+    const el = sentinelRef.current;
+    if (!el || !cursor) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) void loadMore();
+      },
+      { rootMargin: "600px 0px" },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [cursor, loadMore]);
 
   // If the selected product disappears (e.g. last order deleted), fall back.
   useEffect(() => {
@@ -600,23 +685,33 @@ export function OrdersAdminView({
       list = list.filter((r) => {
         const nameMatch = (r.customer_name ?? "").toLocaleLowerCase().includes(nameQuery);
         const phoneMatch = digitsQuery.length > 0 && digitsOnly(r.phone ?? "").includes(digitsQuery);
-        return nameMatch || phoneMatch;
+        // Same rule as the server search (admin_orders_filtered): the short code too.
+        const codeMatch = (r.short_code ?? "").toLocaleLowerCase().includes(nameQuery);
+        return nameMatch || phoneMatch || codeMatch;
       });
     }
     return list;
   }, [matchingRows, selectedProduct, search]);
 
-  const matchingSummary = useMemo(() => summarizeOrders(filteredRows), [filteredRows]);
+  const matchingSummary = { count: summary.matchingCount, totals: summary.matchingTotals };
 
   const segmentCounts = useMemo(() => {
     if (selectedProduct === ALL_PRODUCTS) {
       const counts = emptyCounts();
-      for (const row of matchingRows) tallyStatus(counts, row.status);
+      for (const tab of productTabs) {
+        counts.total += tab.total;
+        counts.pending += tab.pending;
+        counts.confirmed += tab.confirmed;
+        counts.shipped += tab.shipped;
+        counts.cancelled += tab.cancelled;
+        counts.needsAttention += tab.needsAttention;
+        counts.internalReturn += tab.internalReturn;
+      }
       return counts;
     }
     const tab = productTabs.find((t) => t.id === selectedProduct);
     return tab ?? emptyCounts();
-  }, [matchingRows, productTabs, selectedProduct]);
+  }, [productTabs, selectedProduct]);
 
   const selectedCount = selectedIds.size;
   const allFilteredSelected =
@@ -634,12 +729,6 @@ export function OrdersAdminView({
     [access],
   );
 
-  // Reset the progressive window whenever the active segment changes so a
-  // freshly selected product paints its first page instantly.
-  useEffect(() => {
-    setRenderCount(Math.min(INITIAL_RENDER, filteredRows.length));
-  }, [selectedProduct, filteredRows.length]);
-
   useEffect(() => {
     setSelectedIds(new Set());
   }, [selectedProduct]);
@@ -649,18 +738,8 @@ export function OrdersAdminView({
     if (el) el.indeterminate = someFilteredSelected && !allFilteredSelected;
   }, [someFilteredSelected, allFilteredSelected]);
 
-  useEffect(() => {
-    if (renderCount >= filteredRows.length) return;
-    const id = requestAnimationFrame(() => {
-      setRenderCount((c) => Math.min(filteredRows.length, c + RENDER_CHUNK));
-    });
-    return () => cancelAnimationFrame(id);
-  }, [renderCount, filteredRows.length]);
-
-  const visibleRows =
-    filteredRows.length <= renderCount
-      ? filteredRows
-      : filteredRows.slice(0, renderCount);
+  // The server sends 50 rows at a time: all of them are rendered.
+  const visibleRows = filteredRows;
 
   // Group the visible (already newest-first) rows by operational day. Insertion
   // order is preserved, so day sections and the rows inside them stay sorted
@@ -712,6 +791,7 @@ export function OrdersAdminView({
   ) {
     setRows((prev) => prev.map((row) => (row.id === orderId ? { ...row, ...patch } : row)));
     setActive((prev) => (prev && prev.id === orderId ? { ...prev, ...patch } : prev));
+    scheduleSummaryRefresh();
   }
 
   function toggleSelectionMode() {
@@ -758,6 +838,7 @@ export function OrdersAdminView({
     });
     try {
       await deleteOrderAction(orderId);
+      scheduleSummaryRefresh();
       // The deleted-orders counter beside the search box is a server prop, and
       // /admin/orders/deleted is a server component. Without this they both keep
       // showing the pre-delete state, which reads as "the order was not moved to
@@ -796,6 +877,7 @@ export function OrdersAdminView({
     setSelectedIds(new Set());
     try {
       for (const chunk of chunkIds(ids, BULK_DELETE_CHUNK)) await deleteOrdersAction(chunk);
+      scheduleSummaryRefresh();
       router.refresh();
     } catch (e) {
       setRows(prev);
@@ -880,6 +962,20 @@ export function OrdersAdminView({
     });
   }
 
+  async function selectAllMatching() {
+    if (selectingAll) return;
+    setSelectingAll(true);
+    try {
+      const res = await fetchMatchingOrderIdsAction(listQueryRef.current);
+      if (res.error) toast.error(a.orders.listLoadFailed);
+      else setSelectedIds(new Set(res.ids));
+    } catch {
+      toast.error(a.orders.listLoadFailed);
+    } finally {
+      setSelectingAll(false);
+    }
+  }
+
   return (
     <>
       <AdminPageHeader
@@ -894,11 +990,11 @@ export function OrdersAdminView({
         }
       />
 
-      {rows.length === 0 && !filtersActive ? (
+      {baseCount === 0 && !filtersActive ? (
         <p className="text-sm text-[var(--muted)]">{a.orders.noOrdersHint}</p>
       ) : null}
 
-      {rows.length > 0 || filtersActive ? (
+      {baseCount > 0 || filtersActive ? (
         <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center">
           <div className="relative min-w-0 flex-1">
             <SearchIcon
@@ -929,7 +1025,7 @@ export function OrdersAdminView({
         </div>
       ) : null}
 
-      {rows.length > 0 || filtersActive ? (
+      {baseCount > 0 || filtersActive ? (
         <OrderFiltersBar filters={filters} search={search} products={products} problemCount={problemCount} />
       ) : null}
 
@@ -947,7 +1043,7 @@ export function OrdersAdminView({
         </p>
       ) : null}
 
-      {filtersActive && rows.length === 0 ? (
+      {filtersActive && baseCount === 0 ? (
         <p className="mt-6 text-sm text-[var(--muted)]">{a.orders.filters.noMatches}</p>
       ) : null}
 
@@ -955,19 +1051,28 @@ export function OrdersAdminView({
         queues={queues}
         onOpen={(id) => {
           const hit = rows.find((r) => r.id === id);
-          if (hit) setActive(hit);
-          else toast.error("الطلب خارج الفلاتر الحالية، امسح الفلاتر لفتحه.");
+          if (hit) {
+            setActive(hit);
+            return;
+          }
+          // Not on the loaded pages: read that one order.
+          void fetchOrderById(id, selectedCountryId)
+            .then((order) => {
+              if (order) setActive(order);
+              else toast.error(a.orders.orderOutsideList);
+            })
+            .catch(() => toast.error(a.orders.orderOutsideList));
         }}
       />
 
       {/* Product isolation tabs */}
-      {rows.length > 0 ? (
+      {baseCount > 0 ? (
       <div className="mt-4">
         <div className="admin-scroll-fade relative -mx-1">
           <div className="flex gap-2 overflow-x-auto scroll-smooth px-1 pb-2 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             <ProductTabButton
               label={a.orders.allProducts}
-              count={matchingRows.length}
+              count={baseCount}
               active={selectedProduct === ALL_PRODUCTS}
               onClick={() => setSelectedProduct(ALL_PRODUCTS)}
             />
@@ -1018,7 +1123,7 @@ export function OrdersAdminView({
       </div>
       ) : null}
 
-      {showCheckboxes && rows.length > 0 ? (
+      {showCheckboxes && baseCount > 0 ? (
         <div className="sticky top-14 z-20 mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--accent-muted)] bg-[var(--card)] px-4 py-3 shadow-lg">
           <div className="flex flex-wrap items-center gap-3">
             <OrderSelectCheckbox
@@ -1033,14 +1138,16 @@ export function OrdersAdminView({
                 ? a.orders.selectedCountLabel.replace("{count}", String(selectedCount))
                 : a.orders.selectAll}
             </span>
-            {!allFilteredSelected && filteredRows.length > 0 ? (
+            {selectedCount < summary.matchingCount && summary.matchingCount > 0 ? (
               <button
                 type="button"
-                disabled={deleteBusy || bulkStatusApplying}
+                disabled={deleteBusy || bulkStatusApplying || selectingAll}
                 className="min-h-[40px] rounded-lg border border-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-[var(--foreground)] transition hover:bg-[var(--fill-strong)] disabled:opacity-60"
-                onClick={() => setSelectedIds(new Set(filteredRows.map((row) => row.id)))}
+                onClick={() => void selectAllMatching()}
               >
-                {a.orders.filters.selectAllMatching.replace("{count}", String(filteredRows.length))}
+                {selectingAll
+                  ? a.orders.selectingAllMatching
+                  : a.orders.filters.selectAllMatching.replace("{count}", String(summary.matchingCount))}
               </button>
             ) : null}
             {bulkProgress ? (
@@ -1100,12 +1207,14 @@ export function OrdersAdminView({
       ) : null}
 
       {/* Day-by-day chronological sections */}
-      {rows.length > 0 && filteredRows.length === 0 ? (
+      {listLoading && filteredRows.length === 0 ? <ZeinaLoader size="sm" /> : null}
+
+      {baseCount > 0 && filteredRows.length === 0 && !listLoading ? (
         <p className="mt-6 text-sm text-[var(--muted)]">{a.orders.searchNoResults}</p>
       ) : null}
 
-      {rows.length > 0 && filteredRows.length > 0 ? (
-      <div className="mt-6 space-y-8">
+      {filteredRows.length > 0 ? (
+      <div className={`mt-6 space-y-8 transition-opacity${listLoading ? " opacity-60" : ""}`} aria-busy={listLoading}>
         {dayGroups.map((group) => (
           <section key={group.key}>
             <div className="sticky top-14 z-10 -mx-1 mb-3 flex items-center gap-3 bg-[var(--background)]/95 px-1 py-1 backdrop-blur">
@@ -1116,7 +1225,7 @@ export function OrdersAdminView({
                 </h2>
               </div>
               <span className="text-xs text-[var(--muted)]">
-                {group.rows.length} {a.orders.ordersCountLabel}
+                {summary.days[group.key] ?? group.rows.length} {a.orders.ordersCountLabel}
               </span>
               <span className="h-px flex-1 bg-[var(--accent-muted)]" />
             </div>
@@ -1130,6 +1239,7 @@ export function OrdersAdminView({
                   key={o.id}
                   role="button"
                   tabIndex={0}
+                  onPointerDown={() => prefetchOrderDetails(o.id)}
                   onClick={() => setActive(o)}
                   onKeyDown={(e) => {
                     // Only the card itself: keys typed in a field inside it (the note) are text.
@@ -1252,6 +1362,7 @@ export function OrdersAdminView({
                     <tr
                       tabIndex={0}
                       className={`cursor-pointer transition-colors hover:bg-[var(--fill)] focus-visible:bg-[var(--fill)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]${isNew ? " admin-order-row-new" : ""}`}
+                      onPointerDown={() => prefetchOrderDetails(o.id)}
                       onClick={() => setActive(o)}
                       onKeyDown={(e) => {
                         if (e.key === "Enter" || e.key === " ") {
@@ -1351,6 +1462,15 @@ export function OrdersAdminView({
           </section>
         ))}
       </div>
+      ) : null}
+
+      {cursor && filteredRows.length > 0 ? (
+        <div ref={sentinelRef} className="mt-6 flex flex-col items-center gap-3">
+          {loadingMore ? <ZeinaLoader size="sm" block={false} delayMs={0} /> : null}
+          <AdminButton type="button" variant="ghost" disabled={loadingMore || listLoading} onClick={() => void loadMore()}>
+            {loadingMore ? a.orders.loadingMore : a.orders.loadMore}
+          </AdminButton>
+        </div>
       ) : null}
 
       <OrderDetailModal

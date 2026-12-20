@@ -21,7 +21,7 @@ type Options = {
   countryId: string;
 };
 
-async function fetchOrderById(id: string, countryId: string): Promise<AdminOrderRow | null> {
+export async function fetchOrderById(id: string, countryId: string): Promise<AdminOrderRow | null> {
   const supabase = createClient();
   const { data, error } = await supabase
     .from("orders")

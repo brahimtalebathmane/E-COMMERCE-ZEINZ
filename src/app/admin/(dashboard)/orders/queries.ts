@@ -3,6 +3,7 @@ import type { AdminOrderRow } from "./types";
 /** Shared Supabase select for admin order rows (includes product join). */
 export const ADMIN_ORDER_SELECT = `
   id,
+  short_code,
   product_id,
   customer_name,
   phone,
