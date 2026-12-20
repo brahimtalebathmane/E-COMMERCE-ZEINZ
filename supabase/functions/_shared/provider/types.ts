@@ -229,6 +229,12 @@ export interface WhatsAppProvider {
   sendImage(to: Recipient, imageUrl: string, caption?: string, opts?: SendOptions): Promise<SendResult>;
   /** A video (≤ 16 MB) by provider media id when there is one, else by link. */
   sendVideo?(to: Recipient, video: { url: string; mediaId?: string | null }, caption?: string, opts?: SendOptions): Promise<SendResult>;
+  /**
+   * 122: an audio file by link (or provider media id). voice=true asks WhatsApp to
+   * show it as a voice note (needs OGG/OPUS mono); providers that refuse the flag
+   * resend without it (an ogg/opus file still shows as a voice note).
+   */
+  sendAudio?(to: Recipient, audio: { url?: string; mediaId?: string | null }, opts?: SendOptions & { voice?: boolean }): Promise<SendResult>;
   /** A document (PDF) by link (only inside the 24 h window). */
   sendDocument?(to: Recipient, document: { url: string; filename: string }, caption?: string, opts?: SendOptions): Promise<SendResult>;
   sendTemplate(to: Recipient, template: TemplateMessage, opts?: SendOptions): Promise<SendResult>;

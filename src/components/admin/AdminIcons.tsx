@@ -269,3 +269,202 @@ export function AuditIcon(props: IconProps) {
     </Base>
   );
 }
+
+/* ---- 122: WhatsApp-style chat (line icons, no brand marks) ---- */
+
+export function MicIcon(props: IconProps) {
+  return (
+    <Base {...props}>
+      <rect x="9" y="3" width="6" height="11" rx="3" />
+      <path d="M5.5 11a6.5 6.5 0 0 0 13 0" />
+      <path d="M12 17.5V21" />
+    </Base>
+  );
+}
+
+export function CameraIcon(props: IconProps) {
+  return (
+    <Base {...props}>
+      <path d="M4 8h3l1.5-2.5h7L17 8h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z" />
+      <circle cx="12" cy="13.5" r="3.5" />
+    </Base>
+  );
+}
+
+export function ImageIcon(props: IconProps) {
+  return (
+    <Base {...props}>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <circle cx="9" cy="9.5" r="1.6" />
+      <path d="m3.5 17.5 5-5 4 4 3-3 5 5" />
+    </Base>
+  );
+}
+
+export function VideoIcon(props: IconProps) {
+  return (
+    <Base {...props}>
+      <rect x="3" y="6" width="13" height="12" rx="2" />
+      <path d="m16 10.5 5-3v9l-5-3" />
+    </Base>
+  );
+}
+
+export function PaperclipIcon(props: IconProps) {
+  return (
+    <Base {...props}>
+      <path d="m20 11.5-7.8 7.8a5 5 0 0 1-7.1-7.1l8.3-8.3a3.3 3.3 0 0 1 4.7 4.7l-8.3 8.3a1.7 1.7 0 0 1-2.4-2.4l7.6-7.6" />
+    </Base>
+  );
+}
+
+export function SendIcon(props: IconProps) {
+  return (
+    <Base {...props}>
+      <path d="M20.5 12 4 4.5l2.5 7.5L4 19.5 20.5 12Z" />
+      <path d="M6.5 12h6" />
+    </Base>
+  );
+}
+
+export function PlayIcon(props: IconProps) {
+  return (
+    <Base {...props}>
+      <path d="M7 4.5v15l12.5-7.5L7 4.5Z" fill="currentColor" />
+    </Base>
+  );
+}
+
+export function PauseIcon(props: IconProps) {
+  return (
+    <Base {...props}>
+      <rect x="6" y="4.5" width="4" height="15" rx="1" fill="currentColor" />
+      <rect x="14" y="4.5" width="4" height="15" rx="1" fill="currentColor" />
+    </Base>
+  );
+}
+
+export function TrashIcon(props: IconProps) {
+  return (
+    <Base {...props}>
+      <path d="M4 7h16" />
+      <path d="M9.5 7V4.5h5V7" />
+      <path d="M6 7l1 13h10l1-13" />
+      <path d="M10 11v5.5M14 11v5.5" />
+    </Base>
+  );
+}
+
+export function ReplyIcon(props: IconProps) {
+  return (
+    <Base {...props}>
+      <path d="M10 5 4 11l6 6" />
+      <path d="M4 11h9a7 7 0 0 1 7 7v1" />
+    </Base>
+  );
+}
+
+export function CopyIcon(props: IconProps) {
+  return (
+    <Base {...props}>
+      <rect x="8" y="8" width="12" height="12" rx="2" />
+      <path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" />
+    </Base>
+  );
+}
+
+export function DownloadIcon(props: IconProps) {
+  return (
+    <Base {...props}>
+      <path d="M12 4v11" />
+      <path d="m7 10.5 5 5 5-5" />
+      <path d="M4.5 19.5h15" />
+    </Base>
+  );
+}
+
+export function ClockIcon(props: IconProps) {
+  return (
+    <Base {...props}>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 7.5V12l3 2" />
+    </Base>
+  );
+}
+
+/** Two ticks: delivered / read. */
+export function DoubleCheckIcon(props: IconProps) {
+  return (
+    <Base {...props}>
+      <path d="m2.5 12.5 4 4 8-9" />
+      <path d="m10.5 15.5 1 1 8-9" />
+    </Base>
+  );
+}
+
+export function AlertIcon(props: IconProps) {
+  return (
+    <Base {...props}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7.5v5.5" />
+      <circle cx="12" cy="16.5" r="0.6" fill="currentColor" />
+    </Base>
+  );
+}
+
+export function LocationIcon(props: IconProps) {
+  return (
+    <Base {...props}>
+      <path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21Z" />
+      <circle cx="12" cy="9.5" r="2.5" />
+    </Base>
+  );
+}
+
+export function LockIcon(props: IconProps) {
+  return (
+    <Base {...props}>
+      <rect x="5" y="10.5" width="14" height="10" rx="2" />
+      <path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" />
+    </Base>
+  );
+}
+
+export function ArrowDownIcon(props: IconProps) {
+  return (
+    <Base {...props}>
+      <path d="M12 5v14" />
+      <path d="m6 13 6 6 6-6" />
+    </Base>
+  );
+}
+
+export function BotIcon(props: IconProps) {
+  return (
+    <Base {...props}>
+      <rect x="4.5" y="8" width="15" height="11" rx="3" />
+      <path d="M12 4.5V8" />
+      <circle cx="12" cy="3.8" r="0.8" fill="currentColor" />
+      <circle cx="9.3" cy="13" r="1" fill="currentColor" stroke="none" />
+      <circle cx="14.7" cy="13" r="1" fill="currentColor" stroke="none" />
+      <path d="M2.5 12.5v2.5M21.5 12.5v2.5" />
+    </Base>
+  );
+}
+
+export function TemplateIcon(props: IconProps) {
+  return (
+    <Base {...props}>
+      <rect x="4" y="3.5" width="16" height="17" rx="2" />
+      <path d="M8 8h8M8 12h8M8 16h5" />
+    </Base>
+  );
+}
+
+export function StopIcon(props: IconProps) {
+  return (
+    <Base {...props}>
+      <rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" />
+    </Base>
+  );
+}

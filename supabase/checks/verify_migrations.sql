@@ -670,7 +670,10 @@ with c(num, file, kind, obj, detail, extra) as (values
   ('121','121_performance.sql','anon_no_exec','public.admin_home_summary(uuid)',null,null),
   ('121','121_performance.sql','policy','profiles','profiles_select_own','%SELECT auth.uid()%'),
   ('121','121_performance.sql','policy','products','products_admin_write','%SELECT auth.uid()%'),
-  ('121','121_performance.sql','policy','admins','admins_select_self','%SELECT auth.uid()%')
+  ('121','121_performance.sql','policy','admins','admins_select_self','%SELECT auth.uid()%'),
+  -- 122
+  ('122','122_wa_chat_replies.sql','column','wa_messages','sent_by',null),
+  ('122','122_wa_chat_replies.sql','fn_body','wa_ingest_message',null,'%v_staff%')
 ),
 notes(file, note) as (values
   ('004_product_whatsapp_e164.sql', 'Was deleted from the repo; restored from git 2026-10-06.'),

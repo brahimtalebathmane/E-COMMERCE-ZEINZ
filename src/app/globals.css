@@ -650,3 +650,128 @@ body {
   content-visibility: auto;
   contain-intrinsic-size: auto 120px;
 }
+
+/* ==========================================================================
+   122 — WhatsApp-style chat (inbox list + conversation). Layout and behaviour
+   follow WhatsApp; colours are Zeina's (black, white, green #00b900). The
+   background pattern is CSS only (no image, no brand artwork).
+   ========================================================================== */
+.admin-shell {
+  --chat-brand: #00b900;
+  --chat-bg: #efeae2;
+  --chat-pattern: rgba(0, 120, 0, 0.07);
+  --chat-panel: #ffffff;
+  --chat-bar: #f0f2f5;
+  --chat-divider: rgba(17, 27, 33, 0.1);
+  --bubble-in: #ffffff;
+  --bubble-out: #d9fdd3;
+  --bubble-text: #111b21;
+  --bubble-meta: rgba(17, 27, 33, 0.5);
+  --bubble-quote: rgba(17, 27, 33, 0.05);
+  --chat-day: #ffffff;
+  --chat-tick-read: #00a400;
+  --chat-row-active: #f0f2f5;
+  --chat-row-hover: #f5f6f6;
+}
+@media (prefers-color-scheme: dark) {
+  .admin-shell {
+    --chat-bg: #0b141a;
+    --chat-pattern: rgba(0, 185, 0, 0.06);
+    --chat-panel: #111b21;
+    --chat-bar: #202c33;
+    --chat-divider: rgba(233, 237, 239, 0.1);
+    --bubble-in: #202c33;
+    --bubble-out: #0f4a24;
+    --bubble-text: #e9edef;
+    --bubble-meta: rgba(233, 237, 239, 0.6);
+    --bubble-quote: rgba(0, 0, 0, 0.22);
+    --chat-day: #182229;
+    --chat-tick-read: #3ddc3d;
+    --chat-row-active: #2a3942;
+    --chat-row-hover: #202c33;
+  }
+}
+
+/* The shell's main area in chat mode: exactly one screen, nothing scrolls but the lists. */
+.wa-main {
+  height: 100dvh;
+  overflow: hidden;
+}
+
+.wa-chat-bg {
+  background-color: var(--chat-bg);
+  background-image:
+    radial-gradient(var(--chat-pattern) 1.1px, transparent 1.3px),
+    radial-gradient(var(--chat-pattern) 1.1px, transparent 1.3px);
+  background-size: 22px 22px;
+  background-position: 0 0, 11px 11px;
+}
+
+.wa-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 48px;
+}
+.wa-list-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 72px;
+}
+
+.wa-bubble {
+  position: relative;
+  color: var(--bubble-text);
+  box-shadow: 0 1px 0.5px rgba(11, 20, 26, 0.13);
+}
+.wa-bubble[data-dir="in"] { background: var(--bubble-in); }
+.wa-bubble[data-dir="out"] { background: var(--bubble-out); }
+/* The tail on the first bubble of a group: incoming on the right (RTL start), outgoing on the left. */
+.wa-bubble[data-tail="true"][data-dir="in"] { border-start-start-radius: 0; }
+.wa-bubble[data-tail="true"][data-dir="out"] { border-start-end-radius: 0; }
+.wa-bubble[data-tail="true"]::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  width: 8px;
+  height: 13px;
+}
+.wa-bubble[data-tail="true"][data-dir="in"]::before {
+  inset-inline-start: -8px;
+  background: var(--bubble-in);
+  clip-path: polygon(0 0, 100% 0, 0 100%);
+}
+.wa-bubble[data-tail="true"][data-dir="out"]::before {
+  inset-inline-end: -8px;
+  background: var(--bubble-out);
+  clip-path: polygon(0 0, 100% 0, 100% 100%);
+}
+[dir="ltr"] .wa-bubble[data-tail="true"][data-dir="in"]::before { clip-path: polygon(0 0, 100% 0, 100% 100%); }
+[dir="ltr"] .wa-bubble[data-tail="true"][data-dir="out"]::before { clip-path: polygon(0 0, 100% 0, 0 100%); }
+
+@keyframes wa-pop {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+.wa-pop { animation: wa-pop 160ms ease-out both; }
+
+@keyframes wa-slide-in {
+  from { opacity: 0.6; transform: translateX(-24px); }
+  to { opacity: 1; transform: none; }
+}
+@media (max-width: 1023.98px) {
+  .wa-slide-in { animation: wa-slide-in 150ms ease-out both; }
+}
+
+@keyframes wa-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.25; }
+}
+.wa-rec-dot { animation: wa-pulse 1s ease-in-out infinite; }
+
+@keyframes wa-flash {
+  0%, 100% { background-color: transparent; }
+  30% { background-color: rgba(0, 185, 0, 0.18); }
+}
+.wa-flash { animation: wa-flash 1.4s ease-out; }
+
+@media (prefers-reduced-motion: reduce) {
+  .wa-pop, .wa-slide-in, .wa-rec-dot, .wa-flash { animation: none; }
+}

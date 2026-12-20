@@ -90,8 +90,9 @@ export function createOutboundStore(db: SupabaseLike): OutboundStore {
       };
     },
     async recordOutbound(payload) {
-      const { error } = await db.rpc("wa_ingest_message", { p_event: payload });
+      const { data, error } = await db.rpc("wa_ingest_message", { p_event: payload });
       if (error) fail("wa_ingest_message (outbound)", error);
+      return data;
     },
   };
 }

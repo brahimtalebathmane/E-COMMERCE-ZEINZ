@@ -121,6 +121,13 @@ const ALL_NAV_ITEMS: NavItem[] = [
 const TAB_ORDER = ["/admin/orders", "sale", "/admin/inventory", "/admin/treasury", "/admin", "/admin/products", "/admin/analytics"];
 const TAB_SLOTS = 4;
 
+/**
+ * 122: the WhatsApp inbox and its chats run full screen, like WhatsApp: no
+ * shell header (the list and the chat have their own), no padding, and on the
+ * phone an open chat also hides the bottom tab bar.
+ */
+const WA_CHAT_ROUTE = /^\/admin\/whatsapp(?:\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?\/?$/i;
+
 function isActive(pathname: string, item: NavItem): boolean {
   if (item.exact) return pathname === item.href;
   return pathname === item.href || pathname.startsWith(`${item.href}/`);
@@ -174,6 +181,8 @@ const ROW_CLASS =
 
 export function AdminShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() || "/admin";
+  const waChat = WA_CHAT_ROUTE.test(pathname);
+  const waChatOpen = waChat && pathname.replace(/\/$/, "") !== "/admin/whatsapp";
   const router = useRouter();
   const access = useAdminAccess();
   const { countries, selectedCountryId } = useAdminCountryScope();
@@ -527,6 +536,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
       {moreSheet}
 
+      {waChat ? null : (
       <header className="admin-glass sticky top-0 z-20 border-b pt-[env(safe-area-inset-top)]">
         <div className="mx-auto flex min-h-[44px] max-w-6xl items-center gap-3 px-4 py-1.5">
           <p className="min-w-0 flex-1 truncate text-[15px] font-semibold">{activeItem?.label ?? a.nav.title}</p>
@@ -544,13 +554,20 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           </Link>
         </div>
       </header>
+      )}
 
-      <main className="admin-fade-in mx-auto max-w-6xl px-4 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-4 text-start lg:pb-10 lg:pt-6">
-        {children}
-      </main>
+      {waChat ? (
+        <main className="wa-main text-start" data-open={waChatOpen}>
+          {children}
+        </main>
+      ) : (
+        <main className="admin-fade-in mx-auto max-w-6xl px-4 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-4 text-start lg:pb-10 lg:pt-6">
+          {children}
+        </main>
+      )}
 
       <nav
-        className="admin-glass fixed inset-x-0 bottom-0 z-30 border-t pb-[env(safe-area-inset-bottom)] lg:hidden"
+        className={`admin-glass fixed inset-x-0 bottom-0 z-30 border-t pb-[env(safe-area-inset-bottom)] lg:hidden${waChatOpen ? " hidden" : ""}`}
         aria-label={a.shell.menu}
       >
         <div className="mx-auto flex max-w-md items-stretch px-1 pt-1">

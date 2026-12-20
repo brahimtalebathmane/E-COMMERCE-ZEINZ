@@ -16,12 +16,15 @@ export type WaTemplate = {
   quickReplyPayloads?: string[];
 };
 
-export type WaSendPurpose = "order_confirmation" | "campaign" | "notification";
+export type WaSendPurpose = "order_confirmation" | "campaign" | "notification" | "staff_reply";
+
+/** 122: staff replies may also be image / video / audio. */
+export type WaSendChannel = "text" | "template" | "image" | "video" | "audio";
 
 export type WaSendResult =
-  | { ok: true; channel: "text" | "template"; providerMessageId: string; wamid: string | null; status: string; windowOpen: boolean; recorded: boolean }
-  | { ok: false; skipped: "opted_out" | "nothing_to_send" | "no_recipient"; windowOpen: boolean }
-  | { ok: false; skipped?: undefined; channel: "text" | "template"; errorCode: string | null; errorMessage: string; retryable: boolean; windowClosed: boolean };
+  | { ok: true; channel: WaSendChannel; providerMessageId: string; wamid: string | null; status: string; windowOpen: boolean; recorded: boolean; messageId?: string | null }
+  | { ok: false; skipped: "opted_out" | "nothing_to_send" | "no_recipient" | "window_closed"; windowOpen: boolean }
+  | { ok: false; skipped?: undefined; channel: WaSendChannel; errorCode: string | null; errorMessage: string; retryable: boolean; windowClosed: boolean };
 
 export type WaTemplateInfo = {
   name: string;

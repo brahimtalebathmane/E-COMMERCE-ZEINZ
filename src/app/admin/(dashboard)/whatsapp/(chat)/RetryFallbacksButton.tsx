@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { ConfirmDialog } from "@/components/admin/ConfirmDialog";
-import { retryFallbacksAction } from "./actions";
+import { retryFallbacksAction } from "../actions";
 
 /**
  * «إعادة رد البوت على المحادثات المتعثرة»: shows how many chats the bot left on

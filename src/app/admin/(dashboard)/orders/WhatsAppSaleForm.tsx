@@ -36,6 +36,8 @@ function relativeFromNow(iso: string): string {
 type Props = {
   open: boolean;
   onClose: () => void;
+  /** 122: opened from a WhatsApp chat — the chat's number, preselected (manual-number mode looks up its ad click). */
+  initialPhone?: string | null;
 };
 
 type DraftLine = {
@@ -74,7 +76,7 @@ function segClass(active: boolean): string {
   }`;
 }
 
-export function WhatsAppSaleForm({ open, onClose }: Props) {
+export function WhatsAppSaleForm({ open, onClose, initialPhone = null }: Props) {
   const titleId = useId();
   const [mounted, setMounted] = useState(false);
   const [products, setProducts] = useState<ManualSaleProductOption[] | null>(null);
@@ -127,15 +129,15 @@ export function WhatsAppSaleForm({ open, onClose }: Props) {
     setInitialStatus("pending");
     setLoadError(false);
     setProducts(null);
-    setPhoneMode("conversation");
+    setPhoneMode(initialPhone ? "manual" : "conversation");
     setQuery("");
     setSearchResults(null);
     setSearchError(false);
     setActiveIndex(-1);
     setListCollapsed(false);
     setPickedConversation(null);
-    setManualPhone("");
-    setManualPhoneTouched(false);
+    setManualPhone(initialPhone ?? "");
+    setManualPhoneTouched(Boolean(initialPhone));
     setManualContact(null);
     setDeliveryKind("nouakchott");
     setMoughataa("");
@@ -150,7 +152,7 @@ export function WhatsAppSaleForm({ open, onClose }: Props) {
     listActiveProductsForManualSaleAction()
       .then(setProducts)
       .catch(() => setLoadError(true));
-  }, [open]);
+  }, [open, initialPhone]);
 
   useEffect(() => {
     if (!open) return;

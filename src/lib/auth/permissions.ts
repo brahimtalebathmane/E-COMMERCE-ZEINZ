@@ -15,6 +15,8 @@ export const PERMISSIONS = {
   manage_treasury: "manage_treasury",
   /** WhatsApp inbox of the official number: read conversations, hand a chat back to the bot or stop it. */
   view_whatsapp_conversations: "view_whatsapp_conversations",
+  /** 122: reply to customers from the inbox (text, voice, photos, videos, templates). */
+  reply_whatsapp_conversations: "reply_whatsapp_conversations",
   /** WhatsApp bot configuration: rules, bot products, settings, test chat. */
   manage_whatsapp_bot: "manage_whatsapp_bot",
 } as const;
@@ -212,6 +214,12 @@ export const PERMISSION_CATALOG: PermissionMeta[] = [
     labelAr: "عرض محادثات واتساب",
     shortAr: "المحادثات",
     descriptionAr: "قراءة محادثات رقم واتساب الرسمي، وإرجاع المحادثة للبوت أو إيقافه.",
+  },
+  {
+    key: PERMISSIONS.reply_whatsapp_conversations,
+    labelAr: "الرد على محادثات واتساب",
+    shortAr: "الرد",
+    descriptionAr: "إرسال رسائل نصية وصوتية وصور وفيديو وقوالب للعملاء من داخل البرنامج، من رقم زينة الرسمي.",
   },
   {
     key: PERMISSIONS.manage_whatsapp_bot,

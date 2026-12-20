@@ -18,6 +18,8 @@ export const metadata: Metadata = {
 
 // Status-bar / browser chrome colour follows the phone (matches the blurred header).
 export const viewport: Viewport = {
+  // 122: the keyboard resizes the page, so the chat composer stays above it (Android and iOS).
+  interactiveWidget: "resizes-content",
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: "#f9f9f9" },
     { media: "(prefers-color-scheme: dark)", color: "#161618" },

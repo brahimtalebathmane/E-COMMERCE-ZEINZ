@@ -8,14 +8,17 @@
  * service_role (the anon key and user sessions are refused).
  *
  * Actions:
- *   send            { purpose, to: { phone, userId? }, text?, template?, ref? }
+ *   send            { purpose, to: { phone, userId? }, text?, template?, ref?,
+ *                     media?, replyToWamid?, sentBy?, meta?, templateText? }
+ *                   media / replyToWamid / sentBy: purpose "staff_reply" (122) —
+ *                   a reply typed in the admin inbox, recorded as sender "staff".
  *   templates       { statuses?: string[] }   approved templates by default
  *   status          {}                        the business number's standing
  *   campaign_tick   {}                        sends the next campaign batch (see campaigns.ts)
  *   config          {}                        names of expected secrets that are missing
  *   template_create { template }              submits a template for WhatsApp review
  */
-import { sendOutbound, type OutboundDeps, type OutboundPurpose, type OutboundRequest } from "./outbound.ts";
+import { sendOutbound, type OutboundDeps, type OutboundMedia, type OutboundPurpose, type OutboundRequest } from "./outbound.ts";
 import type { TemplateDefinition, TemplateMessage, WhatsAppProvider } from "./provider/types.ts";
 
 export type CampaignTick = () => Promise<Record<string, unknown>>;
@@ -68,7 +71,30 @@ export function parseTemplateDefinition(raw: unknown): TemplateDefinition | stri
   };
 }
 
-const PURPOSES: readonly OutboundPurpose[] = ["order_confirmation", "campaign", "notification"];
+const PURPOSES: readonly OutboundPurpose[] = ["order_confirmation", "campaign", "notification", "staff_reply"];
+const MEDIA_KINDS: readonly OutboundMedia["kind"][] = ["image", "video", "audio"];
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const MAX_CAPTION = 1024;
+
+/** 122: the media part of a staff reply; returns an error message or the media. */
+export function parseMedia(raw: unknown): OutboundMedia | string | null {
+  if (raw == null) return null;
+  if (!isRecord(raw)) return "media must be an object";
+  const kind = raw.kind as OutboundMedia["kind"];
+  if (!MEDIA_KINDS.includes(kind)) return "media.kind must be image, video or audio";
+  if (typeof raw.url !== "string" || !/^https:\/\/\S+$/.test(raw.url)) return "media.url must be https";
+  if (raw.caption != null && (typeof raw.caption !== "string" || raw.caption.length > MAX_CAPTION)) return `media.caption max ${MAX_CAPTION}`;
+  const path = typeof raw.path === "string" && /^outbound\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.(jpg|png|mp4|3gp|ogg)$/i.test(raw.path) ? raw.path : null;
+  const mime = typeof raw.mime === "string" && /^(image|video|audio)\/[a-z0-9.+-]+$/i.test(raw.mime) ? raw.mime : null;
+  return {
+    kind,
+    url: raw.url,
+    caption: kind === "audio" ? null : ((raw.caption as string | null | undefined) ?? null),
+    voice: kind === "audio" && raw.voice === true,
+    path,
+    mime,
+  };
+}
 const MAX_TEXT = 4096;
 const MAX_PARAM = 1024;
 
@@ -133,9 +159,26 @@ export function parseSendRequest(body: Record<string, unknown>): OutboundRequest
   }
   const template = parseTemplate(body.template);
   if (typeof template === "string") return template;
-  if (!text && !template) return "text or template required";
+  const media = purpose === "staff_reply" ? parseMedia(body.media) : null;
+  if (typeof media === "string") return media;
+  if (!text && !template && !media) return "text, media or template required";
   const ref = typeof body.ref === "string" ? body.ref.slice(0, 200) : null;
-  return { purpose, to: { phone, userId }, text, template, ref };
+  const replyToWamid = typeof body.replyToWamid === "string" && body.replyToWamid.trim() ? body.replyToWamid.trim().slice(0, 200) : null;
+  const sentBy = typeof body.sentBy === "string" && UUID_RE.test(body.sentBy) ? body.sentBy : null;
+  if (purpose === "staff_reply" && !sentBy) return "sentBy required for staff_reply";
+  const meta = purpose === "staff_reply" && isRecord(body.meta) ? pickMeta(body.meta) : null;
+  const templateText = typeof body.templateText === "string" ? body.templateText.slice(0, MAX_TEXT) : null;
+  return { purpose, to: { phone, userId }, text, template, ref, media, replyToWamid, sentBy, meta, templateText };
+}
+
+/** Only small, known fields go to wa_messages.raw. */
+function pickMeta(m: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if (typeof m.duration_sec === "number" && Number.isFinite(m.duration_sec)) out.duration_sec = Math.max(0, Math.round(m.duration_sec));
+  if (typeof m.client_id === "string") out.client_id = m.client_id.slice(0, 64);
+  if (typeof m.width === "number" && Number.isFinite(m.width)) out.width = Math.round(m.width);
+  if (typeof m.height === "number" && Number.isFinite(m.height)) out.height = Math.round(m.height);
+  return out;
 }
 
 export async function handleWaSendRequest(req: Request, deps: WaSendDeps): Promise<Response> {

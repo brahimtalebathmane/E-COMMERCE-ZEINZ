@@ -533,6 +533,20 @@ export function createYCloudProvider(config: YCloudConfig): WhatsAppProvider {
       return send(to, { type: "video", video }, opts);
     },
 
+    async sendAudio(to, a, opts = {}) {
+      const ref: Json = a.mediaId ? { id: a.mediaId } : a.url ? { link: a.url } : {};
+      if (!ref.id && !ref.link) return failure(null, "audio url or media id required", false);
+      const { voice, ...sendOpts } = opts;
+      if (!voice) return send(to, { type: "audio", audio: ref }, sendOpts);
+      const first = await send(to, { type: "audio", audio: { ...ref, voice: true } }, sendOpts);
+      // A 4xx that names the voice field (unknown / invalid parameter): send again without it.
+      if (!first.ok && !first.retryable && !first.windowClosed && /voice|unknown|invalid|parameter|100\b/i.test(`${first.errorCode ?? ""} ${first.errorMessage}`)) {
+        console.log(JSON.stringify({ fn: "provider", message: "ycloud: audio voice flag refused, resending without it", error: first.errorMessage.slice(0, 200), code: first.errorCode }));
+        return send(to, { type: "audio", audio: ref }, sendOpts);
+      }
+      return first;
+    },
+
     sendDocument(to, d, caption, opts) {
       const document: Json = { link: d.url, filename: d.filename };
       if (caption?.trim()) document.caption = caption.trim();
