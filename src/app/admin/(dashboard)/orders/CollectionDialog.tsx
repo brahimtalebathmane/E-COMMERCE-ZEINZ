@@ -1,5 +1,6 @@
 "use client";
 
+import { ZeinaLoader } from "@/components/ZeinaLoader";
 import { createPortal } from "react-dom";
 import { useEffect, useId, useState } from "react";
 import { toast } from "sonner";
@@ -123,7 +124,7 @@ export function CollectionDialog({
         {error ? (
           <p className="mt-3 text-sm text-[var(--danger)]">{error}</p>
         ) : !info ? (
-          <p className="mt-3 text-sm text-[var(--muted)]">جارٍ التحميل…</p>
+          <ZeinaLoader size="sm" />
         ) : (
           <>
             <p className="mt-2 text-sm text-[var(--muted)]">

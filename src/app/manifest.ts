@@ -1,5 +1,5 @@
 import type { MetadataRoute } from "next";
-import { BRAND_COLOR, BRAND_NAME } from "@/lib/site-branding";
+import { BRAND_NAME } from "@/lib/site-branding";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
@@ -20,7 +20,8 @@ export default function manifest(): MetadataRoute.Manifest {
     display: "standalone",
     display_override: ["standalone", "minimal-ui", "browser"],
     orientation: "portrait-primary",
-    theme_color: BRAND_COLOR,
+    // Black, like background_color: the installed app opens on the logo cohesively.
+    theme_color: "#000000",
     // Black to match the new black-background app icon so the install splash stays cohesive.
     background_color: "#000000",
     lang: "ar",

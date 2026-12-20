@@ -1,5 +1,6 @@
 "use client";
 
+import { ZeinaLoader } from "@/components/ZeinaLoader";
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -70,7 +71,7 @@ export function TransactionDetailsDialog({
           </button>
         </div>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 pb-[max(env(safe-area-inset-bottom),1rem)]">
-          {!current ? <p className="py-8 text-center text-sm text-[var(--muted)]">{t.loading}</p> : null}
+          {!current ? <ZeinaLoader size="sm" /> : null}
           {current?.error ? <p className="admin-alert-error">{current.error}</p> : null}
           {current?.details ? <Details d={current.details} isOwner={isOwner} onOpen={setId} /> : null}
         </div>

@@ -1,30 +1,14 @@
-import { adminAr as a } from "@/locales/admin-ar";
+import { ZeinaLoader } from "@/components/ZeinaLoader";
 
 /**
  * Instant Suspense fallback for every dynamic panel under `/admin/*`.
  *
  * Without this boundary, the App Router blocks the client-side transition
- * until the `force-dynamic` server component finishes its Supabase fetch,
- * which is what caused the multi-second lag when switching sidebar sections.
- * With it, navigation is instant: this skeleton renders immediately (and is
- * prefetchable via <Link>) while data streams in.
+ * until the `force-dynamic` server component finishes its Supabase fetch.
+ * With it, navigation is instant: the Zeina logo animation renders inside the
+ * content area (the shell, sidebar and bottom bar stay usable) while data
+ * streams in. It stays invisible for the first 200ms so fast loads don't flash.
  */
 export default function AdminDashboardLoading() {
-  return (
-    <div className="animate-pulse" aria-busy="true" aria-live="polite">
-      <span className="sr-only">{a.common.loading}</span>
-      <div className="admin-skeleton h-7 w-48 rounded-lg" />
-      <div className="admin-skeleton mt-3 h-4 w-72 max-w-full rounded-lg" />
-      <div className="mt-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3">
-        {Array.from({ length: 6 }).map((_, i) => (
-          <div key={i} className="admin-card h-24" />
-        ))}
-      </div>
-      <div className="mt-6 space-y-3">
-        {Array.from({ length: 4 }).map((_, i) => (
-          <div key={i} className="admin-card h-16" />
-        ))}
-      </div>
-    </div>
-  );
+  return <ZeinaLoader />;
 }
