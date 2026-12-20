@@ -8,6 +8,8 @@ import "server-only";
 const PAGE_SIZE = 1000;
 /** Refuse to spin forever if a query somehow never terminates. */
 const MAX_PAGES = 100;
+/** Pages read at once after the first full page. */
+const PARALLEL_PAGES = 3;
 
 type PageResult<T> = PromiseLike<{ data: T[] | null; error: { message: string } | null }>;
 
@@ -35,18 +37,29 @@ export async function fetchAllRows<T>(
   orderColumns: string | readonly [string, ...string[]],
 ): Promise<{ rows: T[]; error: string | null; truncated: boolean }> {
   const columns: readonly string[] = typeof orderColumns === "string" ? [orderColumns] : orderColumns;
-  const rows: T[] = [];
-  for (let page = 0; page < MAX_PAGES; page++) {
+  const readPage = (page: number) => {
     const from = page * PAGE_SIZE;
     let query = build().order(columns[0], { ascending: true });
     for (const column of columns.slice(1)) {
       query = query.order(column, { ascending: true });
     }
-    const { data, error } = await query.range(from, from + PAGE_SIZE - 1);
-    if (error) return { rows, error: error.message, truncated: false };
-    const batch = data ?? [];
-    rows.push(...batch);
-    if (batch.length < PAGE_SIZE) return { rows, error: null, truncated: false };
+    return query.range(from, from + PAGE_SIZE - 1);
+  };
+  const rows: T[] = [];
+  // Page 0 alone (most reads fit in it); after a full page, the next pages are
+  // read PARALLEL_PAGES at a time and appended in page order — the same rows
+  // in the same order as reading them one by one, with fewer round trips.
+  let page = 0;
+  while (page < MAX_PAGES) {
+    const wave = page === 0 ? 1 : Math.min(PARALLEL_PAGES, MAX_PAGES - page);
+    const results = await Promise.all(Array.from({ length: wave }, (_, i) => readPage(page + i)));
+    for (const { data, error } of results) {
+      if (error) return { rows, error: error.message, truncated: false };
+      const batch = data ?? [];
+      rows.push(...batch);
+      if (batch.length < PAGE_SIZE) return { rows, error: null, truncated: false };
+    }
+    page += wave;
   }
   return { rows, error: null, truncated: true };
 }

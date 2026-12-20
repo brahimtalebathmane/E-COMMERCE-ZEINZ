@@ -11,7 +11,8 @@ import { enforceAdminRoute } from "@/lib/auth/route-guard";
 
 export const dynamic = "force-dynamic";
 
-const LATEST_LIMIT = 200;
+/** The newest 30 on open; older ones load on scroll (ConversationsView). */
+const LATEST_LIMIT = 30;
 
 export default async function WhatsAppInboxPage() {
   await enforceAdminRoute();
@@ -25,7 +26,7 @@ export default async function WhatsAppInboxPage() {
       .select(WA_CONVERSATION_SELECT)
       .order("last_message_at", { ascending: false, nullsFirst: false })
       .limit(LATEST_LIMIT),
-    // Chats waiting for staff stay on the list even when they are older than the latest 200.
+    // Chats waiting for staff stay on the list even when they are older than the latest page.
     supabase
       .from("wa_conversations")
       .select(WA_CONVERSATION_SELECT)
@@ -54,7 +55,14 @@ export default async function WhatsAppInboxPage() {
       <AdminPageHeader title={a.whatsappInbox.title} subtitle={a.whatsappInbox.subtitle} />
       {tabs}
       {hasPermission(session.access, PERMISSIONS.manage_whatsapp_bot) ? <RetryFallbacksButton /> : null}
-      <ConversationsView initialRows={sortConversations([...byId.values()])} />
+      <ConversationsView
+        initialRows={sortConversations([...byId.values()])}
+        olderCursor={
+          (latest.data ?? []).length === LATEST_LIMIT
+            ? ((latest.data ?? [])[LATEST_LIMIT - 1] as WaConversationRow).last_message_at
+            : null
+        }
+      />
     </div>
   );
 }

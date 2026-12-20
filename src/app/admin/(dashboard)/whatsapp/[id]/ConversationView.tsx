@@ -19,6 +19,8 @@ import {
   type WaMessageView,
 } from "@/lib/whatsapp-inbox/view";
 import { updateConversationAction } from "../actions";
+import { loadOlderMessagesAction } from "./message-actions";
+import { ZeinaLoader } from "@/components/ZeinaLoader";
 import { ModeBadge } from "../ConversationsView";
 
 const t = a.whatsappInbox;
@@ -58,17 +60,69 @@ export function ConversationView({
   conversation: c,
   messages,
   truncated,
-  limit,
 }: {
   conversation: WaConversationRow;
   messages: WaMessageView[];
   truncated: boolean;
+  /** Messages read per page (shown in the "older" line). */
   limit: number;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [nowMs, setNowMs] = useState(() => Date.now());
   const bottomRef = useRef<HTMLDivElement>(null);
+  // Older messages read on scroll up; kept across the page refreshes that
+  // bring new messages (the server sends only the newest ones).
+  const [older, setOlder] = useState<WaMessageView[]>([]);
+  const [hasOlder, setHasOlder] = useState(truncated);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const topRef = useRef<HTMLDivElement>(null);
+  const shown = (() => {
+    const ids = new Set(messages.map((m) => m.id));
+    return [...older.filter((m) => !ids.has(m.id)), ...messages];
+  })();
+  const oldestSentAt = shown[0]?.sent_at ?? null;
+
+  const loadOlder = async () => {
+    if (loadingOlder || !hasOlder || !oldestSentAt) return;
+    setLoadingOlder(true);
+    try {
+      const res = await loadOlderMessagesAction(c.id, oldestSentAt);
+      if (res.error) {
+        toast.error(t.actionFailed);
+        return;
+      }
+      setOlder((prev) => {
+        const ids = new Set(prev.map((m) => m.id));
+        return [...res.messages.filter((m) => !ids.has(m.id)), ...prev];
+      });
+      setHasOlder(res.more);
+    } catch {
+      toast.error(t.actionFailed);
+    } finally {
+      setLoadingOlder(false);
+    }
+  };
+  const loadOlderRef = useRef(loadOlder);
+  loadOlderRef.current = loadOlder;
+
+  useEffect(() => {
+    const el = topRef.current;
+    if (!el || !hasOlder) return;
+    // Wait until the first scroll to the bottom happened, then load on reaching the top.
+    let armed = false;
+    const arm = window.setTimeout(() => {
+      armed = true;
+    }, 800);
+    const observer = new IntersectionObserver((entries) => {
+      if (armed && entries.some((e) => e.isIntersecting)) void loadOlderRef.current();
+    });
+    observer.observe(el);
+    return () => {
+      window.clearTimeout(arm);
+      observer.disconnect();
+    };
+  }, [hasOlder]);
 
   useEffect(() => {
     const id = window.setInterval(() => setNowMs(Date.now()), 60_000);
@@ -180,16 +234,24 @@ export function ConversationView({
       </AdminCard>
 
       <AdminCard noPadding>
-        {truncated ? (
-          <p className="border-b border-[var(--admin-border)] px-4 py-2 text-xs text-[var(--muted)]">
-            {t.olderHidden.replace("{count}", String(limit))}
-          </p>
+        {hasOlder ? (
+          <div ref={topRef} className="flex flex-col items-center gap-2 border-b border-[var(--admin-border)] px-4 py-2">
+            {loadingOlder ? <ZeinaLoader size="sm" block={false} delayMs={0} /> : null}
+            <button
+              type="button"
+              className="text-xs font-semibold text-[var(--accent)] disabled:opacity-60"
+              disabled={loadingOlder}
+              onClick={() => void loadOlder()}
+            >
+              {t.olderHidden.replace("{count}", String(shown.length))} {a.orders.loadMore}
+            </button>
+          </div>
         ) : null}
-        {messages.length === 0 ? (
+        {shown.length === 0 ? (
           <AdminEmptyState title={t.noMessages} />
         ) : (
           <ol className="space-y-3 p-4">
-            {messages.map((m) => (
+            {shown.map((m) => (
               <li key={m.id} className={`flex ${m.direction === "in" ? "justify-start" : "justify-end"}`}>
                 <div className={`max-w-[85%] space-y-1.5 rounded-2xl px-3.5 py-2.5 ${BUBBLE[m.sender]}`}>
                   <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--muted)]">

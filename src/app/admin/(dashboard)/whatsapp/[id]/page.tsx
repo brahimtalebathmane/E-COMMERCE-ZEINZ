@@ -13,7 +13,8 @@ import { enforceAdminRoute } from "@/lib/auth/route-guard";
 
 export const dynamic = "force-dynamic";
 
-const MESSAGE_LIMIT = 300;
+/** The newest 40 on open; older ones load on scroll up (message-actions.ts). */
+const MESSAGE_LIMIT = 40;
 const MEDIA_URL_TTL_SEC = 60 * 60;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -26,19 +27,16 @@ export default async function WhatsAppConversationPage({ params }: Props) {
 
   // Read with the user's session: RLS (view_whatsapp_conversations) applies.
   const supabase = await createClient();
-  const { data: conversation } = await supabase
-    .from("wa_conversations")
-    .select(WA_CONVERSATION_SELECT)
-    .eq("id", id)
-    .maybeSingle();
+  const [{ data: conversation }, { data: newestFirst }] = await Promise.all([
+    supabase.from("wa_conversations").select(WA_CONVERSATION_SELECT).eq("id", id).maybeSingle(),
+    supabase
+      .from("wa_messages")
+      .select(WA_MESSAGE_SELECT)
+      .eq("conversation_id", id)
+      .order("sent_at", { ascending: false })
+      .limit(MESSAGE_LIMIT),
+  ]);
   if (!conversation) notFound();
-
-  const { data: newestFirst } = await supabase
-    .from("wa_messages")
-    .select(WA_MESSAGE_SELECT)
-    .eq("conversation_id", id)
-    .order("sent_at", { ascending: false })
-    .limit(MESSAGE_LIMIT);
   const messages = ((newestFirst ?? []) as WaMessageRow[]).reverse();
 
   // The bucket is private: signed URLs, created only after RLS let this user

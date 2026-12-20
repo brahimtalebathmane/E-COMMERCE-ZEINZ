@@ -8,6 +8,10 @@ import { adminAr as a } from "@/locales/admin-ar";
 import { AdminBadge, AdminCard, AdminEmptyState } from "@/components/admin/ui";
 import { formatDateTimeAr } from "@/lib/format-date";
 import { useAttentionSound } from "@/hooks/useAttentionSound";
+import { ZeinaLoader } from "@/components/ZeinaLoader";
+
+/** Conversations per read (the inbox has 9,000+): newest first, more on scroll. */
+const PAGE = 30;
 import {
   formatWaPhone,
   matchesInboxFilter,
@@ -41,8 +45,18 @@ export function ModeBadge({ row, nowMs }: { row: Pick<WaConversationRow, "mode" 
   );
 }
 
-export function ConversationsView({ initialRows }: { initialRows: WaConversationRow[] }) {
+export function ConversationsView({
+  initialRows,
+  olderCursor = null,
+}: {
+  initialRows: WaConversationRow[];
+  /** last_message_at of the oldest row of the first page; null when that page was not full. */
+  olderCursor?: string | null;
+}) {
   const [rows, setRows] = useState<WaConversationRow[]>(initialRows);
+  const [cursor, setCursor] = useState<string | null>(olderCursor);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const sentinelRef = useRef<HTMLDivElement>(null);
   const [filter, setFilter] = useState<InboxFilter>("all");
   const [query, setQuery] = useState("");
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -90,7 +104,7 @@ export function ConversationsView({ initialRows }: { initialRows: WaConversation
       .from("wa_conversations")
       .select(WA_CONVERSATION_SELECT)
       .order("last_message_at", { ascending: false, nullsFirst: false })
-      .limit(100);
+      .limit(PAGE);
     for (const row of (data ?? []) as WaConversationRow[]) {
       const before = rowsRef.current.find((r) => r.id === row.id);
       if (!before || before.last_message_at !== row.last_message_at || before.needs_attention !== row.needs_attention || before.mode !== row.mode || before.human_until !== row.human_until) {
@@ -133,6 +147,73 @@ export function ConversationsView({ initialRows }: { initialRows: WaConversation
       channel?.unsubscribe();
     };
   }, [upsert, reconcile]);
+
+  // Older conversations, on scroll.
+  const loadMore = useCallback(async () => {
+    if (!cursor || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const { data, error } = await createClient()
+        .from("wa_conversations")
+        .select(WA_CONVERSATION_SELECT)
+        .lt("last_message_at", cursor)
+        .order("last_message_at", { ascending: false, nullsFirst: false })
+        .limit(PAGE);
+      if (error) return;
+      const batch = (data ?? []) as WaConversationRow[];
+      setRows((prev) => {
+        const ids = new Set(prev.map((r) => r.id));
+        return sortConversations([...prev, ...batch.filter((r) => !ids.has(r.id))]);
+      });
+      setCursor(batch.length === PAGE ? batch[batch.length - 1]?.last_message_at ?? null : null);
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [cursor, loadingMore]);
+
+  useEffect(() => {
+    const el = sentinelRef.current;
+    if (!el || !cursor) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) void loadMore();
+      },
+      { rootMargin: "600px 0px" },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [cursor, loadMore]);
+
+  // The search also asks the server (name or number), so chats that are not
+  // loaded yet are found too; results join the list.
+  useEffect(() => {
+    const q = query.trim();
+    if (q.length < 2) return;
+    const id = window.setTimeout(() => {
+      const safe = q.replace(/[%,()*\\:."']/g, " ").trim();
+      const digits = q.replace(/\D/g, "");
+      const parts: string[] = [];
+      if (safe) parts.push(`customer_name.ilike.%${safe}%`);
+      if (digits.length >= 3) parts.push(`wa_id.ilike.%${digits}%`);
+      if (parts.length === 0) return;
+      void createClient()
+        .from("wa_conversations")
+        .select(WA_CONVERSATION_SELECT)
+        .or(parts.join(","))
+        .order("last_message_at", { ascending: false, nullsFirst: false })
+        .limit(50)
+        .then(({ data }) => {
+          const found = (data ?? []) as WaConversationRow[];
+          if (found.length === 0) return;
+          setRows((prev) => {
+            const ids = new Set(prev.map((r) => r.id));
+            const fresh = found.filter((r) => !ids.has(r.id));
+            return fresh.length ? sortConversations([...prev, ...fresh]) : prev;
+          });
+        });
+    }, 300);
+    return () => window.clearTimeout(id);
+  }, [query]);
 
   const visible = useMemo(
     () => rows.filter((r) => matchesInboxFilter(r, filter, query, nowMs)),
@@ -208,6 +289,19 @@ export function ConversationsView({ initialRows }: { initialRows: WaConversation
           })}
         </ul>
       )}
+      {cursor ? (
+        <div ref={sentinelRef} className="flex flex-col items-center gap-2 border-t border-[var(--admin-border)] p-3">
+          {loadingMore ? <ZeinaLoader size="sm" block={false} delayMs={0} /> : null}
+          <button
+            type="button"
+            className="text-xs font-semibold text-[var(--accent)] disabled:opacity-60"
+            disabled={loadingMore}
+            onClick={() => void loadMore()}
+          >
+            {loadingMore ? a.orders.loadingMore : a.orders.loadMore}
+          </button>
+        </div>
+      ) : null}
     </AdminCard>
   );
 }

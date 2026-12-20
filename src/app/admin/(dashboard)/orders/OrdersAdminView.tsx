@@ -344,14 +344,22 @@ function NoteEditor({
       setEditing(false);
       return;
     }
+    // Optimistic: the note shows at once and is saved in the background; on
+    // failure it goes back to what it was and the editor reopens with the draft.
+    const previous = order.note ?? null;
+    onSaved(trimmed === "" ? null : trimmed);
+    setEditing(false);
     setSaving(true);
     try {
       const res = await updateOrderNoteAction(order.id, trimmed === "" ? null : trimmed);
       if (!res.ok) throw new Error(res.error);
       onSaved(res.note);
-      setEditing(false);
       toast.success(a.orders.noteSaved);
     } catch (error) {
+      onSaved(previous);
+      setEditing(true);
+      // After the note effect above has reset the draft to the old note.
+      window.setTimeout(() => setDraft(trimmed), 0);
       toast.error(error instanceof Error ? error.message : a.orders.noteSaveFailed);
     } finally {
       setSaving(false);

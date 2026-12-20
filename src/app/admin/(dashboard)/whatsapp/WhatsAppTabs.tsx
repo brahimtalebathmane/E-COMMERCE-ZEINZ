@@ -34,6 +34,7 @@ export function WhatsAppTabs({ active, hide = [] }: { active: WhatsAppTab; hide?
         <Link
           key={t.key}
           href={t.href}
+          prefetch
           aria-current={t.key === active ? "page" : undefined}
           className={`shrink-0 rounded-xl px-3 py-2 text-sm font-semibold transition ${
             t.key === active

@@ -22,6 +22,7 @@ export function TreasuryTabs() {
           <Link
             key={tab.href}
             href={tab.href}
+            prefetch
             aria-current={active ? "page" : undefined}
             className={`min-h-[40px] rounded-xl border px-3 py-2 text-sm font-semibold transition ${
               active
