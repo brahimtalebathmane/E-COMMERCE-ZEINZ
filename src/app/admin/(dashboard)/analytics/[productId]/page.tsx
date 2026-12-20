@@ -5,6 +5,7 @@ import { adminAr as a } from "@/locales/admin-ar";
 import type { ProductProfitRow } from "@/lib/analytics/profit";
 import { loadAnalyticsData } from "../data";
 import { ProductAnalyticsView } from "./ProductAnalyticsView";
+import { enforceAdminRoute } from "@/lib/auth/route-guard";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +14,7 @@ export default async function ProductAnalyticsPage({
 }: {
   params: Promise<{ productId: string }>;
 }) {
+  await enforceAdminRoute();
   const { productId } = await params;
   // Was previously unscoped (a gap from the original multi-country rollout,
   // since this page is only ever reached by clicking through from the

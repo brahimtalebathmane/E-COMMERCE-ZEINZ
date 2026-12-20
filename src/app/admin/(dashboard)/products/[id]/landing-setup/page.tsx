@@ -9,10 +9,12 @@ import { codMarginPercent, sourcingTypeLabel } from "@/lib/product-pipeline";
 import { adminAr as a } from "@/locales/admin-ar";
 import { AdminPageHeader } from "@/components/admin/ui";
 import { notFound, redirect } from "next/navigation";
+import { enforceAdminRoute } from "@/lib/auth/route-guard";
 
 type PageProps = { params: Promise<{ id: string }> };
 
 export default async function LandingSetupPage({ params }: PageProps) {
+  await enforceAdminRoute();
   const { id } = await params;
   const supabase = await createClient();
   const [{ data, error }, { data: countries }] = await Promise.all([

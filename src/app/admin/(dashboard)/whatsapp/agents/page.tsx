@@ -7,6 +7,7 @@ import type { AgentRow } from "@/lib/automation/agents";
 import { WhatsAppTabs } from "../WhatsAppTabs";
 import { AgentsEditor } from "./AgentsEditor";
 import { DELIVERY_STATE_LABEL } from "../../orders/OrderAutomationPanel";
+import { enforceAdminRoute } from "@/lib/auth/route-guard";
 
 export const dynamic = "force-dynamic";
 
@@ -32,6 +33,7 @@ const FILTERS: Array<{ key: string; label: string }> = [
 ];
 
 export default async function AgentsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  await enforceAdminRoute();
   await assertAnyPermission([PERMISSIONS.manage_whatsapp_bot, PERMISSIONS.manage_treasury]);
   const sp = await searchParams;
   const filter = typeof sp.f === "string" ? sp.f : "";

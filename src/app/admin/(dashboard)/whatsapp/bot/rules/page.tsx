@@ -4,10 +4,12 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { AdminCard, AdminPageHeader } from "@/components/admin/ui";
 import { WhatsAppTabs } from "../../WhatsAppTabs";
 import { RulesView, type RuleHistoryRow, type RuleRow } from "./RulesView";
+import { enforceAdminRoute } from "@/lib/auth/route-guard";
 
 export const dynamic = "force-dynamic";
 
 export default async function BotRulesPage() {
+  await enforceAdminRoute();
   await assertPermission(PERMISSIONS.manage_whatsapp_bot);
   const supabase = createServiceClient();
   const [rules, history] = await Promise.all([

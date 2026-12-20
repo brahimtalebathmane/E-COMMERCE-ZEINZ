@@ -5,10 +5,12 @@ import { AdminCard, AdminPageHeader } from "@/components/admin/ui";
 import type { AutomationSettingsRow } from "@/lib/automation/settings";
 import { WhatsAppTabs } from "../WhatsAppTabs";
 import { AutomationSettingsForm } from "./AutomationSettingsForm";
+import { enforceAdminRoute } from "@/lib/auth/route-guard";
 
 export const dynamic = "force-dynamic";
 
 export default async function AutomationPage() {
+  await enforceAdminRoute();
   await assertPermission(PERMISSIONS.manage_whatsapp_bot);
   const supabase = createServiceClient();
   const [{ data, error }, bot] = await Promise.all([

@@ -5,6 +5,7 @@ import { AdminPageHeader } from "@/components/admin/ui";
 import { loadProductMovements, loadStockRows } from "@/lib/inventory/data";
 import { getInventoryPageContext } from "../context";
 import { ProductStockPanel } from "./ProductStockPanel";
+import { enforceAdminRoute } from "@/lib/auth/route-guard";
 
 export const dynamic = "force-dynamic";
 
@@ -15,6 +16,7 @@ export default async function InventoryProductPage({
   params: Promise<{ productId: string }>;
   searchParams: Promise<{ deleted?: string }>;
 }) {
+  await enforceAdminRoute();
   const [{ productId }, { deleted }] = await Promise.all([params, searchParams]);
   const ctx = await getInventoryPageContext();
   if (!ctx.ok) {

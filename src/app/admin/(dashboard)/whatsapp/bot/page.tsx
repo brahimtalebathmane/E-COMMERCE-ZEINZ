@@ -7,6 +7,7 @@ import type { BotSettingsRow } from "@/lib/whatsapp/bot-admin";
 import { callWaBot, type WaBotHealth } from "@/lib/whatsapp/wa-bot-client";
 import { WhatsAppTabs } from "../WhatsAppTabs";
 import { BotSettingsForm } from "./BotSettingsForm";
+import { enforceAdminRoute } from "@/lib/auth/route-guard";
 
 export const dynamic = "force-dynamic";
 
@@ -35,6 +36,7 @@ async function health(): Promise<WaBotHealth | { error: string }> {
 }
 
 export default async function BotSettingsPage() {
+  await enforceAdminRoute();
   await assertPermission(PERMISSIONS.manage_whatsapp_bot);
   const supabase = createServiceClient();
   const [settingsRes, costRes, runsRes, check] = await Promise.all([

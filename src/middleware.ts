@@ -1,36 +1,12 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import {
-  canAccessRoute,
-  parsePermissions,
-  type AdminAccess,
-} from "@/lib/auth/permissions";
 
-type ProfileGateRow = {
-  role: string;
-  permissions: unknown;
-  is_active: boolean;
-};
-
-function buildAccess(userId: string, profile: ProfileGateRow): AdminAccess {
-  const role = profile.role === "staff" ? "staff" : "owner";
-  return {
-    userId,
-    role,
-    isOwner: role === "owner",
-    permissions: parsePermissions(profile.permissions),
-    isActive: profile.is_active !== false,
-    displayName: null,
-    email: null,
-  };
-}
-
-function forbiddenRedirect(request: NextRequest, reason: "forbidden" | "suspended" = "forbidden") {
-  const url = request.nextUrl.clone();
-  url.pathname = "/admin/login";
-  url.searchParams.set("error", reason);
-  return NextResponse.redirect(url);
-}
+/**
+ * The requested pathname, forwarded to server components: the dashboard's
+ * route-permission gate (src/lib/auth/route-guard.ts) reads it there, with the
+ * session the dashboard loads anyway, instead of a second `profiles` query here.
+ */
+const PATHNAME_HEADER = "x-pathname";
 
 /** True for Next.js App Router link prefetch / RSC payload requests. */
 function isRscPrefetch(request: NextRequest): boolean {
@@ -72,6 +48,8 @@ function busyResponse(): NextResponse {
 
 export async function middleware(request: NextRequest) {
   const path = request.nextUrl.pathname;
+  // Always overwrite: a client-supplied value must never reach the gate.
+  request.headers.set(PATHNAME_HEADER, path);
   let timedOut = false;
   const fastFetch: typeof fetch = async (input, init) => {
     try {
@@ -86,8 +64,8 @@ export async function middleware(request: NextRequest) {
   // the user is already on an authenticated admin page. Running two Supabase
   // network round-trips per prefetch (getUser + profiles) saturates Netlify edge
   // concurrency and surfaces as HTTP 503, even though full navigations succeed.
-  // Session validity is still enforced in the dashboard layout via getAdminSession;
-  // route permissions remain enforced here on real navigations (non-prefetch).
+  // Session validity and route permissions are enforced in the dashboard
+  // layout and pages (enforceAdminRoute), which run for prefetches too.
   if (
     isRscPrefetch(request) &&
     path.startsWith("/admin") &&
@@ -139,10 +117,15 @@ export async function middleware(request: NextRequest) {
     },
   );
 
+  // getClaims() verifies the access token locally against the project's JWKS
+  // (asymmetric JWT signing keys, cached per instance) — no Auth round-trip on
+  // each navigation. It still refreshes an expired session through the cookie
+  // adapter above. With a legacy HS256 secret it falls back to getUser().
   let user: { id: string } | null = null;
   try {
-    const { data } = await supabase.auth.getUser();
-    user = data.user;
+    const { data } = await supabase.auth.getClaims();
+    const sub = data?.claims?.sub;
+    user = typeof sub === "string" && sub ? { id: sub } : null;
   } catch {
     user = null;
   }
@@ -160,28 +143,8 @@ export async function middleware(request: NextRequest) {
       return NextResponse.redirect(url);
     }
 
-    const { data: profile } = await supabase
-      .from("profiles")
-      .select("role, permissions, is_active")
-      .eq("id", user.id)
-      .maybeSingle();
-    if (timedOut) return busyResponse();
-
-    if (!profile || !["owner", "staff"].includes(profile.role)) {
-      return forbiddenRedirect(request, "forbidden");
-    }
-
-    if (profile.is_active === false) {
-      return forbiddenRedirect(request, "suspended");
-    }
-
-    const access = buildAccess(user.id, profile as ProfileGateRow);
-    if (!canAccessRoute(access, path)) {
-      const url = request.nextUrl.clone();
-      url.pathname = "/admin";
-      url.searchParams.set("error", "forbidden");
-      return NextResponse.redirect(url);
-    }
+    // Profile (role, permissions, is_active) and route checks: see
+    // enforceAdminRoute in the dashboard layout and pages.
   }
 
   if (path === "/admin/login" && user) {

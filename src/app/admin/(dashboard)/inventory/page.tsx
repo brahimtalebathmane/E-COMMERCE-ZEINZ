@@ -3,12 +3,14 @@ import { AdminPageHeader } from "@/components/admin/ui";
 import { loadRecentPurchases, loadStockRows } from "@/lib/inventory/data";
 import { getInventoryPageContext } from "./context";
 import { InventoryView } from "./InventoryView";
+import { enforceAdminRoute } from "@/lib/auth/route-guard";
 
 export const dynamic = "force-dynamic";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export default async function InventoryPage({ searchParams }: { searchParams: Promise<{ purchases?: string; purchase?: string }> }) {
+  await enforceAdminRoute();
   const [ctx, { purchases: purchasesParam, purchase }] = await Promise.all([getInventoryPageContext(), searchParams]);
   if (!ctx.ok) {
     return (

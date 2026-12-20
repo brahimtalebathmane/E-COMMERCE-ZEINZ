@@ -7,12 +7,14 @@ import { AdminCard, AdminPageHeader } from "@/components/admin/ui";
 import { sortConversations, WA_CONVERSATION_SELECT, type WaConversationRow } from "@/lib/whatsapp-inbox/view";
 import { ConversationsView } from "./ConversationsView";
 import { RetryFallbacksButton } from "./RetryFallbacksButton";
+import { enforceAdminRoute } from "@/lib/auth/route-guard";
 
 export const dynamic = "force-dynamic";
 
 const LATEST_LIMIT = 200;
 
 export default async function WhatsAppInboxPage() {
+  await enforceAdminRoute();
   const session = await assertPermission(PERMISSIONS.view_whatsapp_conversations);
   const tabs = <WhatsAppTabs active="inbox" hide={hiddenWhatsAppTabs(session.access)} />;
   // The user's own session: RLS (view_whatsapp_conversations) decides what is visible.

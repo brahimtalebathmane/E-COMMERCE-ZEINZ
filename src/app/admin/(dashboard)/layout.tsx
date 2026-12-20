@@ -1,12 +1,11 @@
 import { Toaster } from "sonner";
-import { redirect } from "next/navigation";
 import { OneSignalAdminInit } from "@/components/admin/OneSignalAdminInit";
 import { AdminAssistantLazy } from "@/components/admin/AdminAssistantLazy";
 import { AdminAssistantProvider } from "@/components/admin/AdminAssistantContext";
 import { AdminPermissionsProvider } from "@/components/admin/AdminPermissionsContext";
 import { AdminCountryProvider } from "@/components/admin/AdminCountryContext";
 import { AdminShell } from "@/components/admin/AdminShell";
-import { getAdminSession } from "@/lib/auth/admin";
+import { enforceAdminRoute } from "@/lib/auth/route-guard";
 import { getCountryScope } from "@/lib/auth/country-scope";
 
 export default async function AdminDashboardLayout({
@@ -17,10 +16,9 @@ export default async function AdminDashboardLayout({
   // getCountryScope() doesn't depend on the session, so resolve both
   // concurrently instead of paying for two sequential Supabase round-trips
   // on every single /admin/* navigation.
-  const [session, countryScope] = await Promise.all([getAdminSession(), getCountryScope()]);
-  if (!session) {
-    redirect("/admin/login");
-  }
+  // enforceAdminRoute: the session (shared, once per request) plus the route
+  // permission gate that used to run in the middleware — same redirects.
+  const [session, countryScope] = await Promise.all([enforceAdminRoute(), getCountryScope()]);
 
   return (
     <div className="admin-shell admin-root" dir="rtl" lang="ar">

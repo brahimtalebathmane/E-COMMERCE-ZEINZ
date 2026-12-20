@@ -5,10 +5,12 @@ import { AdminCard, AdminPageHeader } from "@/components/admin/ui";
 import { upsellStats, type UpsellEventRow } from "@/lib/whatsapp/upsell-admin";
 import { WhatsAppTabs } from "../WhatsAppTabs";
 import { UpsellsView, type UpsellOfferView, type UpsellProduct } from "./UpsellsView";
+import { enforceAdminRoute } from "@/lib/auth/route-guard";
 
 export const dynamic = "force-dynamic";
 
 export default async function UpsellsPage() {
+  await enforceAdminRoute();
   await assertPermission(PERMISSIONS.manage_whatsapp_bot);
   const supabase = createServiceClient();
   const [offers, events, products] = await Promise.all([

@@ -17,6 +17,7 @@ import {
 import type { OrderStatus } from "@/types";
 import { parseProductTestStatus } from "@/lib/product-test-status";
 import { DashboardHome, type DashboardData, type DashboardVisibility } from "./DashboardHome";
+import { enforceAdminRoute } from "@/lib/auth/route-guard";
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +29,7 @@ const DAY_KEY = new Intl.DateTimeFormat("en-CA", {
 });
 
 export default async function AdminHomePage() {
+  await enforceAdminRoute();
   const [session, countryScope] = await Promise.all([getAdminSession(), getCountryScope()]);
   const access = session?.access;
   const canViewOrders = access ? hasPermission(access, PERMISSIONS.view_orders) : false;

@@ -7,6 +7,7 @@ import { AdminCard, AdminKpiTile, AdminPageHeader } from "@/components/admin/ui"
 import { CANCEL_REASONS } from "@/lib/automation/logic";
 import { WhatsAppTabs } from "../WhatsAppTabs";
 import { WaLinkButtons } from "../WaLinkButtons";
+import { enforceAdminRoute } from "@/lib/auth/route-guard";
 
 export const dynamic = "force-dynamic";
 
@@ -92,6 +93,7 @@ function Items({ title, rows, render, chat, always, wa, call }: { title: string;
 }
 
 export default async function DailyReportPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  await enforceAdminRoute();
   await assertPermission(PERMISSIONS.view_orders);
   const sp = await searchParams;
   const today = new Date().toISOString().slice(0, 10);

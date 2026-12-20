@@ -17,6 +17,7 @@ import {
   parseOrderListFilters,
   serializeOrderListFilters,
 } from "@/lib/orders/list-filters";
+import { enforceAdminRoute } from "@/lib/auth/route-guard";
 
 export const dynamic = "force-dynamic";
 
@@ -25,6 +26,7 @@ export default async function AdminOrdersPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
+  await enforceAdminRoute();
   const [supabase, session, { selectedCountryId, selectedCountry }, params] = await Promise.all([
     createClient(),
     getAdminSession(),

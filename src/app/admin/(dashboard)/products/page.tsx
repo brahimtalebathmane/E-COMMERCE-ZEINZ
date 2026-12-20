@@ -10,6 +10,7 @@ import {
   LANDING_COMPLETENESS_COLUMNS,
   type LandingCompletenessInput,
 } from "@/lib/landing-completeness";
+import { enforceAdminRoute } from "@/lib/auth/route-guard";
 
 export const dynamic = "force-dynamic";
 
@@ -43,6 +44,7 @@ function mapPipelineRow(row: Record<string, unknown>): AdminProductPipelineRow {
 }
 
 export default async function AdminProductsPage() {
+  await enforceAdminRoute();
   const [supabase, { selectedCountryId, selectedCountry }] = await Promise.all([
     createClient(),
     getCountryScope(),

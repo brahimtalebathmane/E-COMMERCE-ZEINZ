@@ -1,3 +1,4 @@
+import { cache } from "react";
 import "server-only";
 
 import { redirect } from "next/navigation";
@@ -23,7 +24,8 @@ export type TreasuryPageContext =
   | { ok: false; reason: "not_local" };
 
 /** Every treasury page: view_treasury or manage_treasury, local-operations market only. */
-export async function getTreasuryPageContext(): Promise<TreasuryPageContext> {
+/** Shared by the page and anything else in the same request (React cache). */
+export const getTreasuryPageContext = cache(async (): Promise<TreasuryPageContext> => {
   let session;
   try {
     session = await assertAnyPermission([PERMISSIONS.view_treasury, PERMISSIONS.manage_treasury]);
@@ -44,4 +46,4 @@ export async function getTreasuryPageContext(): Promise<TreasuryPageContext> {
     canManage: hasPermission(session.access, PERMISSIONS.manage_treasury),
     isOwner: session.access.isOwner,
   };
-}
+});

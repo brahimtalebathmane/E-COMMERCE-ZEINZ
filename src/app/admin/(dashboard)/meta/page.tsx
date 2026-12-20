@@ -13,6 +13,7 @@ import {
   SignalCoveragePanel,
 } from "./WhatsAppDatasetHealthPanel";
 import { fetchMetaEventLogPage } from "./queries";
+import { enforceAdminRoute } from "@/lib/auth/route-guard";
 
 export const dynamic = "force-dynamic";
 
@@ -21,6 +22,7 @@ type Props = {
 };
 
 export default async function AdminMetaPage({ searchParams }: Props) {
+  await enforceAdminRoute();
   const params = await searchParams;
   const orderFilter = params.order?.trim() ?? params.event?.trim() ?? "";
 

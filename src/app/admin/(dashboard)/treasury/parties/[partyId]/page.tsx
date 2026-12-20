@@ -18,6 +18,7 @@ import { TreasuryTabs } from "../../TreasuryTabs";
 import { TransactionsTable } from "../../TransactionsTable";
 import { AgentBalanceSummary } from "../../AgentBalanceSummary";
 import { SettlementsList } from "./SettlementsList";
+import { enforceAdminRoute } from "@/lib/auth/route-guard";
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +29,7 @@ export default async function TreasuryPartyPage({
   params: Promise<{ partyId: string }>;
   searchParams: Promise<{ month?: string | string[] }>;
 }) {
+  await enforceAdminRoute();
   const [{ partyId }, { month: monthParam }] = await Promise.all([params, searchParams]);
   const period = monthBounds(typeof monthParam === "string" ? monthParam : null);
   const month = period ? period.from.slice(0, 7) : "";

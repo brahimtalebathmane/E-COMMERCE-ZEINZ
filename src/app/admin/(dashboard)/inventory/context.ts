@@ -1,3 +1,4 @@
+import { cache } from "react";
 import "server-only";
 
 import { redirect } from "next/navigation";
@@ -18,7 +19,8 @@ export type InventoryPageContext =
  * middleware route map) and the local-operations market. Selecting Saudi
  * Arabia or Kuwait shows a notice instead of an empty inventory.
  */
-export async function getInventoryPageContext(): Promise<InventoryPageContext> {
+/** Shared by the page and anything else in the same request (React cache). */
+export const getInventoryPageContext = cache(async (): Promise<InventoryPageContext> => {
   let isOwner = false;
   try {
     isOwner = (await assertPermission(PERMISSIONS.manage_inventory)).access.isOwner;
@@ -32,4 +34,4 @@ export async function getInventoryPageContext(): Promise<InventoryPageContext> {
   const service = createServiceClient();
   const goLiveAt = await getInventoryGoLive(service, selectedCountry.id);
   return { ok: true, countryId: selectedCountry.id, service, goLiveAt, isOwner };
-}
+});

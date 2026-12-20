@@ -4,10 +4,12 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { AdminCard, AdminPageHeader } from "@/components/admin/ui";
 import { WhatsAppTabs } from "../../WhatsAppTabs";
 import { BotProductsView, type BotProductRow } from "./BotProductsView";
+import { enforceAdminRoute } from "@/lib/auth/route-guard";
 
 export const dynamic = "force-dynamic";
 
 export default async function BotProductsPage() {
+  await enforceAdminRoute();
   await assertPermission(PERMISSIONS.manage_whatsapp_bot);
   const supabase = createServiceClient();
   const { data: countries } = await supabase.from("countries").select("id").eq("has_local_operations", true);

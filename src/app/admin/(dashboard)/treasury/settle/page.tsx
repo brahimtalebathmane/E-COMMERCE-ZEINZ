@@ -5,6 +5,7 @@ import { loadAccounts, loadAgentBalances, loadParties, loadUnsettledOrders } fro
 import { getTreasuryPageContext } from "../context";
 import { TreasuryTabs } from "../TreasuryTabs";
 import { SettleForm } from "./SettleForm";
+import { enforceAdminRoute } from "@/lib/auth/route-guard";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +14,7 @@ export default async function TreasurySettlePage({
 }: {
   searchParams: Promise<{ agent?: string }>;
 }) {
+  await enforceAdminRoute();
   const ctx = await getTreasuryPageContext();
   if (!ctx.ok || !ctx.goLive) {
     return (

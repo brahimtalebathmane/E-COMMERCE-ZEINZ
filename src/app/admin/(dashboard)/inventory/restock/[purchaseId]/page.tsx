@@ -5,6 +5,7 @@ import { AdminPageHeader } from "@/components/admin/ui";
 import { loadRecentPurchases, loadStockRows } from "@/lib/inventory/data";
 import { getInventoryPageContext } from "../../context";
 import { OwnerRestockEditor } from "./OwnerRestockEditor";
+import { enforceAdminRoute } from "@/lib/auth/route-guard";
 
 export const dynamic = "force-dynamic";
 
@@ -12,6 +13,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 /** Owner only: edit, delete or restore one restock. */
 export default async function OwnerRestockEditPage({ params }: { params: Promise<{ purchaseId: string }> }) {
+  await enforceAdminRoute();
   const [{ purchaseId }, ctx] = await Promise.all([params, getInventoryPageContext()]);
   if (!ctx.ok) {
     return (

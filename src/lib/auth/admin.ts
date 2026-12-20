@@ -71,22 +71,32 @@ async function loadPanelAccess(
  *
  * `auth.getUser()` is a network round-trip to Supabase Auth and `loadPanelAccess`
  * issues a `profiles` query; without memoization these run again for every
- * caller in the same render (the dashboard layout AND the page both ask for the
- * session), adding redundant latency to each navigation. `cache()` collapses
- * them into a single shared promise per request.
+ * caller in the same render (the dashboard layout, the page and every
+ * `assert*` helper ask for the session), adding redundant latency to each
+ * navigation. `cache()` collapses them into a single shared promise per
+ * request. The outcome is kept (not just the session) so the `assert*`
+ * helpers still raise the exact same 401 / 403 errors as before.
  */
-const resolveAdminSession = cache(async (): Promise<AdminSession | null> => {
+type ResolvedAdminAuth =
+  | { kind: "ok"; session: AdminSession }
+  | { kind: "anonymous" }
+  | { kind: "denied"; status: 401 | 403; message: string };
+
+const resolveAdminAuth = cache(async (): Promise<ResolvedAdminAuth> => {
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  if (!user) return null;
+  if (!user) return { kind: "anonymous" };
 
   try {
     const access = await loadPanelAccess(supabase, user);
-    return { supabase, user, access };
-  } catch {
-    return null;
+    return { kind: "ok", session: { supabase, user, access } };
+  } catch (error) {
+    if (error instanceof AuthError) {
+      return { kind: "denied", status: error.status, message: error.message };
+    }
+    throw error;
   }
 });
 
@@ -94,19 +104,32 @@ const resolveAdminSession = cache(async (): Promise<AdminSession | null> => {
  * Ensures the current session belongs to an active owner or staff panel user.
  */
 export async function getAdminSession(): Promise<AdminSession | null> {
-  return resolveAdminSession();
+  const resolved = await resolveAdminAuth();
+  return resolved.kind === "ok" ? resolved.session : null;
+}
+
+/**
+ * The shared per-request outcome, for route guards that must tell
+ * "logged out" from "suspended" from "not a panel user".
+ */
+export async function getAdminAuthState(): Promise<
+  { kind: "ok"; session: AdminSession } | { kind: "anonymous" | "forbidden" | "suspended" }
+> {
+  const resolved = await resolveAdminAuth();
+  if (resolved.kind === "ok") return resolved;
+  if (resolved.kind === "anonymous") return { kind: "anonymous" };
+  return { kind: resolved.message === "Account suspended" ? "suspended" : "forbidden" };
 }
 
 export async function assertAdminUser(): Promise<AdminSession> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) {
+  const resolved = await resolveAdminAuth();
+  if (resolved.kind === "anonymous") {
     throw new AuthError(401, "Unauthorized");
   }
-  const access = await loadPanelAccess(supabase, user);
-  return { supabase, user, access };
+  if (resolved.kind === "denied") {
+    throw new AuthError(resolved.status, resolved.message);
+  }
+  return resolved.session;
 }
 
 export async function assertOwnerUser(): Promise<AdminSession> {

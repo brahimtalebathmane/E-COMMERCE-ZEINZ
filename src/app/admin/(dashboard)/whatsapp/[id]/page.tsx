@@ -9,6 +9,7 @@ import {
   type WaMessageView,
 } from "@/lib/whatsapp-inbox/view";
 import { ConversationView } from "./ConversationView";
+import { enforceAdminRoute } from "@/lib/auth/route-guard";
 
 export const dynamic = "force-dynamic";
 
@@ -19,6 +20,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 type Props = { params: Promise<{ id: string }> };
 
 export default async function WhatsAppConversationPage({ params }: Props) {
+  await enforceAdminRoute();
   const { id } = await params;
   if (!UUID.test(id)) notFound();
 

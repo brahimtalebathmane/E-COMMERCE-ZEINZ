@@ -6,10 +6,12 @@ import { formatDateTimeAr } from "@/lib/format-date";
 import { loadStockRows } from "@/lib/inventory/data";
 import { getInventoryPageContext } from "../context";
 import { OpeningCountForm } from "./OpeningCountForm";
+import { enforceAdminRoute } from "@/lib/auth/route-guard";
 
 export const dynamic = "force-dynamic";
 
 export default async function InventoryOpeningPage() {
+  await enforceAdminRoute();
   const ctx = await getInventoryPageContext();
   // 116: the stocktake is the owner's.
   if (ctx.ok && !ctx.isOwner) redirect("/admin/inventory");

@@ -4,10 +4,12 @@ import { createClient } from "@/lib/supabase/server";
 import { mapProductRow } from "@/lib/products";
 import { adminAr as a } from "@/locales/admin-ar";
 import { notFound } from "next/navigation";
+import { enforceAdminRoute } from "@/lib/auth/route-guard";
 
 type PageProps = { params: Promise<{ id: string }> };
 
 export default async function EditProductPage({ params }: PageProps) {
+  await enforceAdminRoute();
   const { id } = await params;
   const supabase = await createClient();
   const [{ data, error }, { data: countries }] = await Promise.all([

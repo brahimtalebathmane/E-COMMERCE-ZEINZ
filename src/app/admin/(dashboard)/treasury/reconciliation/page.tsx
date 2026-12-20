@@ -10,6 +10,7 @@ import { clipToTreasury } from "@/lib/treasury/reconciliation";
 import { loadReconciliation, type ReconciliationReport } from "@/lib/treasury/reconciliation-data";
 import { getTreasuryPageContext } from "../context";
 import { TreasuryTabs } from "../TreasuryTabs";
+import { enforceAdminRoute } from "@/lib/auth/route-guard";
 
 export const dynamic = "force-dynamic";
 
@@ -49,6 +50,7 @@ export default async function TreasuryReconciliationPage({
 }: {
   searchParams: Promise<{ period?: string }>;
 }) {
+  await enforceAdminRoute();
   const ctx = await getTreasuryPageContext();
   if (!ctx.ok || !ctx.goLive) {
     return (

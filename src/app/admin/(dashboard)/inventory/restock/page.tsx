@@ -8,10 +8,12 @@ import { hasPermission, PERMISSIONS } from "@/lib/auth/permissions";
 import { getTreasuryGoLive, loadAccounts } from "@/lib/treasury/data";
 import { getInventoryPageContext } from "../context";
 import { RestockForm } from "./RestockForm";
+import { enforceAdminRoute } from "@/lib/auth/route-guard";
 
 export const dynamic = "force-dynamic";
 
 export default async function InventoryRestockPage() {
+  await enforceAdminRoute();
   const ctx = await getInventoryPageContext();
   if (!ctx.ok) {
     return (

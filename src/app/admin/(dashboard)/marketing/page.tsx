@@ -3,10 +3,12 @@ import { getCountryScope } from "@/lib/auth/country-scope";
 import { adminAr as a } from "@/locales/admin-ar";
 import { MarketingView } from "./MarketingView";
 import { loadMarketingData } from "./data";
+import { enforceAdminRoute } from "@/lib/auth/route-guard";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminMarketingPage() {
+  await enforceAdminRoute();
   const [supabase, { selectedCountryId }] = await Promise.all([
     createClient(),
     getCountryScope(),

@@ -6,10 +6,12 @@ import { getTreasuryPageContext } from "../context";
 import { TreasuryTabs } from "../TreasuryTabs";
 import { GoLiveForm } from "./GoLiveForm";
 import { TreasurySettings } from "./TreasurySettings";
+import { enforceAdminRoute } from "@/lib/auth/route-guard";
 
 export const dynamic = "force-dynamic";
 
 export default async function TreasurySetupPage() {
+  await enforceAdminRoute();
   const ctx = await getTreasuryPageContext();
   if (!ctx.ok) {
     return (

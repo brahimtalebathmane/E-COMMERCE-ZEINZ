@@ -5,6 +5,7 @@ import { parseTransactionFilters, TRANSACTIONS_PAGE_SIZE } from "@/lib/treasury/
 import { getTreasuryPageContext } from "../context";
 import { TreasuryTabs } from "../TreasuryTabs";
 import { TransactionsExplorer } from "../TransactionsExplorer";
+import { enforceAdminRoute } from "@/lib/auth/route-guard";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +14,7 @@ export default async function TreasuryTransactionsPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
+  await enforceAdminRoute();
   const ctx = await getTreasuryPageContext();
   if (!ctx.ok || !ctx.goLive) {
     return (

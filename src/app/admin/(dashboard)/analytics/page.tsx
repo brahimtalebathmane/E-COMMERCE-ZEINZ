@@ -6,6 +6,7 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { loadOpexForProfit } from "@/lib/treasury/reconciliation-data";
 import { AnalyticsPageClient } from "./AnalyticsPageClient";
 import { loadAnalyticsData, loadAffiliateAnalyticsData } from "./data";
+import { enforceAdminRoute } from "@/lib/auth/route-guard";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +15,7 @@ export default async function AdminAnalyticsPage({
 }: {
   searchParams: Promise<{ period?: string }>;
 }) {
+  await enforceAdminRoute();
   const [supabase, { selectedCountryId, selectedCountry }, { period }] = await Promise.all([
     createClient(),
     getCountryScope(),

@@ -6,6 +6,7 @@ import { getCountryScope } from "@/lib/auth/country-scope";
 import { createServiceClient } from "@/lib/supabase/service";
 import { DeletedOrdersView } from "./DeletedOrdersView";
 import type { DeletedOrderRow } from "./types";
+import { enforceAdminRoute } from "@/lib/auth/route-guard";
 
 export const dynamic = "force-dynamic";
 
@@ -45,6 +46,7 @@ type Props = {
 };
 
 export default async function DeletedOrdersPage({ searchParams }: Props) {
+  await enforceAdminRoute();
   const { page: pageParam, allCountries: allCountriesParam } = await searchParams;
   const session = await getAdminSession();
   const access = session?.access;

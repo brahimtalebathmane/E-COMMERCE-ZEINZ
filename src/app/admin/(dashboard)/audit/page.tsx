@@ -6,6 +6,7 @@ import { assertOwnerUser } from "@/lib/auth/admin";
 import { createServiceClient } from "@/lib/supabase/service";
 import { formatDateTimeAr } from "@/lib/format-date";
 import { auditChanges } from "@/lib/owner-edits/patch";
+import { enforceAdminRoute } from "@/lib/auth/route-guard";
 
 export const dynamic = "force-dynamic";
 
@@ -21,6 +22,7 @@ export default async function OwnerAuditPage({
 }: {
   searchParams: Promise<{ from?: string; to?: string; entity?: string }>;
 }) {
+  await enforceAdminRoute();
   try {
     await assertOwnerUser();
   } catch {

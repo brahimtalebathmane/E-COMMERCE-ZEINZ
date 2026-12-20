@@ -13,10 +13,12 @@ import { getTreasuryPageContext } from "./context";
 import { TreasuryTabs } from "./TreasuryTabs";
 import { TreasuryDashboard } from "./TreasuryDashboard";
 import { TransactionsTable } from "./TransactionsTable";
+import { enforceAdminRoute } from "@/lib/auth/route-guard";
 
 export const dynamic = "force-dynamic";
 
 export default async function TreasuryPage() {
+  await enforceAdminRoute();
   const ctx = await getTreasuryPageContext();
   if (!ctx.ok) {
     return (
