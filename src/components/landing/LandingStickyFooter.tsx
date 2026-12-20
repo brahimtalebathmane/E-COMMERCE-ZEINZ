@@ -123,7 +123,7 @@ export function LandingStickyFooter({
 
   return (
     <div
-      className="fixed bottom-0 left-0 right-0 z-50 border-t border-white/10 pb-[max(env(safe-area-inset-bottom),10px)] pt-0 shadow-[0_-18px_56px_rgba(0,0,0,0.32)] backdrop-blur-md"
+      className="fixed bottom-0 left-0 right-0 z-50 border-t border-white/10 pb-[max(env(safe-area-inset-bottom),10px)] pt-0 shadow-[0_-18px_56px_rgba(0,0,0,0.32)] md:backdrop-blur-md"
       style={{
         backgroundColor: barBg,
         backgroundImage:
@@ -147,7 +147,7 @@ export function LandingStickyFooter({
           dir="ltr"
         >
           <div
-            className="inline-flex items-center gap-2 rounded-full bg-black/30 px-3 py-1.5 ring-1 ring-white/12 backdrop-blur-sm sm:gap-3 sm:px-4 sm:py-1.5"
+            className="inline-flex items-center gap-2 rounded-full bg-black/30 px-3 py-1.5 ring-1 ring-white/12 md:backdrop-blur-sm sm:gap-3 sm:px-4 sm:py-1.5"
             role="timer"
             aria-live="polite"
             aria-label={timerLabel}

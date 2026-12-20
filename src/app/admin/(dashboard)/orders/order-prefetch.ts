@@ -23,6 +23,8 @@ function fresh<T>(map: Map<string, Entry<T>>, id: string): Entry<T> | undefined 
 }
 
 export function prefetchOrderDetails(orderId: string): void {
+  // The detail sheet's code (a lazy chunk), fetched once.
+  void import("./OrderDetailModal").catch(() => {});
   if (!fresh(automation, orderId)) {
     const promise = loadOrderAutomationAction(orderId);
     promise.catch(() => automation.delete(orderId));

@@ -6,8 +6,13 @@ import Link from "next/link";
 import { toast } from "sonner";
 import type { OrderStatus } from "@/types";
 import type { AdminOrderRow } from "./types";
-import { OrderDetailModal } from "./OrderDetailModal";
-import { WhatsAppSaleForm } from "./WhatsAppSaleForm";
+import dynamic from "next/dynamic";
+
+// Loaded on demand (own chunks): the detail sheet on the first tap on an order
+// (its chunk is warmed on pointerdown, order-prefetch.ts), the WhatsApp sale
+// form when it is opened.
+const OrderDetailModal = dynamic(() => import("./OrderDetailModal").then((m) => m.OrderDetailModal), { ssr: false });
+const WhatsAppSaleForm = dynamic(() => import("./WhatsAppSaleForm").then((m) => m.WhatsAppSaleForm), { ssr: false });
 import { adminAr as a } from "@/locales/admin-ar";
 import {
   deleteOrderAction,
@@ -1225,7 +1230,7 @@ export function OrdersAdminView({
       <div className={`mt-6 space-y-8 transition-opacity${listLoading ? " opacity-60" : ""}`} aria-busy={listLoading}>
         {dayGroups.map((group) => (
           <section key={group.key}>
-            <div className="sticky top-14 z-10 -mx-1 mb-3 flex items-center gap-3 bg-[var(--background)]/95 px-1 py-1 backdrop-blur">
+            <div className="sticky top-14 z-10 -mx-1 mb-3 flex items-center gap-3 bg-[var(--background)] px-1 py-1 md:bg-[var(--background)]/95 md:backdrop-blur">
               <div className="flex items-center gap-2">
                 <span className="h-2 w-2 rounded-full bg-[var(--accent)]" />
                 <h2 className="text-sm font-semibold text-[var(--foreground)]">
@@ -1247,6 +1252,7 @@ export function OrdersAdminView({
                   key={o.id}
                   role="button"
                   tabIndex={0}
+                  data-cv=""
                   onPointerDown={() => prefetchOrderDetails(o.id)}
                   onClick={() => setActive(o)}
                   onKeyDown={(e) => {
@@ -1481,14 +1487,16 @@ export function OrdersAdminView({
         </div>
       ) : null}
 
+      {active !== null ? (
       <OrderDetailModal
         order={active}
-        open={active !== null}
+        open
         onClose={() => setActive(null)}
         onDeleted={(orderId) => requestDelete(orderId)}
         onOrderUpdated={patchOrder}
         onCollect={mayCollect ? setCollectingId : undefined}
       />
+      ) : null}
 
       <CollectionDialog
         orderId={collectingId}
@@ -1503,7 +1511,7 @@ export function OrdersAdminView({
         }}
       />
 
-      <WhatsAppSaleForm open={manualSaleOpen} onClose={() => setManualSaleOpen(false)} />
+      {manualSaleOpen ? <WhatsAppSaleForm open onClose={() => setManualSaleOpen(false)} /> : null}
 
       <ConfirmDialog
         open={confirmState !== null}

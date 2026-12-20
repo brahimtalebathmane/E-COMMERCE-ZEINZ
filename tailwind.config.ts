@@ -16,7 +16,7 @@ const config: Config = {
           "Tahoma",
           "sans-serif",
         ],
-        mono: ["var(--font-geist-mono)", "monospace"],
+        mono: ["var(--font-geist-mono)", "ui-monospace", "SFMono-Regular", "Menlo", "Consolas", "monospace"],
       },
     },
   },

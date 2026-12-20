@@ -64,6 +64,32 @@ const MarginBadge = memo(function MarginBadge({
   );
 });
 
+/** Hosts next.config.ts lets the image optimizer fetch (remotePatterns). Any
+ *  other host stays unoptimized: next/image would refuse it. Supabase image
+ *  transforms (/render/image) are not enabled on this project (403). */
+const OPTIMIZABLE_IMAGE_HOSTS = new Set(
+  [
+    (() => {
+      try {
+        return new URL(process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").hostname;
+      } catch {
+        return "";
+      }
+    })(),
+    "i.postimg.cc",
+    "image.mux.com",
+  ].filter(Boolean),
+);
+
+function canOptimizeImage(src: string): boolean {
+  try {
+    const url = new URL(src);
+    return url.protocol === "https:" && OPTIMIZABLE_IMAGE_HOSTS.has(url.hostname);
+  } catch {
+    return false;
+  }
+}
+
 const ProductThumb = memo(function ProductThumb({
   row,
 }: {
@@ -84,7 +110,10 @@ const ProductThumb = memo(function ProductThumb({
         fill
         className="object-cover"
         sizes="56px"
-        unoptimized
+        quality={70}
+        loading="lazy"
+        decoding="async"
+        unoptimized={!canOptimizeImage(row.media_url)}
       />
     </div>
   );
@@ -376,7 +405,7 @@ export function ProductsAdminView({ products, currency }: Props) {
           {/* Mobile cards */}
           <div className="mt-5 grid gap-3 md:hidden">
             {visible.map((p) => (
-              <div key={p.id} className="admin-card p-4">
+              <div key={p.id} className="admin-card cv-row p-4">
                 <div className="flex gap-3">
                   <ProductThumb row={p} />
                   <div className="min-w-0 flex-1">

@@ -246,7 +246,7 @@ export function OrderFormModal({
   const priceValue = hasDiscount ? discountedPrice : originalPrice;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 p-0 [backdrop-filter:blur(4px)] sm:items-center sm:p-4">
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 p-0 md:[backdrop-filter:blur(4px)] sm:items-center sm:p-4">
       <button
         type="button"
         className="absolute inset-0"

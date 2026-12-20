@@ -427,7 +427,7 @@ export function WhatsAppSaleForm({ open, onClose }: Props) {
     >
       <button
         type="button"
-        className="absolute inset-0 bg-[var(--overlay)] backdrop-blur-[2px]"
+        className="absolute inset-0 bg-[var(--overlay)] md:backdrop-blur-[2px]"
         aria-label={a.manualSale.close}
         onClick={onClose}
       />

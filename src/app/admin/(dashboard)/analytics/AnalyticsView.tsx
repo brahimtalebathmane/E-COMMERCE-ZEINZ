@@ -4,15 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import {
-  CartesianGrid,
-  Line,
-  LineChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+import { CampaignManager, NetProfitLineChart, NetProfitSparklineChart } from "./charts-lazy";
 import { adminAr as a } from "@/locales/admin-ar";
 import { formatPrice } from "@/lib/currency";
 import {
@@ -49,7 +41,6 @@ import { AdminBadge, AdminPageHeader, KPI_ACCENT } from "@/components/admin/ui";
 import type { AnalyticsData } from "./data";
 import { isUnattributedSignificant, type UnattributedDay } from "@/lib/analytics/unattributed-spend";
 import { monthLabel } from "./PeriodFilterBar";
-import { CampaignManager } from "./CampaignManager";
 import { OpexCard } from "./OpexCard";
 import type { OpexData } from "@/lib/treasury/reconciliation";
 import {
@@ -916,39 +907,12 @@ function CombinedTrendChart({
             {a.analytics.noData}
           </p>
         ) : (
-          <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={chartRows}>
-              <CartesianGrid strokeDasharray="3 3" stroke="var(--admin-border)" />
-              <XAxis
-                dataKey="date"
-                tickFormatter={dateLabel}
-                stroke="var(--muted)"
-                fontSize={11}
-              />
-              <YAxis stroke="var(--muted)" fontSize={11} width={70} tickFormatter={(v) => formatPrice(Number(v))} />
-              <Tooltip
-                formatter={(value) => formatPrice(Number(value))}
-                labelFormatter={(label) => dateLabel(String(label))}
-                contentStyle={{
-                  background: "var(--admin-elevated)",
-                  border: "1px solid var(--admin-border-strong)",
-                  borderRadius: 8,
-                  fontSize: 12,
-                }}
-              />
-              <Line type="monotone" dataKey="netProfit" stroke="var(--accent)" strokeWidth={2} dot={false} />
-              {prevChartData ? (
-                <Line
-                  type="monotone"
-                  dataKey="prevNetProfit"
-                  stroke="var(--muted)"
-                  strokeWidth={1.5}
-                  strokeDasharray="5 4"
-                  dot={false}
-                />
-              ) : null}
-            </LineChart>
-          </ResponsiveContainer>
+          <NetProfitLineChart
+            data={chartRows}
+            tickFormatter={dateLabel}
+            labelFormatter={dateLabel}
+            showPrev={Boolean(prevChartData)}
+          />
         )}
       </div>
     </section>
@@ -960,11 +924,7 @@ function Sparkline({ daily }: { daily: DailyProductProfit[] }) {
   if (recent.length < 2) return null;
   return (
     <div className="mt-1 h-8 w-28">
-      <ResponsiveContainer width="100%" height="100%">
-        <LineChart data={recent}>
-          <Line type="monotone" dataKey="netProfit" stroke="var(--accent)" strokeWidth={1.5} dot={false} />
-        </LineChart>
-      </ResponsiveContainer>
+      <NetProfitSparklineChart data={recent} />
     </div>
   );
 }

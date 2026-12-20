@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/client";
 import { adminAr as a } from "@/locales/admin-ar";
@@ -252,41 +252,9 @@ export function ConversationsView({
         <AdminEmptyState title={t.noMatch} />
       ) : (
         <ul className="divide-y divide-[var(--admin-border)]">
-          {visible.map((row) => {
-            const phone = formatWaPhone(row.wa_id);
-            const name = row.customer_name ?? phone ?? t.unknownCustomer;
-            return (
-              <li key={row.id}>
-                <Link
-                  href={`/admin/whatsapp/${row.id}`}
-                  prefetch={false}
-                  className={`flex items-start gap-3 px-4 py-3 transition hover:bg-[var(--fill)] ${
-                    row.needs_attention ? "bg-[var(--hue-amber-bg)]" : ""
-                  } ${highlighted.has(row.id) ? "ring-2 ring-inset ring-[var(--accent)]" : ""}`}
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="truncate text-sm font-semibold text-[var(--foreground)]">{name}</span>
-                      {row.customer_name && phone ? (
-                        <span className="text-xs text-[var(--muted)]" dir="ltr">{phone}</span>
-                      ) : null}
-                      {!row.wa_id ? <span className="text-xs text-[var(--muted)]">{t.noPhone}</span> : null}
-                      {row.needs_attention ? <AdminBadge hue="amber" size="sm">{t.needsAttention}</AdminBadge> : null}
-                      {row.ctwa_clid ? <AdminBadge hue="emerald" size="sm" dot={false}>{t.fromAd}</AdminBadge> : null}
-                      <ModeBadge row={row} nowMs={nowMs} />
-                    </div>
-                    <p className="mt-1 truncate text-sm text-[var(--muted)]" dir="auto">
-                      {row.last_message_sender && row.last_message_sender !== "customer"
-                        ? `${t.senders[row.last_message_sender]}: `
-                        : ""}
-                      {row.last_message_preview ?? ""}
-                    </p>
-                  </div>
-                  <span className="shrink-0 text-xs text-[var(--muted)]">{formatDateTimeAr(row.last_message_at)}</span>
-                </Link>
-              </li>
-            );
-          })}
+          {visible.map((row) => (
+            <ConversationRow key={row.id} row={row} nowMs={nowMs} isHighlighted={highlighted.has(row.id)} />
+          ))}
         </ul>
       )}
       {cursor ? (
@@ -305,3 +273,49 @@ export function ConversationsView({
     </AdminCard>
   );
 }
+
+/** One inbox row; memoized so typing in the search box or a realtime update
+ *  of another conversation does not re-render every row. */
+const ConversationRow = memo(function ConversationRow({
+  row,
+  nowMs,
+  isHighlighted,
+}: {
+  row: WaConversationRow;
+  nowMs: number;
+  isHighlighted: boolean;
+}) {
+  const phone = formatWaPhone(row.wa_id);
+  const name = row.customer_name ?? phone ?? t.unknownCustomer;
+  return (
+    <li className="cv-row">
+      <Link
+        href={`/admin/whatsapp/${row.id}`}
+        prefetch={false}
+        className={`flex items-start gap-3 px-4 py-3 transition hover:bg-[var(--fill)] ${
+          row.needs_attention ? "bg-[var(--hue-amber-bg)]" : ""
+        } ${isHighlighted ? "ring-2 ring-inset ring-[var(--accent)]" : ""}`}
+      >
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="truncate text-sm font-semibold text-[var(--foreground)]">{name}</span>
+            {row.customer_name && phone ? (
+              <span className="text-xs text-[var(--muted)]" dir="ltr">{phone}</span>
+            ) : null}
+            {!row.wa_id ? <span className="text-xs text-[var(--muted)]">{t.noPhone}</span> : null}
+            {row.needs_attention ? <AdminBadge hue="amber" size="sm">{t.needsAttention}</AdminBadge> : null}
+            {row.ctwa_clid ? <AdminBadge hue="emerald" size="sm" dot={false}>{t.fromAd}</AdminBadge> : null}
+            <ModeBadge row={row} nowMs={nowMs} />
+          </div>
+          <p className="mt-1 truncate text-sm text-[var(--muted)]" dir="auto">
+            {row.last_message_sender && row.last_message_sender !== "customer"
+              ? `${t.senders[row.last_message_sender]}: `
+              : ""}
+            {row.last_message_preview ?? ""}
+          </p>
+        </div>
+        <span className="shrink-0 text-xs text-[var(--muted)]">{formatDateTimeAr(row.last_message_at)}</span>
+      </Link>
+    </li>
+  );
+});

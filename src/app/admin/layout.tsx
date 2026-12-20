@@ -1,14 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Geist_Mono } from "next/font/google";
 import { BRAND_NAME } from "@/lib/site-branding";
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-  display: "swap",
-  preload: false,
-  adjustFontFallback: true,
-});
 
 // Link the web app manifest only under /admin so the installable PWA launches into
 // the dashboard and is never surfaced as an install prompt on the public storefront.
@@ -38,5 +29,7 @@ export default function AdminRootLayout({
 }: {
   children: React.ReactNode;
 }) {
-  return <div className={`${geistMono.variable} min-h-0`}>{children}</div>;
+  // System fonts only in the dashboard: no web-font download on weak phones.
+  // `font-mono` falls back to the system monospace (see tailwind.config.ts).
+  return <div className="min-h-0">{children}</div>;
 }

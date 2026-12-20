@@ -428,7 +428,7 @@ export function StaffAdminView({ initialStaff }: Props) {
           <button
             type="button"
             aria-label={a.staff.closeForm}
-            className="absolute inset-0 bg-[var(--overlay)] backdrop-blur-[2px]"
+            className="absolute inset-0 bg-[var(--overlay)] md:backdrop-blur-[2px]"
             onClick={closeForm}
           />
           <div

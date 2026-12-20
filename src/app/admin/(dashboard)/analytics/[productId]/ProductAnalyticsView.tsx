@@ -1,15 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import {
-  CartesianGrid,
-  Line,
-  LineChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+import { NetProfitLineChart } from "../charts-lazy";
 import { adminAr as a } from "@/locales/admin-ar";
 import { formatPrice } from "@/lib/currency";
 import { netProfit, type ProductProfitRow } from "@/lib/analytics/profit";
@@ -105,23 +97,7 @@ export function ProductAnalyticsView({
               {a.analytics.noData}
             </p>
           ) : (
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={bucketed}>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--admin-border)" />
-                <XAxis dataKey="date" tickFormatter={tickDateLabel} stroke="var(--muted)" fontSize={11} />
-                <YAxis stroke="var(--muted)" fontSize={11} width={70} tickFormatter={(v) => formatPrice(Number(v))} />
-                <Tooltip
-                  formatter={(value) => formatPrice(Number(value))}
-                  contentStyle={{
-                    background: "var(--admin-elevated)",
-                    border: "1px solid var(--admin-border-strong)",
-                    borderRadius: 8,
-                    fontSize: 12,
-                  }}
-                />
-                <Line type="monotone" dataKey="netProfit" stroke="var(--accent)" strokeWidth={2} dot={false} />
-              </LineChart>
-            </ResponsiveContainer>
+            <NetProfitLineChart data={bucketed} tickFormatter={tickDateLabel} />
           )}
         </div>
       </section>

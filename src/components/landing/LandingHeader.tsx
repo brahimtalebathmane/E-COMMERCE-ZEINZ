@@ -17,7 +17,7 @@ export function LandingHeader({ logoSrc, headerCtaText }: Props) {
   const logo = logoSrc.trim() || SITE_LOGO_URL;
 
   return (
-    <header className="border-b border-[var(--accent-muted)]/70 bg-[var(--background)]/95 shadow-sm backdrop-blur-sm">
+    <header className="border-b border-[var(--accent-muted)]/70 bg-[var(--background)]/95 shadow-sm md:backdrop-blur-sm">
       <div className="mx-auto w-full max-w-[min(100%,24rem)] px-3 pb-2.5 pt-2 sm:max-w-[min(100%,26rem)] sm:px-5 md:max-w-[min(100%,36rem)] lg:max-w-3xl xl:max-w-4xl md:px-8">
         {/* dir="ltr" keeps language left / logo right regardless of page reading direction */}
         <div

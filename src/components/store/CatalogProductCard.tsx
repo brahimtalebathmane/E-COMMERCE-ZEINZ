@@ -126,7 +126,7 @@ export function CatalogProductCard({ product, index }: Props) {
             mediaType={product.media_type}
             mediaUrl={product.media_url}
             alt={primary}
-            priority={index < 3}
+            priority={index === 0}
             slug={product.slug}
           />
           <div

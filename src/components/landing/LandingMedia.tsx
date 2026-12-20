@@ -330,7 +330,7 @@ export function LandingMedia({
           <div className="pointer-events-none absolute inset-0 flex items-end justify-center p-3 sm:p-4">
             <button
               type="button"
-              className="pointer-events-auto rounded-xl bg-black/60 px-4 py-2 text-sm font-semibold text-white backdrop-blur"
+              className="pointer-events-auto rounded-xl bg-black/60 px-4 py-2 text-sm font-semibold text-white md:backdrop-blur"
               onClick={() => setCloudflareSound(true)}
             >
               {locale === "fr" ? "Activer le son" : "تشغيل الصوت"}
@@ -390,7 +390,7 @@ export function LandingMedia({
           <div className="pointer-events-none absolute inset-0 flex items-end justify-center p-3 sm:p-4">
             <button
               type="button"
-              className="pointer-events-auto rounded-xl bg-black/60 px-4 py-2 text-sm font-semibold text-white backdrop-blur"
+              className="pointer-events-auto rounded-xl bg-black/60 px-4 py-2 text-sm font-semibold text-white md:backdrop-blur"
               onClick={() => {
                 const el = muxRef.current;
                 if (!el) return;
@@ -442,7 +442,7 @@ export function LandingMedia({
         <div className="pointer-events-none absolute inset-0 flex items-end justify-center p-3 sm:p-4">
           <button
             type="button"
-            className="pointer-events-auto rounded-xl bg-black/60 px-4 py-2 text-sm font-semibold text-white backdrop-blur"
+            className="pointer-events-auto rounded-xl bg-black/60 px-4 py-2 text-sm font-semibold text-white md:backdrop-blur"
             onClick={() => {
               const v = nativeVideoRef.current;
               if (!v) return;

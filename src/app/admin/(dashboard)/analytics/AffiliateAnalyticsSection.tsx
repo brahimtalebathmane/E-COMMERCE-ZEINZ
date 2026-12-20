@@ -15,7 +15,7 @@ import { computeProfitabilityMetrics } from "@/lib/analytics/metrics";
 import { filterDailyByPeriod, filterOrdersByPeriod, type Period } from "@/lib/analytics/period";
 import { AdminBadge } from "@/components/admin/ui";
 import type { AffiliateAnalyticsData, LinkedCampaign } from "./data";
-import { CampaignManager } from "./CampaignManager";
+import { CampaignManager } from "./charts-lazy";
 
 function profitToneClass(value: number): string {
   if (value > 0) return "text-[var(--success)]";

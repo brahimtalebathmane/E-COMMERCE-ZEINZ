@@ -18,7 +18,13 @@ import {
 import type { TreasuryTransaction } from "@/lib/treasury/data";
 import { reverseTransactionAction } from "./actions";
 import { OwnerTransactionEditor, type OwnerTreasuryOptions } from "./OwnerTransactionEditor";
-import { TransactionDetailsDialog } from "./TransactionDetailsDialog";
+import dynamic from "next/dynamic";
+
+// The details dialog (and the owner's editor inside it) loads on first open only.
+const TransactionDetailsDialog = dynamic(
+  () => import("./TransactionDetailsDialog").then((m) => m.TransactionDetailsDialog),
+  { ssr: false },
+);
 
 export function TransactionsTable({
   rows,

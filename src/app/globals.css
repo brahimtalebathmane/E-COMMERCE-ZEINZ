@@ -342,11 +342,18 @@ body {
     box-shadow: var(--admin-shadow);
   }
 
+  /* Phones: no backdrop blur (costly on weak GPUs) — the same glass tint
+     laid over the solid page background instead. Blur stays on >=768px. */
   .admin-glass {
-    background: var(--admin-glass);
+    background: linear-gradient(var(--admin-glass), var(--admin-glass)), var(--background);
     border-color: var(--admin-border);
-    -webkit-backdrop-filter: blur(20px) saturate(180%);
-    backdrop-filter: blur(20px) saturate(180%);
+  }
+  @media (min-width: 768px) {
+    .admin-glass {
+      background: var(--admin-glass);
+      -webkit-backdrop-filter: blur(20px) saturate(180%);
+      backdrop-filter: blur(20px) saturate(180%);
+    }
   }
 
   .admin-nav-link {
@@ -632,3 +639,12 @@ body {
 .zl[data-size="sm"][data-block]{min-height:160px}
 .zl[data-size="lg"] .zl-mark{width:clamp(160px,44vw,260px)}
 .zl[data-size="lg"][data-block]{min-height:100dvh}
+
+/* Long admin lists: the browser skips layout and paint for rows that are
+   off-screen (order cards, inbox rows, product cards). Plain CSS outside any
+   @layer so it is never purged. */
+.cv-row,
+[data-cv] {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 120px;
+}
