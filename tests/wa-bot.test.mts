@@ -571,8 +571,49 @@ test("no_reply: nothing sent, no fallback, run recorded as no_reply", async () =
   // An empty reply without the tool is still a failure.
   clock += 5000;
   const next = await inbound("؟");
-  modelSteps = [[text("")]];
+  modelSteps = [[text("")], [text("")], [text("")]];
   assert.equal((await runBot(next, deps)).outcome, "fallback");
+});
+
+test("empty reply: asked again (twice at most), the customer never sees the fallback text", async () => {
+  const m = await inbound("السلام عليكم");
+  modelSteps = [
+    [],
+    (params) => {
+      const last = params.messages.at(-1);
+      // The empty turn is not sent back; the reminder is inside the last message.
+      assert.notEqual(last?.role, "assistant");
+      assert.match(JSON.stringify(last?.content), /Your last turn had no text/);
+      return [];
+    },
+    (params) => {
+      assert.equal(JSON.stringify(params.messages).split("Your last turn had no text").length, 2);
+      return [text("وعليكم السلام، مرحباً بك")];
+    },
+  ];
+  assert.equal((await runBot(m, deps)).outcome, "replied");
+  assert.deepEqual(sent.map((s) => s.body), ["وعليكم السلام، مرحباً بك"]);
+  assert.equal((await conv(m.conversationId)).needs_attention, false);
+  const [run] = await runs();
+  assert.equal(run.model_calls, 3);
+  assert.deepEqual((run.tool_calls as Array<{ name: string }>).map((t) => t.name), ["empty_reply", "empty_reply"]);
+});
+
+test("empty reply after a tool: asked again with the tool results, the tool does not run twice", async () => {
+  const m = await inbound("ألغيت الطلب، كنت أسأل فقط");
+  modelSteps = [
+    [tool("notify_team", { reason: "العميل ألغى الطلب" })],
+    [],
+    (params) => {
+      const content = params.messages.at(-1)?.content as Anthropic.ContentBlockParam[];
+      assert.deepEqual(content.map((b) => b.type), ["tool_result", "text"]);
+      return [text("لا مشكلة")];
+    },
+  ];
+  assert.equal((await runBot(m, deps)).outcome, "replied");
+  assert.deepEqual(sent.map((s) => s.body), ["لا مشكلة"]);
+  const [run] = await runs();
+  assert.deepEqual((run.tool_calls as Array<{ name: string }>).map((t) => t.name), ["notify_team", "empty_reply"]);
 });
 
 test("no_reply is refused on the first reply: the model is told and answers", async () => {

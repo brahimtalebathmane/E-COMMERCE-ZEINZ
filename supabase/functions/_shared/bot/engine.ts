@@ -291,6 +291,21 @@ function mergeRuns(a: Conversation, b: Conversation): Conversation {
   };
 }
 
+/** Times the model is asked again when it ends its turn without any text. */
+export const EMPTY_REPLY_RETRIES = 2;
+const REPLY_REMINDER = "(Shop system, not the customer.) Your last turn had no text, so nothing was sent. Write the reply to the customer now, as text.";
+
+/** The reminder goes inside the last message: no extra turn, so the order of roles stays valid. */
+function withReplyReminder(messages: Anthropic.MessageParam[]): Anthropic.MessageParam[] {
+  const last = messages[messages.length - 1];
+  if (!last || last.role === "assistant") return messages;
+  const content =
+    typeof last.content === "string" ? `${last.content}\n\n${REPLY_REMINDER}` : [...last.content, { type: "text" as const, text: REPLY_REMINDER }];
+  // Asked a second time: the reminder is already there.
+  if (JSON.stringify(last.content).includes(REPLY_REMINDER)) return messages;
+  return [...messages.slice(0, -1), { ...last, content } as Anthropic.MessageParam];
+}
+
 /**
  * converse() + the check before sending: the reply is cleaned (WhatsApp bold,
  * blank lines); a reply that breaks a hard rule is sent back to the model once
@@ -302,8 +317,17 @@ export async function converseChecked(
   deps: Pick<BotDeps, "model" | "sleep" | "log">,
   check: ReplyCheck,
 ): Promise<Conversation> {
-  const first = await converse(params, tools, deps);
+  let first = await converse(params, tools, deps);
   const done = () => tools.effects.handoffReason || tools.effects.noReplyReason;
+  // The model sometimes ends its turn with thinking only and no text ("empty
+  // reply": 34 fallback texts from 2026-11-29 to 2026-12-21). Asked again.
+  for (let retry = 1; retry <= EMPTY_REPLY_RETRIES && !first.failed && !done() && !first.reply; retry += 1) {
+    deps.log("bot: empty reply, asking again", { retry });
+    tools.calls.push({ name: "empty_reply", input: { retry }, ok: false, result: "" });
+    // Without the empty turn: the same request, tool results included (no tool runs twice).
+    const asked = first.transcript ? first.transcript.slice(0, -1) : params.messages;
+    first = mergeRuns(first, await converse({ ...params, messages: withReplyReminder(asked) }, tools, deps));
+  }
   if (first.failed || done() || !first.reply) return { ...first, reply: cleanReply(first.reply) };
   const reply = cleanReply(first.reply);
   const problem = replyProblem(reply, check);
