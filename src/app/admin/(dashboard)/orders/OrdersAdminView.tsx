@@ -203,11 +203,13 @@ const DeliveryBadge = memo(function DeliveryBadge({
   deliveredAt?: string | null;
 }) {
   if (!state) {
-    return deliveredAt ? (
-      <AdminBadge hue="emerald" size="sm">
-        <span dir="ltr">🕒 {deliveredAt}</span>
+    // 124: the agent (or «بدون مندوب») on every order, also those never sent through dispatch.
+    return (
+      <AdminBadge hue={deliveredAt ? "emerald" : agent ? "sky" : "slate"} size="sm">
+        🛵 {agent ?? "بدون مندوب"}
+        {deliveredAt ? <span dir="ltr">{` · 🕒 ${deliveredAt}`}</span> : null}
       </AdminBadge>
-    ) : null;
+    );
   }
   const label = DELIVERY_STATE_LABEL[state] ?? state;
   const hue = state === "delivered" ? "emerald" : state === "cancelled" ? "red" : state === "offered" ? "amber" : "sky";

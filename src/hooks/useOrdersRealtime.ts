@@ -21,6 +21,42 @@ type Options = {
   countryId: string;
 };
 
+/**
+ * 124: the browser reads orders with the user's own session, where the embedded
+ * treasury_parties row is hidden from staff without treasury rights. The agent
+ * name comes from order_delivery_agent_names() (id + name, needs view_orders),
+ * read once and again only when an unknown agent shows up.
+ */
+let agentNames: Map<string, string> | null = null;
+let agentNamesPromise: Promise<Map<string, string>> | null = null;
+
+async function loadAgentNames(force: boolean): Promise<Map<string, string>> {
+  if (agentNames && !force) return agentNames;
+  if (!agentNamesPromise) {
+    agentNamesPromise = (async () => {
+      const { data, error } = await createClient().rpc("order_delivery_agent_names");
+      if (error) return agentNames ?? new Map<string, string>();
+      agentNames = new Map(((data ?? []) as Array<{ id: string; name: string }>).map((a) => [a.id, a.name]));
+      return agentNames;
+    })().finally(() => {
+      agentNamesPromise = null;
+    });
+  }
+  return agentNamesPromise;
+}
+
+export async function withAgentNames<T extends Pick<AdminOrderRow, "delivery_agent_id" | "treasury_parties">>(rows: T[]): Promise<T[]> {
+  const missing = rows.filter((r) => r.delivery_agent_id && !r.treasury_parties?.name);
+  if (!missing.length) return rows;
+  let names = await loadAgentNames(false);
+  if (missing.some((r) => !names.has(r.delivery_agent_id as string))) names = await loadAgentNames(true);
+  return rows.map((r) => {
+    if (!r.delivery_agent_id || r.treasury_parties?.name) return r;
+    const name = names.get(r.delivery_agent_id);
+    return name ? { ...r, treasury_parties: { name } } : r;
+  });
+}
+
 export async function fetchOrderById(id: string, countryId: string): Promise<AdminOrderRow | null> {
   const supabase = createClient();
   const { data, error } = await supabase
@@ -31,7 +67,7 @@ export async function fetchOrderById(id: string, countryId: string): Promise<Adm
     .is("deleted_at", null)
     .maybeSingle();
   if (error || !data) return null;
-  return data as unknown as AdminOrderRow;
+  return (await withAgentNames([data as unknown as AdminOrderRow]))[0] ?? null;
 }
 
 /**
@@ -130,7 +166,7 @@ export function useOrdersRealtime({ setRows, setActive, countryId }: Options) {
 
       if (error || !data?.length) return;
 
-      const incoming = data as unknown as AdminOrderRow[];
+      const incoming = await withAgentNames(data as unknown as AdminOrderRow[]);
       const byId = new Map(current.map((row) => [row.id, row]));
       const brandNew: string[] = [];
 
