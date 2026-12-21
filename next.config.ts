@@ -87,7 +87,10 @@ const nextConfig: NextConfig = {
           { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" },
           {
             key: "Permissions-Policy",
-            value: "camera=(), microphone=(), geolocation=(), interest-cohort=()",
+            // microphone=(self): the admin inbox records WhatsApp voice notes. Site-wide on
+            // purpose — a document keeps the policy of the first page loaded, and admin
+            // navigation is client-side, so an /admin-only header would not reach it.
+            value: "camera=(), microphone=(self), geolocation=(), interest-cohort=()",
           },
           { key: "X-DNS-Prefetch-Control", value: "on" },
           { key: "Content-Security-Policy-Report-Only", value: csp },

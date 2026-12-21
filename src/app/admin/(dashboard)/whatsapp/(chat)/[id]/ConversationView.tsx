@@ -446,8 +446,17 @@ export function ConversationView({
 
   const retry = useCallback(
     (clientId: string) => {
+      // Only a failed item, once: a double tap must not queue the same voice note twice.
       const p = pendingRef.current.find((x) => x.clientId === clientId);
-      if (p) queueRef.current = queueRef.current.then(() => runSend(p));
+      if (!p || p.state !== "failed") return;
+      const queued = { ...p, state: "sending" as const, error: null };
+      pendingRef.current = pendingRef.current.map((x) => (x.clientId === clientId ? queued : x));
+      patchPending(clientId, { state: "sending", error: null });
+      queueRef.current = queueRef.current.then(() => {
+        // Latest copy: an upload that already succeeded keeps its path, so it is not uploaded again.
+        const latest = pendingRef.current.find((x) => x.clientId === clientId);
+        return latest ? runSend(latest) : undefined;
+      });
     },
     [runSend],
   );

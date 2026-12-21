@@ -19,9 +19,41 @@ import {
 } from "@/components/admin/AdminIcons";
 import { formatDuration } from "@/lib/whatsapp-inbox/view";
 import { MAX_FILES, prepareFile, type PreparedFile } from "./chat-media";
-import { MIN_RECORD_SEC, useVoiceRecorder, voiceRecordingSupported, type RecordedVoice } from "./useVoiceRecorder";
+import { MIN_RECORD_SEC, MicError, useVoiceRecorder, voiceRecordingSupport, type RecordedVoice, type VoiceSupport } from "./useVoiceRecorder";
 
 const t = a.whatsappChat;
+
+/** One toast per cause; the original error is already logged by the recorder (console.error). */
+function showMicError(error: unknown) {
+  const code = error instanceof MicError ? error.code : "unavailable";
+  if (!(error instanceof MicError)) console.error("[voice] start failed:", (error as Error)?.name, (error as Error)?.message, error);
+  switch (code) {
+    case "denied":
+      toast.error(t.micDenied, { description: t.micDeniedHelp, duration: 15_000 });
+      break;
+    case "notfound":
+      toast.error(t.micNotFound);
+      break;
+    case "busy":
+      toast.error(t.micBusy, { duration: 8_000 });
+      break;
+    case "loader":
+      toast.error(t.micLoaderFailed, { duration: 8_000 });
+      break;
+    case "audio":
+      toast.error(t.micAudioFailed);
+      break;
+    default:
+      toast.error(t.micUnavailable);
+  }
+}
+
+function micUnsupportedMessage(support: VoiceSupport): string {
+  if (support.ok) return "";
+  if (support.reason === "insecure") return t.micInsecure;
+  if (support.reason === "policy") return t.micBlockedByPage;
+  return t.micUnsupported;
+}
 const MAX_LINES = 5;
 const TAP_MS = 300;
 const CANCEL_PX = 90;
@@ -75,7 +107,7 @@ function OpenComposer({ replyTo, onCancelReply, onSendText, onSendFiles, onSendV
   const [menuOpen, setMenuOpen] = useState(false);
   const [preparing, setPreparing] = useState(false);
   const [files, setFiles] = useState<PreparedFile[]>([]);
-  const [micSupported, setMicSupported] = useState(false);
+  const [micSupport, setMicSupport] = useState<VoiceSupport | null>(null);
   const [recMode, setRecMode] = useState<"none" | "hold" | "locked">("none");
   const [drag, setDrag] = useState({ x: 0, y: 0 });
   const [voice, setVoice] = useState<RecordedVoice | null>(null);
@@ -83,13 +115,22 @@ function OpenComposer({ replyTo, onCancelReply, onSendText, onSendFiles, onSendV
   const cameraRef = useRef<HTMLInputElement>(null);
   const galleryRef = useRef<HTMLInputElement>(null);
   const press = useRef({ x: 0, y: 0, at: 0, active: false });
+  /** True from the press until start() settles (permission prompt included). */
+  const startingRef = useRef(false);
   const desktopRef = useRef(false);
 
   const finishRecording = useRef<(send: boolean) => Promise<void>>(async () => undefined);
-  const recorder = useVoiceRecorder({ onMaxReached: () => void finishRecording.current(false).then(() => toast(t.recordMax)) });
+  const recorder = useVoiceRecorder({
+    onMaxReached: () => void finishRecording.current(false).then(() => toast(t.recordMax)),
+    // Incoming call / track ended: stop and keep what was recorded for the preview.
+    onInterrupted: () => {
+      press.current.active = false;
+      void finishRecording.current(false).then(() => toast(t.recordInterrupted));
+    },
+  });
 
   useEffect(() => {
-    setMicSupported(voiceRecordingSupported());
+    setMicSupport(voiceRecordingSupport());
     desktopRef.current = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
   }, []);
 
@@ -137,8 +178,14 @@ function OpenComposer({ replyTo, onCancelReply, onSendText, onSendFiles, onSendV
   finishRecording.current = async (sendNow: boolean) => {
     setRecMode("none");
     setDrag({ x: 0, y: 0 });
-    const rec = await recorder.stop();
-    if (!rec) return;
+    const res = await recorder.stop();
+    if (res.kind === "cancelled") return;
+    if (res.kind === "empty") {
+      recorder.reset();
+      toast.error(t.recordEmpty);
+      return;
+    }
+    const rec = res.voice;
     if (rec.durationSec < MIN_RECORD_SEC) {
       URL.revokeObjectURL(rec.url);
       recorder.reset();
@@ -162,39 +209,68 @@ function OpenComposer({ replyTo, onCancelReply, onSendText, onSendFiles, onSendV
   const recModeRef = useRef(recMode);
   recModeRef.current = recMode;
 
+  const startRecorder = async () => {
+    startingRef.current = true;
+    try {
+      await recorder.start(); // false: cancelled while starting, nothing to say
+    } catch (error) {
+      press.current.active = false;
+      setRecMode("none");
+      setDrag({ x: 0, y: 0 });
+      showMicError(error);
+    } finally {
+      startingRef.current = false;
+    }
+  };
+
   const onMicDown = async (e: React.PointerEvent<HTMLButtonElement>) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || recModeRef.current !== "none") return;
     e.preventDefault();
+    const btn = e.currentTarget;
+    const pointerId = e.pointerId;
+    // The same button stays mounted for the whole press; capture keeps its pointerup on touch.
+    try {
+      btn.setPointerCapture(pointerId);
+    } catch {
+      /* not capturable (synthetic event): the window listeners below still follow it */
+    }
     press.current = { x: e.clientX, y: e.clientY, at: Date.now(), active: true };
-    // The button is replaced by the recording bar: follow the finger on the window.
-    const move = (ev: PointerEvent) => moveRef.current(ev.clientX, ev.clientY);
+    const move = (ev: PointerEvent) => {
+      if (ev.pointerId === pointerId) moveRef.current(ev.clientX, ev.clientY);
+    };
     const cleanup = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", cancel);
+      try {
+        if (btn.hasPointerCapture(pointerId)) btn.releasePointerCapture(pointerId);
+      } catch {
+        /* button already gone */
+      }
     };
-    const up = () => {
+    const up = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
       cleanup();
       upRef.current();
     };
-    const cancel = () => {
+    const cancel = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
       cleanup();
-      if (press.current.active) {
-        press.current.active = false;
-        void cancelRecording();
+      if (!press.current.active) return;
+      press.current.active = false;
+      setDrag({ x: 0, y: 0 });
+      // The permission prompt steals the touch (pointercancel): keep going, hands-free.
+      if (startingRef.current || recorder.phase === "starting") {
+        setRecMode("locked");
+        return;
       }
+      void cancelRecording();
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", cancel);
     setRecMode("hold");
-    try {
-      await recorder.start();
-    } catch (error) {
-      press.current.active = false;
-      setRecMode("none");
-      toast.error((error as Error).message === "denied" ? t.micDenied : t.micUnavailable);
-    }
+    await startRecorder();
   };
 
   const onMicMove = (clientX: number, clientY: number) => {
@@ -217,7 +293,7 @@ function OpenComposer({ replyTo, onCancelReply, onSendText, onSendFiles, onSendV
     press.current.active = false;
     setDrag({ x: 0, y: 0 });
     // A tap (or a press while the permission prompt was open) keeps recording, hands-free.
-    if (Date.now() - press.current.at < TAP_MS || recorder.phase === "starting") {
+    if (Date.now() - press.current.at < TAP_MS || startingRef.current || recorder.phase === "starting") {
       setRecMode("locked");
       return;
     }
@@ -263,105 +339,101 @@ function OpenComposer({ replyTo, onCancelReply, onSendText, onSendFiles, onSendV
             recorder.reset();
           }}
         />
-      ) : recording ? (
-        <div className="flex min-h-[60px] items-center gap-2 px-2 py-2">
-          {recMode === "locked" ? (
-            <button type="button" onClick={() => void cancelRecording()} aria-label={t.recordCancel} className={`${iconBtn} text-[var(--danger)]`}>
-              <TrashIcon size={22} />
-            </button>
-          ) : null}
-          <span className={`h-2.5 w-2.5 shrink-0 rounded-full bg-[var(--danger)] ${recorder.phase === "recording" ? "wa-rec-dot" : ""}`} aria-hidden />
-          <span className="w-12 shrink-0 text-[15px] tabular-nums text-[var(--foreground)]" dir="ltr" aria-live="off">
-            {formatDuration(recorder.elapsed)}
-          </span>
-          {recMode === "hold" ? (
-            <span className="min-w-0 flex-1 truncate text-center text-[13px] text-[var(--muted)]" style={{ transform: `translateX(${drag.x}px)`, opacity: 1 - drag.x / (CANCEL_PX * 1.4) }}>
-              {t.slideCancel}
-            </span>
-          ) : (
-            <LiveWave level={recorder.level} paused={recorder.phase === "paused"} />
-          )}
-          {recMode === "locked" ? (
-            <>
-              <button
-                type="button"
-                onClick={() => (recorder.phase === "paused" ? recorder.resume() : void recorder.pause())}
-                aria-label={recorder.phase === "paused" ? t.recordResume : t.recordPause}
-                className={iconBtn}
-              >
-                {recorder.phase === "paused" ? <MicIcon size={22} className="text-[var(--danger)]" /> : <PauseIcon size={20} />}
-              </button>
-              <button type="button" onClick={() => void finishRecording.current(false)} aria-label={t.recordStop} className={iconBtn}>
-                <StopIcon size={18} />
-              </button>
-              <button
-                type="button"
-                onClick={() => void finishRecording.current(true)}
-                aria-label={t.recordSend}
-                className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[var(--chat-brand)] text-white"
-              >
-                <SendIcon size={22} className="-scale-x-100" />
-              </button>
-            </>
-          ) : (
-            <>
-              <span className="flex flex-col items-center text-[var(--muted)]" style={{ transform: `translateY(${drag.y}px)` }} aria-hidden>
-                <LockIcon size={18} />
-              </span>
-              <button
-                type="button"
-                aria-label={t.record}
-                className="flex h-14 w-14 shrink-0 scale-110 touch-none items-center justify-center rounded-full bg-[var(--chat-brand)] text-white"
-                style={{ transform: `translate(${drag.x}px, ${drag.y}px) scale(1.15)` }}
-                tabIndex={-1}
-              >
-                <MicIcon size={24} />
-              </button>
-            </>
-          )}
-        </div>
       ) : (
-        <div className="flex items-end gap-1 px-2 py-2">
-          <div className="relative">
-            <button type="button" onClick={() => setMenuOpen((v) => !v)} aria-label={t.attach} aria-expanded={menuOpen} className={iconBtn} disabled={preparing}>
-              <PaperclipIcon size={22} />
-            </button>
-            {menuOpen ? (
-              <>
-                <button type="button" className="fixed inset-0 z-10 cursor-default" aria-hidden tabIndex={-1} onClick={() => setMenuOpen(false)} />
-                <div role="menu" className="absolute bottom-12 start-0 z-20 w-52 overflow-hidden rounded-2xl bg-[var(--chat-panel)] py-1 shadow-xl ring-1 ring-[var(--chat-divider)]">
-                  <button type="button" role="menuitem" onClick={() => cameraRef.current?.click()} className="flex min-h-[48px] w-full items-center gap-3 px-4 text-[15px] hover:bg-[var(--chat-row-hover)]">
-                    <CameraIcon size={20} className="text-[var(--chat-brand)]" />
-                    {t.camera}
+        <div className={recording ? "flex min-h-[60px] items-center gap-2 px-2 py-2" : "flex items-end gap-1 px-2 py-2"}>
+          {recording ? (
+            <div key="rec" className="contents">
+              {recMode === "locked" ? (
+                <button type="button" onClick={() => void cancelRecording()} aria-label={t.recordCancel} className={`${iconBtn} text-[var(--danger)]`}>
+                  <TrashIcon size={22} />
+                </button>
+              ) : null}
+              <span className={`h-2.5 w-2.5 shrink-0 rounded-full bg-[var(--danger)] ${recorder.phase === "recording" ? "wa-rec-dot" : ""}`} aria-hidden />
+              <span className="w-12 shrink-0 text-[15px] tabular-nums text-[var(--foreground)]" dir="ltr" aria-live="off">
+                {formatDuration(recorder.elapsed)}
+              </span>
+              {recMode === "hold" ? (
+                <span className="min-w-0 flex-1 truncate text-center text-[13px] text-[var(--muted)]" style={{ transform: `translateX(${drag.x}px)`, opacity: 1 - drag.x / (CANCEL_PX * 1.4) }}>
+                  {t.slideCancel}
+                </span>
+              ) : (
+                <LiveWave level={recorder.level} paused={recorder.phase === "paused"} />
+              )}
+              {recMode === "locked" ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => (recorder.phase === "paused" ? recorder.resume() : void recorder.pause())}
+                    aria-label={recorder.phase === "paused" ? t.recordResume : t.recordPause}
+                    className={iconBtn}
+                    disabled={recorder.phase === "starting"}
+                  >
+                    {recorder.phase === "paused" ? <MicIcon size={22} className="text-[var(--danger)]" /> : <PauseIcon size={20} />}
                   </button>
-                  <button type="button" role="menuitem" onClick={() => galleryRef.current?.click()} className="flex min-h-[48px] w-full items-center gap-3 px-4 text-[15px] hover:bg-[var(--chat-row-hover)]">
-                    <ImageIcon size={20} className="text-[var(--chat-brand)]" />
-                    {t.gallery}
+                  <button type="button" onClick={() => void finishRecording.current(false)} aria-label={t.recordStop} className={iconBtn} disabled={recorder.phase === "starting"}>
+                    <StopIcon size={18} />
                   </button>
-                </div>
-              </>
-            ) : null}
-            <input ref={cameraRef} type="file" accept="image/*,video/*" capture="environment" className="hidden" onChange={(e) => void pickFiles(e.target.files)} />
-            <input ref={galleryRef} type="file" accept="image/*,video/*" multiple className="hidden" onChange={(e) => void pickFiles(e.target.files)} />
-          </div>
-          <textarea
-            ref={textareaRef}
-            rows={1}
-            dir="auto"
-            value={text}
-            placeholder={t.typeMessage}
-            aria-label={t.typeMessage}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey && desktopRef.current && !e.nativeEvent.isComposing) {
-                e.preventDefault();
-                send();
-              }
-            }}
-            className="min-h-[44px] min-w-0 flex-1 resize-none rounded-[22px] bg-[var(--chat-panel)] px-4 py-[10px] text-[16px] leading-[22px] text-[var(--foreground)] outline-none placeholder:text-[var(--muted)]"
-          />
-          {text.trim() || !micSupported ? (
+                  <button
+                    type="button"
+                    onClick={() => void finishRecording.current(true)}
+                    aria-label={t.recordSend}
+                    disabled={recorder.phase === "starting"}
+                    className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[var(--chat-brand)] text-white disabled:opacity-50"
+                  >
+                    <SendIcon size={22} className="-scale-x-100" />
+                  </button>
+                </>
+              ) : (
+                <span className="flex flex-col items-center text-[var(--muted)]" style={{ transform: `translateY(${drag.y}px)` }} aria-hidden>
+                  <LockIcon size={18} />
+                </span>
+              )}
+            </div>
+          ) : (
+            <div key="idle" className="contents">
+              <div className="relative">
+                <button type="button" onClick={() => setMenuOpen((v) => !v)} aria-label={t.attach} aria-expanded={menuOpen} className={iconBtn} disabled={preparing}>
+                  <PaperclipIcon size={22} />
+                </button>
+                {menuOpen ? (
+                  <>
+                    <button type="button" className="fixed inset-0 z-10 cursor-default" aria-hidden tabIndex={-1} onClick={() => setMenuOpen(false)} />
+                    <div role="menu" className="absolute bottom-12 start-0 z-20 w-52 overflow-hidden rounded-2xl bg-[var(--chat-panel)] py-1 shadow-xl ring-1 ring-[var(--chat-divider)]">
+                      <button type="button" role="menuitem" onClick={() => cameraRef.current?.click()} className="flex min-h-[48px] w-full items-center gap-3 px-4 text-[15px] hover:bg-[var(--chat-row-hover)]">
+                        <CameraIcon size={20} className="text-[var(--chat-brand)]" />
+                        {t.camera}
+                      </button>
+                      <button type="button" role="menuitem" onClick={() => galleryRef.current?.click()} className="flex min-h-[48px] w-full items-center gap-3 px-4 text-[15px] hover:bg-[var(--chat-row-hover)]">
+                        <ImageIcon size={20} className="text-[var(--chat-brand)]" />
+                        {t.gallery}
+                      </button>
+                    </div>
+                  </>
+                ) : null}
+                <input ref={cameraRef} type="file" accept="image/*,video/*" capture="environment" className="hidden" onChange={(e) => void pickFiles(e.target.files)} />
+                <input ref={galleryRef} type="file" accept="image/*,video/*" multiple className="hidden" onChange={(e) => void pickFiles(e.target.files)} />
+              </div>
+              <textarea
+                ref={textareaRef}
+                rows={1}
+                dir="auto"
+                value={text}
+                placeholder={t.typeMessage}
+                aria-label={t.typeMessage}
+                onChange={(e) => setText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey && desktopRef.current && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    send();
+                  }
+                }}
+                className="min-h-[44px] min-w-0 flex-1 resize-none rounded-[22px] bg-[var(--chat-panel)] px-4 py-[10px] text-[16px] leading-[22px] text-[var(--foreground)] outline-none placeholder:text-[var(--muted)]"
+              />
+            </div>
+          )}
+          {recording && recMode === "locked" ? null : !recording && (text.trim() || !micSupport) ? (
             <button
+              key="send"
               type="button"
               onClick={send}
               disabled={!text.trim()}
@@ -370,25 +442,44 @@ function OpenComposer({ replyTo, onCancelReply, onSendText, onSendFiles, onSendV
             >
               <SendIcon size={22} className="-scale-x-100" />
             </button>
-          ) : (
+          ) : !recording && micSupport && !micSupport.ok ? (
+            // Shown (not hidden) so staff learn why recording is not available here.
             <button
+              key="mic-off"
               type="button"
               aria-label={t.record}
-              className="flex h-11 w-11 shrink-0 touch-none items-center justify-center rounded-full bg-[var(--chat-brand)] text-white"
+              aria-disabled
+              title={micUnsupportedMessage(micSupport)}
+              onClick={() => toast.error(micUnsupportedMessage(micSupport), { duration: 8_000 })}
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--fill)] text-[var(--muted)] opacity-60"
+            >
+              <MicIcon size={22} />
+            </button>
+          ) : (
+            // Same element from the press to the release: replacing it mid-press loses pointerup on phones.
+            <button
+              key="mic"
+              type="button"
+              aria-label={t.record}
+              className={
+                recording
+                  ? "flex h-14 w-14 shrink-0 touch-none select-none items-center justify-center rounded-full bg-[var(--chat-brand)] text-white"
+                  : "flex h-11 w-11 shrink-0 touch-none select-none items-center justify-center rounded-full bg-[var(--chat-brand)] text-white"
+              }
+              style={recording ? { transform: `translate(${drag.x}px, ${drag.y}px) scale(1.15)`, WebkitTouchCallout: "none" } : { WebkitTouchCallout: "none" }}
+              tabIndex={recording ? -1 : 0}
               onPointerDown={(e) => void onMicDown(e)}
               onContextMenu={(e) => e.preventDefault()}
               onKeyDown={(e) => {
+                if (recModeRef.current !== "none") return;
                 if (e.key === "Enter" || e.key === " ") {
                   e.preventDefault();
                   setRecMode("locked");
-                  void recorder.start().catch((error: Error) => {
-                    setRecMode("none");
-                    toast.error(error.message === "denied" ? t.micDenied : t.micUnavailable);
-                  });
+                  void startRecorder();
                 }
               }}
             >
-              <MicIcon size={22} />
+              <MicIcon size={recording ? 24 : 22} />
             </button>
           )}
         </div>
