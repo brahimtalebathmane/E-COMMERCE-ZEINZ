@@ -8,6 +8,7 @@ import { WhatsAppTabs } from "../WhatsAppTabs";
 import { AgentsEditor } from "./AgentsEditor";
 import { DELIVERY_STATE_LABEL } from "../../orders/OrderAutomationPanel";
 import { enforceAdminRoute } from "@/lib/auth/route-guard";
+import { CANCEL_PERIODS, parseCancelPeriod, type AgentCancelStats } from "@/lib/automation/cancel-rate";
 
 export const dynamic = "force-dynamic";
 
@@ -37,6 +38,7 @@ export default async function AgentsPage({ searchParams }: { searchParams: Promi
   await assertAnyPermission([PERMISSIONS.manage_whatsapp_bot, PERMISSIONS.manage_treasury]);
   const sp = await searchParams;
   const filter = typeof sp.f === "string" ? sp.f : "";
+  const period = parseCancelPeriod(sp.period);
   const supabase = createServiceClient();
   let board = supabase
     .from("orders")
@@ -50,14 +52,24 @@ export default async function AgentsPage({ searchParams }: { searchParams: Promi
   else if (filter === "postponed" || filter === "no_answer") board = board.eq("delivery_state", filter);
   else board = board.in("delivery_state", ["offered", "accepted", "no_answer", "postponed"]);
 
-  const [agentsRes, boardRes] = await Promise.all([
+  const [agentsRes, boardRes, statsRes] = await Promise.all([
     supabase
       .from("treasury_parties")
       .select("id, name, phone, whatsapp_phone, default_delivery_fee, is_available, available_since, dispatch_enabled, is_active, is_default_delivery_agent, delivery_languages")
       .eq("type", "delivery_agent")
       .order("name"),
     board,
+    supabase.rpc("delivery_agent_cancel_stats", { p_period: period }),
   ]);
+  const statsByAgent: Record<string, AgentCancelStats> = {};
+  for (const s of (statsRes.data ?? []) as AgentCancelStats[]) statsByAgent[s.agent_id] = s;
+  const linkFor = (params: { f?: string; period?: string }) => {
+    const q = new URLSearchParams();
+    if (params.f) q.set("f", params.f);
+    if (params.period && params.period !== "all") q.set("period", params.period);
+    const qs = q.toString();
+    return qs ? `/admin/whatsapp/agents?${qs}` : "/admin/whatsapp/agents";
+  };
   const agents = (agentsRes.data ?? []) as AgentRow[];
   const rows = (boardRes.data ?? []) as unknown as BoardRow[];
 
@@ -73,7 +85,25 @@ export default async function AgentsPage({ searchParams }: { searchParams: Promi
           <p className="text-sm text-[var(--danger)]">تعذّر تحميل المندوبين: {agentsRes.error.message}</p>
         </AdminCard>
       ) : (
-        <AgentsEditor agents={agents.map((a) => ({ ...a, default_delivery_fee: a.default_delivery_fee === null ? null : Number(a.default_delivery_fee) }))} />
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-semibold">معدل الإلغاء:</span>
+            {CANCEL_PERIODS.map((p) => (
+              <Link
+                key={p.key}
+                href={linkFor({ f: filter, period: p.key })}
+                aria-current={period === p.key ? "page" : undefined}
+                className={`rounded-xl px-3 py-1.5 text-xs font-semibold ${period === p.key ? "bg-[var(--foreground)] text-[var(--background)]" : "bg-[var(--fill)]"}`}
+              >
+                {p.label}
+              </Link>
+            ))}
+            {statsRes.error ? <span className="text-xs text-[var(--danger)]">تعذّر حساب معدل الإلغاء: {statsRes.error.message}</span> : null}
+          </div>
+          <AgentsEditor
+            stats={statsRes.error ? null : statsByAgent} agents={agents.map((a) => ({ ...a, default_delivery_fee: a.default_delivery_fee === null ? null : Number(a.default_delivery_fee) }))}
+          />
+        </>
       )}
 
       <AdminCard>
@@ -82,7 +112,7 @@ export default async function AgentsPage({ searchParams }: { searchParams: Promi
           {FILTERS.map((f) => (
             <Link
               key={f.key}
-              href={f.key ? `/admin/whatsapp/agents?f=${f.key}` : "/admin/whatsapp/agents"}
+              href={linkFor({ f: f.key, period })}
               aria-current={filter === f.key ? "page" : undefined}
               className={`rounded-xl px-3 py-1.5 text-xs font-semibold ${filter === f.key ? "bg-[var(--foreground)] text-[var(--background)]" : "bg-[var(--fill)]"}`}
             >

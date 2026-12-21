@@ -214,7 +214,7 @@ const DeliveryBadge = memo(function DeliveryBadge({
   return (
     <AdminBadge hue={hue} size="sm">
       🛵 {label}
-      {agent ? ` — ${agent}` : ""}
+      {` — ${agent ?? "بدون مندوب"}`}
       {state === "delivered" && deliveredAt ? <span dir="ltr">{` · ${deliveredAt}`}</span> : null}
     </AdminBadge>
   );
@@ -782,25 +782,7 @@ export function OrdersAdminView({
 
   function patchOrder(
     orderId: string,
-    patch: Partial<
-      Pick<
-        AdminOrderRow,
-        | "status"
-        | "meta_lead_sent"
-        | "meta_purchase_sent"
-        | "meta_cancel_sent"
-        | "delivery_cost"
-        | "note"
-        | "quantity"
-        | "total_price"
-        | "ordered_at"
-        | "delivery_state"
-        | "delivery_agent_id"
-        | "treasury_parties"
-        | "customer_language"
-        | "uncollected"
-      >
-    >,
+    patch: Partial<AdminOrderRow>,
   ) {
     setRows((prev) => prev.map((row) => (row.id === orderId ? { ...row, ...patch } : row)));
     setActive((prev) => (prev && prev.id === orderId ? { ...prev, ...patch } : prev));

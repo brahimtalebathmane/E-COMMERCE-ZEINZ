@@ -13,6 +13,7 @@ import { useAdminAccess, useHasPermission } from "@/components/admin/AdminPermis
 import {
   canChangeOrderStatus,
   canEditOrderDetails,
+  canEditWholeOrder,
   PERMISSIONS,
 } from "@/lib/auth/permissions";
 import {
@@ -22,6 +23,8 @@ import {
 } from "./actions";
 import { OrderAutomationPanel } from "./OrderAutomationPanel";
 import { OrderInvoicePanel } from "./OrderInvoicePanel";
+import { OrderEditDialog } from "./OrderEditDialog";
+import { OrderHistoryPanel } from "./OrderHistoryPanel";
 import { canCollect, CollectButton } from "./CollectionDialog";
 import { AdminBadge } from "@/components/admin/ui";
 import { WaLinkButtons } from "../whatsapp/WaLinkButtons";
@@ -33,24 +36,7 @@ type Props = {
   onDeleted: (orderId: string) => void;
   onOrderUpdated: (
     orderId: string,
-    patch: Partial<
-      Pick<
-        AdminOrderRow,
-        | "status"
-        | "meta_lead_sent"
-        | "meta_purchase_sent"
-        | "meta_cancel_sent"
-        | "delivery_cost"
-        | "quantity"
-        | "total_price"
-        | "ordered_at"
-        | "delivery_state"
-        | "delivery_agent_id"
-        | "treasury_parties"
-        | "customer_language"
-        | "uncollected"
-      >
-    >,
+    patch: Partial<AdminOrderRow>,
   ) => void;
   /** 116: opens the collection dialog (absent: no permission, or not the local market). */
   onCollect?: (orderId: string) => void;
@@ -408,24 +394,7 @@ type SectionsProps = {
   onDeleted: (orderId: string) => void;
   onOrderUpdated: (
     orderId: string,
-    patch: Partial<
-      Pick<
-        AdminOrderRow,
-        | "status"
-        | "meta_lead_sent"
-        | "meta_purchase_sent"
-        | "meta_cancel_sent"
-        | "delivery_cost"
-        | "quantity"
-        | "total_price"
-        | "ordered_at"
-        | "delivery_state"
-        | "delivery_agent_id"
-        | "treasury_parties"
-        | "customer_language"
-        | "uncollected"
-      >
-    >,
+    patch: Partial<AdminOrderRow>,
   ) => void;
   onCollect?: (orderId: string) => void;
 };
@@ -452,6 +421,10 @@ function OrderDetailSections({
   const access = useAdminAccess();
   const canDeleteOrders = useHasPermission(PERMISSIONS.cancel_orders);
   const canEditStatus = canEditOrderDetails(access);
+  const canEditOrder = canEditWholeOrder(access);
+  const [editing, setEditing] = useState(false);
+  // Remounts the history (and the automation panel) after an edit so they reload.
+  const [editVersion, setEditVersion] = useState(0);
   const product = normalizeProduct(order?.products);
   const dateStr = formatDetailDate(order?.ordered_at);
   const [metaRetrying, setMetaRetrying] = useState<MetaRetryKind | null>(null);
@@ -480,6 +453,30 @@ function OrderDetailSections({
 
   return (
     <div className="space-y-6">
+      {canEditOrder ? (
+        <button
+          type="button"
+          onClick={() => setEditing(true)}
+          className="min-h-[44px] w-full rounded-xl border border-[var(--accent)] bg-[var(--accent)] px-4 py-2 text-sm font-semibold text-white transition hover:opacity-90"
+        >
+          ✏️ تعديل الطلب
+        </button>
+      ) : null}
+      {editing ? (
+        <OrderEditDialog
+          orderId={order.id}
+          onClose={() => setEditing(false)}
+          onSaved={(row, groupOrderIds) => {
+            if (row) {
+              onOrderUpdated(order.id, { ...row, wa_conversations: order.wa_conversations, uncollected: order.uncollected });
+              for (const id of groupOrderIds) {
+                onOrderUpdated(id, { customer_name: row.customer_name, phone: row.phone, customer_language: row.customer_language });
+              }
+            }
+            setEditVersion((v) => v + 1);
+          }}
+        />
+      ) : null}
       <section>
         <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">
           {a.orders.sectionMeta}
@@ -504,6 +501,10 @@ function OrderDetailSections({
             <dd className="break-all" dir="ltr">
               {order?.phone ?? "—"}
             </dd>
+          </div>
+          <div className="flex flex-col gap-0.5 sm:flex-row sm:justify-between sm:gap-4">
+            <dt className="text-[var(--muted)]">مندوب التوصيل</dt>
+            <dd className="break-words">{order?.treasury_parties?.name ?? "بدون مندوب"}</dd>
           </div>
           {order?.wa_conversations?.wa_id ? (
             <div className="flex justify-end">
@@ -639,6 +640,8 @@ function OrderDetailSections({
         </ul>
       </section>
 
+      <OrderHistoryPanel key={`history-${order.id}-${order.status}-${editVersion}`} orderId={order.id} />
+
       {/* 118: hides itself where the invoice does not apply. Reloads when the status or the answer changes. */}
       <OrderInvoicePanel key={`invoice-${order.id}-${order.status}-${order.feedback_status ?? ""}`} orderId={order.id} />
 
@@ -735,7 +738,7 @@ function OrderDetailSections({
         <div className="mt-3 border-t border-[var(--accent-muted)] pt-3">
           <OrderAutomationPanel
             // Reloads after a delivery / collection (payment and delivery state).
-            key={`${order.id}-${order.status}-${order.uncollected === true}`}
+            key={`${order.id}-${order.status}-${order.uncollected === true}-${editVersion}`}
             orderId={order.id}
             onPriceSaved={(total) => onOrderUpdated(order.id, { total_price: total })}
             onResent={() => onOrderUpdated(order.id, { delivery_state: "offered", delivery_agent_id: null, treasury_parties: null })}

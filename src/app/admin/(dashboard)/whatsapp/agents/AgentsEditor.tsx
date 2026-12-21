@@ -6,9 +6,11 @@ import { toast } from "sonner";
 import { AdminBadge, AdminButton, AdminCard } from "@/components/admin/ui";
 import type { AgentRow } from "@/lib/automation/agents";
 import { agentLanguages, DELIVERY_LANGUAGES, LANGUAGE_LABEL, type DeliveryLanguage } from "@/lib/automation/logic";
+import type { AgentCancelStats } from "@/lib/automation/cancel-rate";
 import { setAgentAvailableAction, updateAgentAction } from "./actions";
+import { AgentCancelRate } from "./AgentCancelRate";
 
-function AgentCard({ agent }: { agent: AgentRow }) {
+function AgentCard({ agent, stats }: { agent: AgentRow; stats: AgentCancelStats | null | undefined }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [phone, setPhone] = useState(agent.whatsapp_phone ? `+${agent.whatsapp_phone}` : "");
@@ -53,7 +55,8 @@ function AgentCard({ agent }: { agent: AgentRow }) {
           </AdminBadge>
         ))}
       </div>
-      <div className="grid gap-3 sm:grid-cols-3">
+      {stats === undefined ? null : <AgentCancelRate stats={stats} />}
+      <div className="mt-3 grid gap-3 sm:grid-cols-3">
         <label className="block space-y-1 text-xs font-semibold">
           رقم واتساب
           <input dir="ltr" className={input} value={phone} placeholder="+222…" onChange={(e) => setPhone(e.target.value)} disabled={pending} />
@@ -94,7 +97,7 @@ function AgentCard({ agent }: { agent: AgentRow }) {
   );
 }
 
-export function AgentsEditor({ agents }: { agents: AgentRow[] }) {
+export function AgentsEditor({ agents, stats }: { agents: AgentRow[]; stats: Record<string, AgentCancelStats> | null }) {
   if (!agents.length) {
     return (
       <AdminCard>
@@ -105,7 +108,7 @@ export function AgentsEditor({ agents }: { agents: AgentRow[] }) {
   return (
     <div className="space-y-3">
       {agents.map((a) => (
-        <AgentCard key={a.id} agent={a} />
+        <AgentCard key={a.id} agent={a} stats={stats ? (stats[a.id] ?? null) : undefined} />
       ))}
     </div>
   );

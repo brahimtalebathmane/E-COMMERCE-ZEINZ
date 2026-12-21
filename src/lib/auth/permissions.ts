@@ -141,6 +141,12 @@ export function canEditOrderDetails(access: Pick<AdminAccess, "isOwner" | "permi
   );
 }
 
+/** 124: «تعديل الطلب» — the owner, or staff with view_orders AND confirm_orders (as order_admin_edit checks). */
+export function canEditWholeOrder(access: Pick<AdminAccess, "isOwner" | "permissions">): boolean {
+  if (access.isOwner) return true;
+  return access.permissions.includes(PERMISSIONS.view_orders) && access.permissions.includes(PERMISSIONS.confirm_orders);
+}
+
 export type PermissionMeta = {
   key: PermissionKey;
   labelAr: string;

@@ -1,0 +1,517 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { assertAdminUser, assertPermission, AuthError } from "@/lib/auth/admin";
+import { canEditWholeOrder, PERMISSIONS } from "@/lib/auth/permissions";
+import { createServiceClient } from "@/lib/supabase/service";
+import { agentHeader, detailsText, mayAutoSend, readSettings, type AgentOrder } from "@/lib/automation/logic";
+import { sendWhatsApp } from "@/lib/whatsapp/wa-send-client";
+import { ADMIN_ORDER_SELECT } from "./queries";
+import type { AdminOrderRow } from "./types";
+
+/**
+ * 124 — «تعديل الطلب»: every field of a registered order, in any status.
+ * The write is one database call (order_admin_edit: one transaction, the row
+ * locked, permission checked again from profiles, refused when the order
+ * changed since the form opened). Here: the form data, the Arabic messages and
+ * the single WhatsApp message to the agent afterwards.
+ */
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+type Result<T> = { ok: true; data: T } | { ok: false; error: string };
+
+export type OrderEditUpsell = { name_ar: string; unit_price: number; quantity: number; product_id?: string | null; [k: string]: unknown };
+
+export type OrderEditValues = {
+  customerName: string;
+  phone: string;
+  productId: string;
+  quantity: number;
+  upsellItems: OrderEditUpsell[];
+  totalPrice: number;
+  deliveryArea: string;
+  deliveryAddress: string;
+  isInterior: boolean;
+  wilaya: string;
+  moughataa: string;
+  company: string;
+  stationFee: number | null;
+  deliveryCost: number | null;
+  agentId: string | null;
+  language: "ar" | "fr";
+  note: string;
+};
+
+export type OrderEditData = {
+  updatedAt: string;
+  status: string;
+  values: OrderEditValues;
+  products: Array<{ id: string; name: string; price: number; interiorTransportFee: number }>;
+  /** product_quantity_prices: `${productId}:${quantity}` → total. */
+  quantityOffers: Record<string, number>;
+  agents: Array<{ id: string; name: string; active: boolean }>;
+  companies: Array<{ wilaya: string; name: string }>;
+  groupCount: number;
+  settled: boolean;
+  collected: boolean;
+  invoiceSent: boolean;
+};
+
+function fail(error: unknown, fallback: string): { ok: false; error: string } {
+  return { ok: false, error: error instanceof Error ? error.message : fallback };
+}
+
+async function assertCanEdit() {
+  const session = await assertAdminUser();
+  if (!canEditWholeOrder(session.access)) throw new AuthError(403, "تعديل الطلب يحتاج صلاحيتي عرض الطلبات وتأكيدها.");
+  return session;
+}
+
+const num = (v: unknown): number | null => (v === null || v === undefined || v === "" ? null : Number(v));
+
+/** Everything the edit form needs, read fresh (updated_at is the version the save is checked against). */
+export async function loadOrderEditAction(orderId: string): Promise<Result<OrderEditData>> {
+  try {
+    if (!UUID.test(orderId)) return { ok: false, error: "طلب غير صالح." };
+    await assertCanEdit();
+    const supabase = createServiceClient();
+    const { data: o, error } = await supabase.from("orders").select("*").eq("id", orderId).is("deleted_at", null).maybeSingle();
+    if (error || !o) return { ok: false, error: error?.message ?? "الطلب غير موجود." };
+    const row = o as Record<string, unknown>;
+    const country = row.country_id as string;
+    const [products, agents, companies, group, settled, collected] = await Promise.all([
+      supabase
+        .from("products")
+        .select("id, name_ar, price, discount_price, interior_transport_fee")
+        .eq("country_id", country)
+        .order("name_ar"),
+      supabase.from("treasury_parties").select("id, name, is_active").eq("type", "delivery_agent").eq("country_id", country).order("name"),
+      supabase.from("transport_companies").select("wilaya, name_ar, sort_order").eq("is_active", true).order("wilaya").order("sort_order"),
+      row.manual_sale_group_id
+        ? supabase
+            .from("orders")
+            .select("id", { count: "exact", head: true })
+            .eq("manual_sale_group_id", row.manual_sale_group_id as string)
+            .is("deleted_at", null)
+        : Promise.resolve({ count: 1 }),
+      supabase.from("treasury_settlement_orders").select("order_id", { count: "exact", head: true }).eq("order_id", orderId).eq("voided", false),
+      supabase
+        .from("treasury_transactions")
+        .select("id", { count: "exact", head: true })
+        .eq("order_id", orderId)
+        .eq("kind", "collection")
+        .is("reverses_id", null)
+        .is("deleted_at", null)
+        .is("collection_voided_at", null),
+    ]);
+    if (products.error) return { ok: false, error: products.error.message };
+    const productRows = (products.data ?? []) as Array<{ id: string; name_ar: string; price: number; discount_price: number | null; interior_transport_fee: number | null }>;
+    const ids = productRows.map((p) => p.id);
+    const offers: Record<string, number> = {};
+    if (ids.length) {
+      const { data } = await supabase.from("product_quantity_prices").select("product_id, quantity, total_price").in("product_id", ids);
+      for (const r of (data ?? []) as Array<{ product_id: string; quantity: number; total_price: number }>) {
+        const t = Number(r.total_price);
+        if (Number.isFinite(t) && t > 0) offers[`${r.product_id}:${Number(r.quantity)}`] = t;
+      }
+    }
+    const agentId = (row.delivery_agent_id as string | null) ?? null;
+    const upsell = Array.isArray(row.upsell_items) ? (row.upsell_items as OrderEditUpsell[]) : [];
+    const interior =
+      row.is_interior === true || !!String(row.delivery_wilaya ?? "").trim() || !!String(row.transport_company ?? "").trim();
+    return {
+      ok: true,
+      data: {
+        updatedAt: String(row.updated_at),
+        status: String(row.status),
+        values: {
+          customerName: String(row.customer_name ?? ""),
+          phone: String(row.phone ?? ""),
+          productId: String(row.product_id),
+          quantity: Number(row.quantity ?? 1),
+          upsellItems: upsell.map((i) => ({ ...i, name_ar: String(i.name_ar ?? ""), unit_price: Number(i.unit_price ?? 0), quantity: Number(i.quantity ?? 1) })),
+          totalPrice: Number(row.total_price),
+          deliveryArea: String(row.delivery_area ?? ""),
+          deliveryAddress: String(row.delivery_address ?? ""),
+          isInterior: interior,
+          wilaya: String(row.delivery_wilaya ?? ""),
+          moughataa: String(row.delivery_moughataa ?? ""),
+          company: String(row.transport_company ?? ""),
+          stationFee: num(row.station_fee),
+          deliveryCost: num(row.delivery_cost),
+          agentId,
+          language: row.customer_language === "fr" ? "fr" : "ar",
+          note: String(row.note ?? ""),
+        },
+        products: productRows.map((p) => ({
+          id: p.id,
+          name: p.name_ar,
+          price: Number(p.discount_price ?? p.price),
+          interiorTransportFee: Number(p.interior_transport_fee ?? 0),
+        })),
+        quantityOffers: offers,
+        agents: ((agents.data ?? []) as Array<{ id: string; name: string; is_active: boolean }>)
+          .filter((a) => a.is_active || a.id === agentId)
+          .map((a) => ({ id: a.id, name: a.name, active: a.is_active })),
+        companies: ((companies.data ?? []) as Array<{ wilaya: string; name_ar: string }>).map((c) => ({ wilaya: String(c.wilaya), name: String(c.name_ar) })),
+        groupCount: Number((group as { count?: number | null }).count ?? 1),
+        settled: Number(settled.count ?? 0) > 0,
+        collected: Number(collected.count ?? 0) > 0,
+        invoiceSent: !!row.invoice_sent_at,
+      },
+    };
+  } catch (error) {
+    return fail(error, "تعذّر تحميل الطلب.");
+  }
+}
+
+const ERRORS: Record<string, string> = {
+  forbidden: "ليست لديك صلاحية تعديل الطلب.",
+  order_not_found: "الطلب غير موجود أو محذوف.",
+  stale: "تغيّر الطلب منذ فتحت النموذج. حدّث النموذج ثم أعد التعديل.",
+  invalid_patch: "بيانات التعديل غير صالحة.",
+  invalid_language: "لغة الزبون غير صالحة.",
+  product_not_found: "المنتج غير موجود.",
+  product_other_country: "المنتج من دولة أخرى. اختر منتجاً من نفس الدولة.",
+  invalid_quantity: "الكمية يجب أن تكون رقماً صحيحاً من 1 إلى 1000.",
+  invalid_upsell: "المنتجات الإضافية غير صالحة (السعر والكمية).",
+  invalid_amount: "السعر الإجمالي يجب أن يكون أكبر من صفر.",
+  invalid_station_fee: "رسوم المحطة لا تكون سالبة.",
+  invalid_delivery_cost: "تكلفة التوصيل لا تكون سالبة.",
+  interior_fields_required: "طلب الداخل يحتاج الولاية والمقاطعة وشركة النقل.",
+  order_already_settled: "لا يمكن تغيير المندوب: الطلب تمت تسويته في الخزينة مع المندوب الحالي. ألغِ التسوية أولاً من الخزينة إن لزم.",
+  bad_agent: "المندوب المختار ليس مندوب توصيل في هذه الدولة.",
+};
+
+export type OrderEditPatch = Partial<{
+  customer_name: string;
+  phone: string;
+  product_id: string;
+  quantity: number;
+  upsell_items: OrderEditUpsell[];
+  total_price: number;
+  delivery_area: string;
+  delivery_address: string;
+  is_interior: boolean;
+  delivery_wilaya: string;
+  delivery_moughataa: string;
+  transport_company: string;
+  station_fee: number | null;
+  delivery_cost: number | null;
+  delivery_agent_id: string | null;
+  customer_language: "ar" | "fr";
+  note: string;
+}>;
+
+const KEYS: Array<keyof OrderEditPatch> = [
+  "customer_name", "phone", "product_id", "quantity", "upsell_items", "total_price", "delivery_area", "delivery_address",
+  "is_interior", "delivery_wilaya", "delivery_moughataa", "transport_company", "station_fee", "delivery_cost",
+  "delivery_agent_id", "customer_language", "note",
+];
+
+/** Keeps only known keys with values of the right shape; the database checks them again. */
+function cleanPatch(input: OrderEditPatch): OrderEditPatch | string {
+  const out: Record<string, unknown> = {};
+  for (const k of KEYS) {
+    if (!(k in input)) continue;
+    const v = (input as Record<string, unknown>)[k];
+    switch (k) {
+      case "product_id":
+        if (typeof v !== "string" || !UUID.test(v)) return "المنتج غير صالح.";
+        out[k] = v;
+        break;
+      case "delivery_agent_id":
+        if (v !== null && (typeof v !== "string" || !UUID.test(v))) return "المندوب غير صالح.";
+        out[k] = v;
+        break;
+      case "quantity":
+        if (typeof v !== "number" || !Number.isInteger(v) || v < 1 || v > 1000) return ERRORS.invalid_quantity;
+        out[k] = v;
+        break;
+      case "total_price":
+        if (typeof v !== "number" || !Number.isFinite(v) || v <= 0) return ERRORS.invalid_amount;
+        out[k] = Math.round(v * 100) / 100;
+        break;
+      case "station_fee":
+      case "delivery_cost":
+        if (v !== null && (typeof v !== "number" || !Number.isFinite(v) || v < 0)) return k === "station_fee" ? ERRORS.invalid_station_fee : ERRORS.invalid_delivery_cost;
+        out[k] = v;
+        break;
+      case "is_interior":
+        if (typeof v !== "boolean") return "اختر نواكشوط أو الداخل.";
+        out[k] = v;
+        break;
+      case "customer_language":
+        if (v !== "ar" && v !== "fr") return ERRORS.invalid_language;
+        out[k] = v;
+        break;
+      case "upsell_items": {
+        if (!Array.isArray(v) || v.length > 20) return ERRORS.invalid_upsell;
+        const items = [];
+        for (const raw of v as OrderEditUpsell[]) {
+          const unit = Number(raw?.unit_price);
+          const qty = Number(raw?.quantity ?? 1);
+          const name = String(raw?.name_ar ?? "").trim().slice(0, 120);
+          if (!name || !Number.isFinite(unit) || unit < 0 || !Number.isInteger(qty) || qty < 1) return ERRORS.invalid_upsell;
+          items.push({ ...raw, name_ar: name, unit_price: unit, quantity: qty });
+        }
+        out[k] = items;
+        break;
+      }
+      default:
+        if (typeof v !== "string") return "بيانات غير صالحة.";
+        out[k] = v.slice(0, k === "note" ? 2000 : 300);
+    }
+  }
+  return out as OrderEditPatch;
+}
+
+export type OrderEditSaved = {
+  updatedAt: string;
+  notices: string[];
+  /** The order as the list shows it (null if it could not be read back). */
+  row: AdminOrderRow | null;
+  /** Other orders of the same WhatsApp sale that got the customer / address fields. */
+  groupOrderIds: string[];
+};
+
+export async function saveOrderEditAction(orderId: string, expectedUpdatedAt: string, input: OrderEditPatch): Promise<Result<OrderEditSaved>> {
+  try {
+    if (!UUID.test(orderId)) return { ok: false, error: "طلب غير صالح." };
+    if (typeof expectedUpdatedAt !== "string" || !expectedUpdatedAt) return { ok: false, error: ERRORS.stale };
+    const session = await assertCanEdit();
+    const patch = cleanPatch(input ?? {});
+    if (typeof patch === "string") return { ok: false, error: patch };
+    const supabase = createServiceClient();
+    const { data, error } = await supabase.rpc("order_admin_edit", {
+      p_order: orderId,
+      p_user: session.access.userId,
+      p_expected_updated_at: expectedUpdatedAt,
+      p_patch: patch,
+    });
+    if (error) return { ok: false, error: error.message.includes("order_already_settled") ? ERRORS.order_already_settled : error.message };
+    const r = (data ?? {}) as Record<string, unknown>;
+    if (r.ok !== true) return { ok: false, error: ERRORS[String(r.error)] ?? String(r.error ?? "تعذّر الحفظ.") };
+
+    const notices: string[] = [];
+    if (r.unchanged === true) {
+      notices.push("لا يوجد تغيير لحفظه.");
+    } else {
+      const warnings = Array.isArray(r.warnings) ? (r.warnings as string[]) : [];
+      if (warnings.includes("settled_unchanged")) notices.push("الطلب مسوّى في الخزينة: حُفظ السعر الجديد، والتسوية السابقة لم تتغير.");
+      if (r.collection_corrected === true) notices.push("صُحّح التحصيل في الخزينة: قيد عكسي وقيد جديد في نفس الحساب.");
+      const groupIds = Array.isArray(r.group_order_ids) ? (r.group_order_ids as string[]) : [];
+      if (groupIds.length) notices.push(`طُبّقت بيانات الزبون والعنوان على ${groupIds.length} طلب آخر من نفس البيع.`);
+      if (r.invoice_sent === true && r.invoice_fields_changed === true) {
+        notices.push("الفاتورة أُرسلت للزبون قبل التعديل ولن تُرسل تلقائياً. لإرسال فاتورة محدّثة استخدم «إعادة إرسال الفاتورة».");
+      }
+      const agentNotice = await notifyAgents(orderId, r).catch((e) => {
+        console.error("[orders] edit: agent message failed", { orderId, error: e instanceof Error ? e.message : String(e) });
+        return "تعذّر إرسال رسالة واتساب للمندوب.";
+      });
+      if (agentNotice) notices.push(agentNotice);
+    }
+
+    const { data: row } = await supabase.from("orders").select(ADMIN_ORDER_SELECT).eq("id", orderId).maybeSingle();
+    revalidatePath("/admin/orders");
+    revalidatePath("/admin/analytics");
+    revalidatePath("/admin/treasury");
+    revalidatePath("/admin/whatsapp/agents");
+    return {
+      ok: true,
+      data: {
+        updatedAt: String(r.updated_at ?? expectedUpdatedAt),
+        notices,
+        // The conversation link stays as the user's own session read it (view_whatsapp_conversations).
+        row: row ? ({ ...(row as unknown as AdminOrderRow), wa_conversations: undefined } as AdminOrderRow) : null,
+        groupOrderIds: Array.isArray(r.group_order_ids) ? (r.group_order_ids as string[]) : [],
+      },
+    };
+  } catch (error) {
+    return fail(error, "تعذّر حفظ التعديل.");
+  }
+}
+
+/**
+ * One WhatsApp message per agent after the edit of a confirmed order (same
+ * send path as the app's other messages: wa-send, test mode / whitelist and
+ * the «إرسال الطلبات للمندوبين» switch respected). The message is linked to the
+ * order so the agent's reply to it is tied to it.
+ */
+async function notifyAgents(orderId: string, r: Record<string, unknown>): Promise<string | null> {
+  if (r.status !== "confirmed") return null;
+  const oldAgent = typeof r.old_agent_id === "string" ? r.old_agent_id : null;
+  const newAgent = typeof r.new_agent_id === "string" ? r.new_agent_id : null;
+  if (!oldAgent && !newAgent) return null;
+  const supabase = createServiceClient();
+  const [settingsRes, orderRes] = await Promise.all([
+    supabase.rpc("automation_settings_get"),
+    supabase.rpc("automation_agent_order", { p_order: orderId }),
+  ]);
+  const settings = readSettings(settingsRes.data);
+  if (!settings.agents_dispatch_enabled) return "لم تُرسل رسالة للمندوب: إرسال الطلبات للمندوبين متوقف.";
+  const o = orderRes.data as AgentOrder | null;
+  if (!o) return null;
+
+  const ids = [...new Set([oldAgent, newAgent].filter((x): x is string => !!x))];
+  const { data: phones } = await supabase.from("treasury_parties").select("id, name, whatsapp_phone").in("id", ids);
+  const byId = new Map(((phones ?? []) as Array<{ id: string; name: string; whatsapp_phone: string | null }>).map((a) => [a.id, a]));
+
+  const send = async (agentId: string, text: string): Promise<string | null> => {
+    const agent = byId.get(agentId);
+    if (!agent?.whatsapp_phone) return `لا يوجد رقم واتساب للمندوب ${agent?.name ?? ""}.`.trim();
+    if (!mayAutoSend(settings, agent.whatsapp_phone)) return `لم تُرسل للمندوب ${agent.name}: وضع الاختبار.`;
+    const res = await sendWhatsApp({ purpose: "notification", to: { phone: agent.whatsapp_phone }, text, ref: `order-edit-${orderId}-${Date.now()}` });
+    if (res.ok) {
+      if (res.wamid) {
+        await supabase.rpc("automation_agent_link", { p_wamid: res.wamid, p_agent: agentId, p_order: orderId }).then(
+          () => null,
+          () => null,
+        );
+      }
+      return null;
+    }
+    if (res.skipped === "window_closed" || (!res.skipped && res.windowClosed)) {
+      return `لم تصل الرسالة للمندوب ${agent.name}: لم يراسل الرقم خلال 24 ساعة.`;
+    }
+    return `تعذّر إرسال الرسالة للمندوب ${agent.name}.`;
+  };
+
+  const problems: string[] = [];
+  if (r.agent_changed === true) {
+    if (oldAgent) {
+      const text = `↩️ سُحب منك الطلب ${agentHeader(o)}\nأسندته الإدارة ${newAgent ? "لمندوب آخر" : "لإعادة التوزيع"}، لا تذهب إليه 🙏`;
+      const p = await send(oldAgent, text);
+      if (p) problems.push(p);
+    }
+    if (newAgent) {
+      const text = `${detailsText(o, "*أسندت الإدارة إليك هذا الطلب* ✅")}\n\nلتحديث حالته اكتب «طلباتي».`;
+      const p = await send(newAgent, text);
+      if (p) problems.push(p);
+    }
+  } else if (newAgent && Array.isArray(r.changes) && r.changes.length > 0) {
+    const p = await send(newAgent, detailsText(o, "*تحديث الطلب: عدّلت الإدارة التفاصيل* ✏️"));
+    if (p) problems.push(p);
+  }
+  if (problems.length) return problems.join(" ");
+  return r.agent_changed === true || (Array.isArray(r.changes) && r.changes.length > 0 && newAgent) ? "أُبلغ المندوب على واتساب." : null;
+}
+
+// ---------------------------------------------------------------- history
+
+export type OrderHistoryEntry = { at: string; title: string; by: string | null; lines: string[] };
+
+const FIELD_LABEL: Record<string, string> = {
+  customer_name: "اسم الزبون",
+  phone: "الهاتف",
+  product_id: "المنتج",
+  quantity: "الكمية",
+  upsell_items: "المنتجات الإضافية",
+  total_price: "السعر الإجمالي",
+  delivery_area: "المنطقة",
+  delivery_address: "العنوان",
+  is_interior: "نواكشوط / الداخل",
+  delivery_wilaya: "الولاية",
+  delivery_moughataa: "المقاطعة",
+  transport_company: "شركة النقل",
+  station_fee: "رسوم المحطة",
+  delivery_cost: "تكلفة التوصيل",
+  delivery_agent_id: "المندوب",
+  customer_language: "لغة الزبون",
+  note: "الملاحظة",
+};
+
+const STATUS_AR: Record<string, string> = {
+  pending: "قيد الانتظار",
+  confirmed: "مؤكد",
+  shipped: "تم التسليم",
+  cancelled: "ملغى",
+  requires_human_intervention: "يحتاج متابعة بشرية",
+  internal_return: "مرتجع داخلي",
+};
+
+const EVENT_AR: Record<string, string> = {
+  "order edited": "تعديل الطلب",
+  "re-offered": "أُعيد الإرسال للمندوبين",
+  "auto re-offered on availability": "أُرسل تلقائياً لمندوب صار متاحاً",
+  "language override": "أُرسل لكل المندوبين رغم اللغة",
+  "customer language changed": "تغيير لغة الزبون",
+  "invoice sent": "أُرسلت الفاتورة",
+  "invoice scheduled": "جُدولت الفاتورة",
+  "invoice failed": "تعذّر إرسال الفاتورة",
+};
+
+function show(field: string, v: unknown): string {
+  if (v === null || v === undefined || v === "") return "—";
+  if (field === "is_interior") return v === true ? "الداخل" : "نواكشوط";
+  if (field === "customer_language") return v === "fr" ? "الفرنسية" : "العربية";
+  if (field === "upsell_items") {
+    const list = Array.isArray(v) ? (v as Array<Record<string, unknown>>) : [];
+    return list.length ? list.map((i) => `${String(i.name_ar ?? "؟")} × ${Number(i.quantity ?? 1)} (${Number(i.unit_price ?? 0)})`).join("، ") : "لا شيء";
+  }
+  return String(v);
+}
+
+/** «سجل الطلب»: status changes and edits, newest first, in Arabic, with who did it (view_orders). */
+export async function loadOrderHistoryAction(orderId: string): Promise<Result<OrderHistoryEntry[]>> {
+  try {
+    if (!UUID.test(orderId)) return { ok: false, error: "طلب غير صالح." };
+    await assertPermission(PERMISSIONS.view_orders);
+    const supabase = createServiceClient();
+    const { data, error } = await supabase
+      .from("order_status_history")
+      .select("old_status, new_status, detail, created_at, changed_by, changed_by_agent_id")
+      .eq("order_id", orderId)
+      .order("created_at", { ascending: false })
+      .limit(100);
+    if (error) return { ok: false, error: error.message };
+    const rows = (data ?? []) as Array<{
+      old_status: string | null;
+      new_status: string;
+      detail: Record<string, unknown> | null;
+      created_at: string;
+      changed_by: string | null;
+      changed_by_agent_id: string | null;
+    }>;
+    const staff = [...new Set(rows.map((r) => r.changed_by).filter((x): x is string => !!x))];
+    const agents = [...new Set(rows.map((r) => r.changed_by_agent_id).filter((x): x is string => !!x))];
+    const [profiles, parties] = await Promise.all([
+      staff.length ? supabase.from("profiles").select("id, display_name, email").in("id", staff) : Promise.resolve({ data: [] }),
+      agents.length ? supabase.from("treasury_parties").select("id, name").in("id", agents) : Promise.resolve({ data: [] }),
+    ]);
+    const staffName = new Map(
+      ((profiles.data ?? []) as Array<{ id: string; display_name: string | null; email: string | null }>).map((p) => [p.id, p.display_name || p.email || "موظف"]),
+    );
+    const agentName = new Map(((parties.data ?? []) as Array<{ id: string; name: string }>).map((p) => [p.id, p.name]));
+    return {
+      ok: true,
+      data: rows.map((r) => {
+        const by = r.changed_by ? (staffName.get(r.changed_by) ?? "موظف") : r.changed_by_agent_id ? `المندوب ${agentName.get(r.changed_by_agent_id) ?? ""}`.trim() : null;
+        if (STATUS_AR[r.new_status]) {
+          return {
+            at: r.created_at,
+            title: `الحالة: ${r.old_status ? `${STATUS_AR[r.old_status] ?? r.old_status} ← ` : ""}${STATUS_AR[r.new_status]}`,
+            by,
+            lines: [],
+          };
+        }
+        const lines: string[] = [];
+        if (r.new_status === "order edited") {
+          const changes = Array.isArray(r.detail?.changes) ? (r.detail!.changes as Array<{ field: string; old: unknown; new: unknown }>) : [];
+          for (const c of changes) lines.push(`${FIELD_LABEL[c.field] ?? c.field}: ${show(c.field, c.old)} ← ${show(c.field, c.new)}`);
+          if (r.detail?.via_group_order) lines.push("(من تعديل طلب آخر في نفس البيع)");
+          if (r.detail?.collection_corrected === true) lines.push("صُحّح التحصيل في الخزينة.");
+          if (Array.isArray(r.detail?.warnings) && (r.detail!.warnings as string[]).includes("settled_unchanged")) lines.push("الطلب مسوّى: التسوية السابقة لم تتغير.");
+        } else if (r.new_status === "customer language changed") {
+          lines.push(`${show("customer_language", r.detail?.from)} ← ${show("customer_language", r.detail?.to)}`);
+        } else if (typeof r.detail?.error === "string") {
+          lines.push(r.detail.error as string);
+        }
+        return { at: r.created_at, title: EVENT_AR[r.new_status] ?? r.new_status, by, lines };
+      }),
+    };
+  } catch (error) {
+    return fail(error, "تعذّر تحميل السجل.");
+  }
+}

@@ -7,7 +7,7 @@ import { hasLocalOperations } from "@/lib/local-operations";
 import { createServiceClient } from "@/lib/supabase/service";
 import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import { ADMIN_ORDER_SELECT_SCOPED } from "./queries";
-import { loadOrdersPage, loadOrdersSummary, type OrdersListQuery } from "./list-data";
+import { attachAgentNames, loadOrdersPage, loadOrdersSummary, type OrdersListQuery } from "./list-data";
 import { OrdersAdminView } from "./OrdersAdminView";
 import { AffiliateAdminPanels, type SheetFailureRow } from "./AffiliateAdminPanels";
 import type { AdminOrderRow } from "./types";
@@ -87,6 +87,9 @@ export default async function AdminOrdersPage({
   ]);
 
   const error = page.error ?? summaryRes.error;
+  const openOrder = openRes.data
+    ? ((await attachAgentNames(supabase, [openRes.data as unknown as AdminOrderRow]))[0] ?? null)
+    : null;
   if (error) {
     return (
       <p className="admin-alert-error">
@@ -114,7 +117,7 @@ export default async function AdminOrdersPage({
         orders={page.rows}
         nextCursor={page.next}
         summary={summaryRes.summary}
-        openOrder={(openRes.data as unknown as AdminOrderRow | null) ?? null}
+        openOrder={openOrder}
         filters={filters}
         dateBounds={bounds}
         products={(productsRes.data ?? []).map((p) => ({ id: String(p.id), name: String(p.name_ar ?? "—") }))}

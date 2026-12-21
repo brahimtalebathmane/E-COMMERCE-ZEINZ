@@ -99,6 +99,29 @@ async function loadUncollectedAmong(countryId: string, ids: string[]): Promise<S
   ]);
 }
 
+/**
+ * 124: the agent's name for every staff member with view_orders. The embedded
+ * treasury_parties row is hidden by its treasury-only read policy, so the name
+ * comes from order_delivery_agent_names() (id + name only, nothing financial).
+ */
+export async function attachAgentNames<T extends { delivery_agent_id?: string | null; treasury_parties?: { name: string } | null }>(
+  supabase: SupabaseClient,
+  rows: T[],
+): Promise<T[]> {
+  if (!rows.some((r) => r.delivery_agent_id && !r.treasury_parties?.name)) return rows;
+  const { data, error } = await supabase.rpc("order_delivery_agent_names");
+  if (error) {
+    console.error("[orders] agent names failed", { error: error.message });
+    return rows;
+  }
+  const names = new Map(((data ?? []) as Array<{ id: string; name: string }>).map((a) => [a.id, a.name]));
+  return rows.map((r) => {
+    if (!r.delivery_agent_id || r.treasury_parties?.name) return r;
+    const name = names.get(r.delivery_agent_id);
+    return name ? { ...r, treasury_parties: { name } } : r;
+  });
+}
+
 export async function loadOrdersPage(
   supabase: SupabaseClient,
   countryId: string,
@@ -113,7 +136,7 @@ export async function loadOrdersPage(
     .order("id", { ascending: true })
     .limit(ORDERS_PAGE_SIZE);
   if (error) return { rows: [], next: null, error: error.message };
-  let rows = (data ?? []) as unknown as AdminOrderRow[];
+  let rows = await attachAgentNames(supabase, (data ?? []) as unknown as AdminOrderRow[]);
   if (markUncollected && rows.length > 0) {
     const uncollected = await loadUncollectedAmong(countryId, rows.map((r) => r.id));
     rows = rows.map((r) => (uncollected.has(r.id) ? { ...r, uncollected: true } : r));
