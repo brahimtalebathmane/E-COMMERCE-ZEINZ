@@ -169,6 +169,37 @@ export const MODEL_DOWN_ERROR = /credit balance|\b401\b|authentication_error|inv
 export const UNAVAILABLE_WAIT_MS = 60_000;
 /** Sent when the real version never came (never "لم تصلنا رسالتك"). */
 export const UNAVAILABLE_GREETING = "مرحباً بك، كيف يمكننا مساعدتك؟";
+/** First line of the product question (also how the engine knows it was already sent). */
+const UNAVAILABLE_ASK = { ar: "مرحباً بك في متجر زينة ✅", fr: "Bienvenue chez Zeina ✅" } as const;
+
+/**
+ * The customer's message never reached us (131060). When the product is not
+ * known, ask which one and list what we sell, so the customer only has to
+ * write a name; otherwise (product known, an order, list already sent) the
+ * neutral greeting. Never says that the message did not arrive.
+ */
+export function unavailableReply(
+  ctx: Pick<BotContext, "conversation" | "rules" | "products" | "messages" | "orders">,
+  language: BotLanguage,
+): string {
+  const asked = ctx.messages.some((m) => m.direction === "out" && Object.values(UNAVAILABLE_ASK).some((t) => (m.text ?? "").startsWith(t)));
+  if (asked || ctx.orders?.length || !ctx.products.length || conversationProduct(ctx.conversation, ctx.rules, ctx.products)) {
+    return UNAVAILABLE_GREETING;
+  }
+  const names = productMessageNames(ctx.rules, ctx.products);
+  const fr = language === "fr";
+  const lines = ctx.products
+    // Shop rule: a French message holds no Arabic name.
+    .filter((p) => !fr || !!p.name_fr?.trim())
+    .slice(0, 15)
+    .map((p) => `• ${fr ? p.name_fr : (names.get(p.id) ?? p.name_ar)}: ${p.price} ${fr ? "MRU" : "أوقية"}`);
+  return [
+    UNAVAILABLE_ASK[fr ? "fr" : "ar"],
+    fr ? "*Quel produit vous intéresse ?*" : "*أي منتج يهمك؟*",
+    ...lines,
+    fr ? "Écrivez son nom pour recevoir la photo et les détails" : "اكتب اسمه لنرسل لك صورته وتفاصيله",
+  ].join("\n");
+}
 
 export type RunResult = { outcome: BotRunRecord["outcome"]; reason?: string; runId?: string; reply?: string };
 
@@ -794,10 +825,16 @@ async function lockedRun(
     const target = input.messageId ? ctx.messages.find((m) => m.id === input.messageId) : newest;
     if (!target || target.type !== "unsupported") return skip("unavailable_upgraded");
     if (target.id !== newest.id) return skip("superseded");
-    const sent = await send({ images: [], text: UNAVAILABLE_GREETING });
+    const reply = unavailableReply(ctx, language);
+    const sent = await send({ images: [], text: reply });
     const outcome = sent.error ? "failed" : "replied";
-    await finish(runRecord({ ...base, outcome, error: sent.error }), sent.messageIds, {});
-    return { outcome, runId, reply: UNAVAILABLE_GREETING };
+    // The team can read the message in the WhatsApp app (the plain greeting is flagged by a trigger, 112).
+    const flag =
+      reply === UNAVAILABLE_GREETING
+        ? {}
+        : { needs_attention: true, attention_reason: "تعذر على البوت قراءة رسائل الزبون (واتساب لم يرسلها): اقرأها في تطبيق واتساب ورد عليه" };
+    await finish(runRecord({ ...base, outcome, error: sent.error }), sent.messageIds, flag);
+    return { outcome, runId, reply };
   }
 
   // On a retry the fallback texts do not count: a chat whose only message from us was a fallback is a first contact.
