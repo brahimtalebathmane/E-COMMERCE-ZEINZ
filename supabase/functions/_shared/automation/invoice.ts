@@ -4,10 +4,13 @@
  * The database schedules (trg_orders_wa_invoice_on_shipped) and claims
  * (wa_invoice_claim_due, at most once); this module builds the PDF, keeps it in
  * the private bucket «invoices» and sends it through autoSend():
- *   - 24 h window open: the PDF, then the feedback message with two buttons;
- *   - window closed: the Utility template «zeinz_order_invoice» (PDF header,
- *     same two buttons); not approved yet → waiting_template, claimed again when
- *     it is approved or when the customer writes.
+ *   - template «zeinz_order_invoice» approved: always that template, one
+ *     message (PDF header, the text, the two buttons), whether the 24 h window
+ *     is open or closed;
+ *   - not approved and window open (fallback only): the PDF, then the feedback
+ *     message with two buttons;
+ *   - not approved and window closed → waiting_template, claimed again when it
+ *     is approved or when the customer writes.
  * The customer's tap comes back through handleCustomerButton (customer.ts).
  */
 import type { CreateTemplateResult, TemplateDefinition, TemplateInfo, TemplateMessage } from "../provider/types.ts";
@@ -339,7 +342,7 @@ export async function sendInvoice(
   const codes = ctx.orders.map((o) => `#${o.code ?? o.id.slice(0, 6).toUpperCase()}`).join(lang === "fr" ? ", " : "، ");
   const last = c?.last_customer_message_at ? Date.parse(c.last_customer_message_at) : NaN;
   const open = Number.isFinite(last) && deps.now() - last < WINDOW_MS;
-  const ready = open ? settings.invoice_template_status[lang] === "APPROVED" : (await templateStatus(settings, deps))[lang] === "APPROVED";
+  const ready = (await templateStatus(settings, deps))[lang] === "APPROVED";
   if (!open && !ready) return mark("waiting_template", "النافذة مغلقة (أكثر من 24 ساعة) والقالب لم يُعتمد بعد");
 
   const ref = `${lead}-${ctx.attempts}`;
@@ -350,7 +353,7 @@ export async function sendInvoice(
       text: x.invoiceCaption(codes),
       document: doc,
       template: ready ? invoiceTemplate(lang, codes, ctx.number, doc, lead) : null,
-      templateFirst: !open,
+      templateFirst: ready,
       purpose: "order_invoice",
       externalId: `invoice-${ref}`,
       extraRaw,
