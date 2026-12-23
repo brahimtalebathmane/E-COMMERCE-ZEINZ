@@ -235,9 +235,6 @@ function Report({ report, period }: { report: ReconciliationReport; period: Peri
                     )}
                     <span className="mt-0.5 block text-xs text-[var(--muted)]">
                       {a.treasury.agentOrders.replace("{count}", String(ag.unsettledOrders))}
-                      {ag.returnsAwaitingFee > 0
-                        ? ` · ${a.treasury.agentReturns.replace("{count}", String(ag.returnsAwaitingFee))}`
-                        : ""}
                       {ag.interiorAwaitingOrders > 0
                         ? ` · ${a.treasury.interiorAwaitingLine
                             .replace("{count}", String(ag.interiorAwaitingOrders))

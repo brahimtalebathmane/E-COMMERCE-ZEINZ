@@ -33,10 +33,10 @@ export function SettleForm({
   const router = useRouter();
   const mine = useMemo(() => unsettled.filter((o) => o.deliveryAgentId === selectedAgentId), [unsettled, selectedAgentId]);
   const sales = mine.filter((o) => o.kind === "sale");
-  const returns = mine.filter((o) => o.kind === "return_fee");
   // 119: interior wallet payments awaiting confirmation — shown apart, never ticked into a settlement.
   const interiorAwaiting = mine.filter((o) => o.kind === "interior_payment");
-  const settleable = sales.length + returns.length;
+  // 126: sales cash only. Fees of collected / returned orders are paid from the agent's account.
+  const settleable = sales.length;
   const unassigned = unsettled.filter((o) => !o.deliveryAgentId);
 
   const [ticked, setTicked] = useState<Set<string>>(new Set());
@@ -55,17 +55,18 @@ export function SettleForm({
     return o.deliveryCost;
   };
   const selectedSales = sales.filter((o) => ticked.has(o.orderId));
-  const selectedReturns = returns.filter((o) => ticked.has(o.orderId));
   const preview = settlementPreview({
     sales: selectedSales.map((o) => ({ totalPrice: o.totalPrice, fee: feeOf(o) })),
-    returns: selectedReturns.map((o) => ({ totalPrice: 0, fee: feeOf(o) })),
+    returns: [],
     agentKeepsFees: keepFees,
     received: received.trim() === "" ? null : Number(received),
   });
-  const selected = [...selectedSales, ...selectedReturns];
+  const selected = selectedSales;
   const stationFees = selected.reduce((s, o) => s + Math.min(o.stationFee, feeOf(o) ?? 0), 0);
-  // The orders leave his balance at the fee recorded on them, even if it is corrected here.
-  const balanceAfter = balance ? balance.owedTotal - selected.reduce((s, o) => s + (o.deliveryCost ?? 0), 0) : 0;
+  // 126: fees he keeps from the cash are recorded on his account once; a corrected fee also changes what he earned.
+  const feeChange = selected.reduce((s, o) => s + ((feeOf(o) ?? 0) - (o.deliveryCost ?? 0)), 0);
+  const keptFees = keepFees ? selected.reduce((s, o) => s + (feeOf(o) ?? 0), 0) : 0;
+  const balanceAfter = balance ? balance.balance + feeChange - keptFees : 0;
   const missingFee = keepFees && selected.some((o) => feeOf(o) == null);
 
   function toggle(id: string, on: boolean) {
@@ -99,7 +100,6 @@ export function SettleForm({
         accountId,
         settledOn,
         sales: selectedSales.map(line),
-        returns: selectedReturns.map(line),
         agentKeepsFees: keepFees,
         received: Number(received),
         reason,
@@ -120,7 +120,7 @@ export function SettleForm({
     }
   }
 
-  const orderList = (list: UnsettledOrder[], kind: "sale" | "return_fee") => (
+  const orderList = (list: UnsettledOrder[], kind: "sale") => (
     <ul className="divide-y divide-[var(--admin-border)]">
       <li className="flex items-center gap-3 py-2 text-xs text-[var(--muted)]">
         <input
@@ -261,9 +261,6 @@ export function SettleForm({
           {sales.length > 0 ? (
             <AdminCard title={`${a.treasury.salesSection} (${sales.length})`}>{orderList(sales, "sale")}</AdminCard>
           ) : null}
-          {returns.length > 0 ? (
-            <AdminCard title={`${a.treasury.returnsSection} (${returns.length})`}>{orderList(returns, "return_fee")}</AdminCard>
-          ) : null}
         </>
       )}
 
@@ -329,7 +326,7 @@ export function SettleForm({
             <p className="mt-3 text-sm">
               {a.treasury.agentBalance.balance}:{" "}
               <span className="font-bold" dir="ltr">
-                {formatMoney(balance.owedTotal, "MRU")}
+                {formatMoney(balance.balance, "MRU")}
               </span>{" "}
               · {a.treasury.agentBalance.afterSettlement}:{" "}
               <span className="font-bold" dir="ltr">

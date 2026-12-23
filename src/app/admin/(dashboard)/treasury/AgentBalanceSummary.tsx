@@ -3,6 +3,7 @@ import { formatMoney } from "@/lib/currency";
 import type { AgentBalance } from "@/lib/treasury/data";
 
 const t = a.treasury.agentBalance;
+const acc = a.treasury.agentAccount;
 const mru = (n: number) => formatMoney(n, "MRU");
 
 /** "delivery X / station Y": the two parts of one fees total. */
@@ -14,52 +15,57 @@ export function FeeSplit({ total, station }: { total: number; station: number })
   );
 }
 
-function Tile({ label, value, tone, children }: { label: string; value: number; tone?: string; children?: React.ReactNode }) {
+/** 126: «له عندنا» (positive, green) / «عليه لنا» (negative, red) / «الحساب مصفّى». */
+export function balanceLabel(balance: number): { label: string; tone: string } {
+  if (Math.abs(balance) < 0.005) return { label: acc.settled, tone: "text-[var(--muted)]" };
+  return balance > 0
+    ? { label: acc.forHim, tone: "text-[var(--success)]" }
+    : { label: acc.onHim, tone: "text-[var(--danger)]" };
+}
+
+export function BalanceFigure({ balance, size = "lg" }: { balance: number; size?: "lg" | "xl" }) {
+  const { label, tone } = balanceLabel(balance);
   return (
-    <div className="rounded-xl border border-[var(--admin-border)] p-3">
-      <dt className="text-xs font-semibold text-[var(--muted)]">{label}</dt>
-      <dd>
-        <span className={`block text-lg font-bold tabular-nums ${tone ?? ""}`} dir="ltr">
-          {mru(value)}
-        </span>
-        <span className="block space-y-0.5 text-xs text-[var(--muted)]">{children}</span>
-      </dd>
-    </div>
+    <span className="block">
+      <span className={`block font-bold tabular-nums ${size === "xl" ? "text-3xl" : "text-xl"} ${tone}`} dir="ltr">
+        {mru(Math.abs(balance))}
+      </span>
+      <span className={`block text-xs font-semibold ${tone}`}>{label}</span>
+    </span>
   );
 }
 
-/** A delivery agent's account: owed to him, taken, what he owes, net. */
+/** A delivery agent's running account: the all-periods balance, cash in hand, missing fees. */
 export function AgentBalanceSummary({ balance: b }: { balance: AgentBalance }) {
-  const net = b.owedTotal - b.cashHeld;
   return (
     <div className="space-y-3">
-      <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Tile label={`${t.owed} (${t.balance})`} value={b.owedTotal} tone="text-[var(--success)]">
-          <span className="block">{t.owedHint.replace("{count}", String(b.owedOrders))}</span>
-          <span className="block font-semibold">
-            <FeeSplit total={b.owedTotal} station={b.owedStation} />
-          </span>
-        </Tile>
-        <Tile label={t.taken} value={b.takenTotal}>
-          <span className="block">{t.takenHint}</span>
-          <span className="block font-semibold">
-            <FeeSplit total={b.takenTotal} station={b.takenStation} />
-          </span>
-        </Tile>
-        <Tile label={t.owes} value={b.cashHeld} tone={b.cashHeld > 0 ? "text-[var(--warning)]" : undefined}>
-          {t.owesHint.replace("{count}", String(b.cashOrders))}
-        </Tile>
-        <Tile label={t.net} value={Math.abs(net)}>
-          {net === 0 ? null : net > 0 ? t.netForHim : t.netOnHim}
-        </Tile>
+      <dl className="grid gap-3 sm:grid-cols-2">
+        <div className="rounded-xl border border-[var(--admin-border)] p-3">
+          <dt className="text-xs font-semibold text-[var(--muted)]">{acc.balanceAllTime}</dt>
+          <dd>
+            <BalanceFigure balance={b.balance} />
+          </dd>
+        </div>
+        <div className="rounded-xl border border-[var(--admin-border)] p-3">
+          <dt className="text-xs font-semibold text-[var(--muted)]">{acc.cashHeld}</dt>
+          <dd>
+            <span className={`block text-xl font-bold tabular-nums ${b.cashHeld > 0 ? "text-[var(--warning)]" : ""}`} dir="ltr">
+              {mru(b.cashHeld)}
+            </span>
+            <span className="block text-xs text-[var(--muted)]">{acc.cashHeldHint.replace("{count}", String(b.cashOrders))}</span>
+          </dd>
+        </div>
       </dl>
-      {b.owedInteriorAwaiting > 0 ? (
-        <p className="text-xs text-[var(--muted)]">{t.interiorPart.replace("{amount}", mru(b.owedInteriorAwaiting))}</p>
+      {b.missingFeeOrders > 0 ? (
+        <p className="text-xs font-semibold text-[var(--warning)]">{acc.missingFees.replace("{count}", String(b.missingFeeOrders))}</p>
       ) : null}
-      {b.owedMissingFee > 0 ? (
-        <p className="text-xs text-[var(--warning)]">{t.missing.replace("{count}", String(b.owedMissingFee))}</p>
+      {b.interiorAwaitingOrders > 0 ? (
+        <p className="text-xs text-[var(--muted)]">
+          {a.treasury.interiorAwaitingLine
+            .replace("{count}", String(b.interiorAwaitingOrders))
+            .replace("{amount}", mru(b.interiorAwaitingAmount))}
+        </p>
       ) : null}
-      {b.deferred > 0 ? <p className="text-xs text-[var(--warning)]">{t.deferred.replace("{amount}", mru(b.deferred))}</p> : null}
     </div>
   );
 }

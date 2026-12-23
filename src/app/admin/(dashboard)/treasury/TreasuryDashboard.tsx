@@ -9,7 +9,7 @@ import { formatMoney } from "@/lib/currency";
 import { AdminBadge, AdminButton, AdminCard, AdminInput, AdminSelect } from "@/components/admin/ui";
 import type { AgentBalance, AgentHolding, TreasuryAccount, TreasuryCategory, TreasuryParty } from "@/lib/treasury/data";
 import { addTransactionAction, cashCountAction, transferAction } from "./actions";
-import { FeeSplit } from "./AgentBalanceSummary";
+import { balanceLabel } from "./AgentBalanceSummary";
 
 /** Categories that have their own screen and never appear in the quick add. */
 const DEDICATED_KEYS = new Set(["transfer", "opening_balance", "cash_difference", "settlement_difference"]);
@@ -36,14 +36,9 @@ export function TreasuryDashboard({
 }) {
   const active = accounts.filter((acc) => acc.isActive);
   const total = accounts.reduce((s, acc) => s + acc.balance, 0);
-  const partyName = (id: string | null) => parties.find((p) => p.id === id)?.name ?? a.treasury.unassigned;
-  // Every active agent has a line, with or without money in hand; unassigned orders keep theirs.
-  const agentRows = [
-    ...holdings,
-    ...balances
-      .filter((b) => b.isActive && !holdings.some((h) => h.partyId === b.partyId))
-      .map((b) => ({ partyId: b.partyId, unsettledOrders: 0, cashHeld: 0, returnsAwaitingFee: 0, interiorAwaitingOrders: 0, interiorAwaitingAmount: 0 })),
-  ].map((h) => ({ ...h, balance: balances.find((b) => b.partyId === h.partyId) ?? null }));
+  // 126: every agent's running balance; orders delivered without an agent keep their own line.
+  const agentRows = balances.filter((b) => b.isActive || Math.abs(b.balance) >= 0.005 || b.cashHeld > 0);
+  const unassigned = holdings.find((h) => !h.partyId && (h.unsettledOrders > 0 || h.cashHeld > 0)) ?? null;
   const [dialog, setDialog] = useState<null | { kind: "count"; account: TreasuryAccount } | { kind: "transfer" }>(null);
 
   return (
@@ -102,78 +97,73 @@ export function TreasuryDashboard({
           )}
         </AdminCard>
 
-        <AdminCard title={a.treasury.agentBalance.listTitle}>
-          <p className="text-xs text-[var(--muted)]">{a.treasury.agentBalance.listHint}</p>
-          {agentRows.length === 0 ? (
-            <p className="mt-3 text-sm text-[var(--muted)]">{a.treasury.noAgents}</p>
+        <AdminCard
+          title={a.treasury.agentAccount.title}
+          action={
+            <Link href="/admin/treasury/agents" className="text-xs font-semibold text-[var(--accent)] underline-offset-2 hover:underline">
+              {a.treasury.viewAll}
+            </Link>
+          }
+        >
+          {agentRows.length === 0 && !unassigned ? (
+            <p className="text-sm text-[var(--muted)]">{a.treasury.noAgents}</p>
           ) : (
-            <ul className="mt-3 divide-y divide-[var(--admin-border)]">
-              {agentRows.map((h) => (
-                <li key={h.partyId ?? "none"} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-                  <span>
-                    <span className="font-semibold">{partyName(h.partyId)}</span>{" "}
-                    <span className="text-xs text-[var(--muted)]">
-                      {a.treasury.agentOrders.replace("{count}", String(h.unsettledOrders))}
-                      {h.returnsAwaitingFee > 0
-                        ? ` · ${a.treasury.agentReturns.replace("{count}", String(h.returnsAwaitingFee))}`
-                        : ""}
-                      {h.interiorAwaitingOrders > 0
-                        ? ` · ${a.treasury.interiorAwaitingLine
-                            .replace("{count}", String(h.interiorAwaitingOrders))
-                            .replace("{amount}", formatMoney(h.interiorAwaitingAmount, "MRU"))}`
-                        : ""}
-                    </span>
-                    {h.balance ? (
-                      <span className="block text-sm">
-                        {a.treasury.agentBalance.balance}:{" "}
-                        <span className="font-bold tabular-nums text-[var(--success)]" dir="ltr">
-                          {formatMoney(h.balance.owedTotal, "MRU")}
-                        </span>{" "}
-                        <span className="text-xs text-[var(--muted)]">
-                          (<FeeSplit total={h.balance.owedTotal} station={h.balance.owedStation} />)
+            <ul className="divide-y divide-[var(--admin-border)]">
+              {agentRows.map((b) => {
+                const tone = balanceLabel(b.balance);
+                return (
+                  <li key={b.partyId} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                    <Link href={`/admin/treasury/agents/${b.partyId}`} className="min-w-0">
+                      <span className="block font-semibold">{b.name}</span>
+                      <span className="block text-xs text-[var(--muted)]">
+                        {a.treasury.agentAccount.cashHeld}:{" "}
+                        <span className={`font-bold tabular-nums ${b.cashHeld > 0 ? "text-[var(--warning)]" : ""}`} dir="ltr">
+                          {formatMoney(b.cashHeld, "MRU")}
                         </span>
+                        {b.missingFeeOrders > 0
+                          ? ` · ${a.treasury.agentAccount.missingFees.replace("{count}", String(b.missingFeeOrders))}`
+                          : ""}
                       </span>
-                    ) : null}
-                  </span>
-                  <span className="flex items-center gap-3">
-                    <span className="text-xs text-[var(--muted)]">
-                      {a.treasury.agentBalance.holds}{" "}
-                      <span className="text-sm font-bold tabular-nums text-[var(--warning)]" dir="ltr">
-                        {formatMoney(h.cashHeld, "MRU")}
+                    </Link>
+                    <span className="flex items-center gap-3">
+                      <span className="text-end">
+                        <span className={`block font-bold tabular-nums ${tone.tone}`} dir="ltr">
+                          {formatMoney(Math.abs(b.balance), "MRU")}
+                        </span>
+                        <span className={`block text-xs ${tone.tone}`}>{tone.label}</span>
                       </span>
-                    </span>
-                    {h.partyId ? (
-                      <>
-                        {canManage ? (
-                          <Link
-                            href={`/admin/treasury/settle?agent=${h.partyId}`}
-                            className="text-xs font-semibold text-[var(--accent)] underline-offset-2 hover:underline"
-                          >
-                            {a.treasury.settleWith}
-                          </Link>
-                        ) : null}
+                      {canManage && b.cashHeld > 0 ? (
                         <Link
-                          href={`/admin/treasury/parties/${h.partyId}`}
-                          className="text-xs font-semibold text-[var(--muted)] underline-offset-2 hover:underline"
+                          href={`/admin/treasury/settle?agent=${b.partyId}`}
+                          className="text-xs font-semibold text-[var(--accent)] underline-offset-2 hover:underline"
                         >
-                          {a.treasury.statement}
+                          {a.treasury.agentAccount.collectCash}
                         </Link>
-                      </>
-                    ) : (
-                      <Link href="/admin/treasury/settle" className="text-xs font-semibold text-[var(--accent)]">
-                        {a.treasury.assignTo}
-                      </Link>
-                    )}
+                      ) : null}
+                    </span>
+                  </li>
+                );
+              })}
+              {unassigned ? (
+                <li className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                  <span>
+                    <span className="font-semibold">{a.treasury.unassigned}</span>{" "}
+                    <span className="text-xs text-[var(--muted)]">
+                      {a.treasury.agentOrders.replace("{count}", String(unassigned.unsettledOrders))}
+                    </span>
                   </span>
+                  <Link href="/admin/treasury/settle" className="text-xs font-semibold text-[var(--accent)]">
+                    {a.treasury.assignTo}
+                  </Link>
                 </li>
-              ))}
+              ) : null}
             </ul>
           )}
         </AdminCard>
       </div>
 
       {canManage && active.length > 0 ? (
-        <QuickAddForm accounts={active} categories={categories} parties={parties} today={today} />
+        <QuickAddForm accounts={active} categories={categories} parties={parties} balances={balances} today={today} />
       ) : null}
 
       {dialog?.kind === "count" ? (
@@ -190,29 +180,61 @@ function QuickAddForm({
   accounts,
   categories,
   parties,
+  balances,
   today,
 }: {
   accounts: TreasuryAccount[];
   categories: TreasuryCategory[];
   parties: TreasuryParty[];
+  balances: AgentBalance[];
   today: string;
 }) {
   const router = useRouter();
-  const options = useMemo(() => {
-    const usable = categories.filter((c) => c.isActive && !(c.systemKey && DEDICATED_KEYS.has(c.systemKey)));
-    const roots = usable.filter((c) => !c.parentId);
-    return roots.flatMap((root) => [root, ...usable.filter((c) => c.parentId === root.id)]);
-  }, [categories]);
   const [accountId, setAccountId] = useState(accounts[0]?.id ?? "");
   const [categoryId, setCategoryId] = useState("");
   const [amount, setAmount] = useState("");
   const [partyId, setPartyId] = useState("");
+  const party = parties.find((p) => p.id === partyId) ?? null;
+  const partyIsAgent = party?.type === "delivery_agent";
+  const agentBalance = partyIsAgent ? balances.find((b) => b.partyId === partyId) ?? null : null;
+  const chargeCategory = categories.find((c) => c.agentKind === "charge" && c.isActive) ?? null;
+  const options = useMemo(() => {
+    const usable = categories.filter((c) => c.isActive && !(c.systemKey && DEDICATED_KEYS.has(c.systemKey)));
+    const roots = usable.filter((c) => !c.parentId);
+    const all = roots.flatMap((root) => [root, ...usable.filter((c) => c.parentId === root.id)]);
+    // 126: with an agent chosen, his account's categories come first.
+    if (!partyIsAgent) return all;
+    const mine = usable.filter((c) => c.agentKind);
+    return [...mine, ...all.filter((c) => !c.agentKind)];
+  }, [categories, partyIsAgent]);
+
+  /** 126: salaries / daily expenses on an agent are recorded as «مصروف على المندوب». */
+  function pick(nextCategoryId: string, nextPartyId: string) {
+    const nextParty = parties.find((p) => p.id === nextPartyId);
+    const cat = categories.find((c) => c.id === nextCategoryId);
+    if (nextParty?.type === "delivery_agent" && cat && (cat.systemKey === "salaries" || cat.systemKey === "daily_expenses") && chargeCategory) {
+      setCategoryId(chargeCategory.id);
+    } else {
+      setCategoryId(nextCategoryId);
+    }
+    setPartyId(nextPartyId);
+  }
   const [occurredOn, setOccurredOn] = useState(today);
   const [note, setNote] = useState("");
   const [receiptPath, setReceiptPath] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const category = categories.find((c) => c.id === categoryId);
+  const adsRootId = categories.find((c) => c.systemKey === "ads")?.id ?? null;
+  const affectsAgent = Boolean(
+    category &&
+      (category.agentKind === "repayment" ||
+        (category.direction === "expense" && category.id !== adsRootId && category.parentId !== adsRootId)),
+  );
+  const amountValue = Math.abs(Number(amount) || 0);
+  const agentAfter = agentBalance
+    ? Math.round((agentBalance.balance + (category?.agentKind === "repayment" ? amountValue : -amountValue)) * 100) / 100
+    : 0;
 
   async function upload(file: File | undefined) {
     if (!file) return;
@@ -260,11 +282,11 @@ function QuickAddForm({
   return (
     <AdminCard title={a.treasury.quickAddTitle}>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        <AdminSelect label={a.treasury.category} value={categoryId} disabled={saving} onChange={(e) => setCategoryId(e.target.value)}>
+        <AdminSelect label={a.treasury.category} value={categoryId} disabled={saving} onChange={(e) => pick(e.target.value, partyId)}>
           <option value="">—</option>
           {options.map((c) => (
             <option key={c.id} value={c.id}>
-              {c.parentId ? `— ${c.name}` : c.name} ({a.treasury.directions[c.direction]})
+              {c.parentId && !(partyIsAgent && c.agentKind) ? `— ${c.name}` : c.name} ({a.treasury.directions[c.direction]})
             </option>
           ))}
         </AdminSelect>
@@ -286,7 +308,7 @@ function QuickAddForm({
             </option>
           ))}
         </AdminSelect>
-        <AdminSelect label={a.treasury.party} value={partyId} disabled={saving} onChange={(e) => setPartyId(e.target.value)}>
+        <AdminSelect label={a.treasury.party} value={partyId} disabled={saving} onChange={(e) => pick(categoryId, e.target.value)}>
           <option value="">—</option>
           {parties
             .filter((p) => p.isActive)
@@ -319,8 +341,19 @@ function QuickAddForm({
           {receiptPath ? <span className="text-xs text-[var(--success)]">✓</span> : null}
         </label>
       </div>
+      {agentBalance && category && affectsAgent ? (
+        <p className="mt-3 rounded-xl border border-[var(--admin-border)] p-3 text-sm font-semibold">
+          {(category.agentKind === "repayment" ? a.treasury.agentAccount.addLine : a.treasury.agentAccount.deductLine)
+            .replace("{name}", agentBalance.name)
+            .replace("{now}", formatMoney(agentBalance.balance, "MRU"))
+            .replace("{after}", formatMoney(agentAfter, "MRU"))}
+        </p>
+      ) : null}
+      {category?.agentKind && !partyIsAgent ? (
+        <p className="mt-3 text-xs text-[var(--warning)]">{a.treasury.agentAccount.generalHint}</p>
+      ) : null}
       <div className="mt-4 flex justify-end">
-        <AdminButton disabled={saving || uploading || !category || !Number(amount) || !accountId} onClick={() => void submit()}>
+        <AdminButton disabled={saving || uploading || !category || !Number(amount) || !accountId || Boolean(category?.agentKind && !partyIsAgent)} onClick={() => void submit()}>
           {saving ? a.treasury.saving : a.treasury.save}
         </AdminButton>
       </div>

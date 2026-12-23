@@ -1,23 +1,13 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { adminAr as a } from "@/locales/admin-ar";
 import { AdminCard, AdminPageHeader } from "@/components/admin/ui";
 import { formatMoney } from "@/lib/currency";
-import {
-  loadAccounts,
-  loadAgentBalances,
-  loadCategories,
-  loadParties,
-  loadSettlements,
-  loadTransactions,
-  loadUnsettledOrders,
-} from "@/lib/treasury/data";
+import { loadAccounts, loadCategories, loadParties, loadTransactions } from "@/lib/treasury/data";
 import { monthBounds } from "@/lib/treasury/filters";
 import { getTreasuryPageContext } from "../../context";
 import { TreasuryTabs } from "../../TreasuryTabs";
 import { TransactionsTable } from "../../TransactionsTable";
-import { AgentBalanceSummary } from "../../AgentBalanceSummary";
-import { SettlementsList } from "./SettlementsList";
 import { enforceAdminRoute } from "@/lib/auth/route-guard";
 
 export const dynamic = "force-dynamic";
@@ -45,22 +35,15 @@ export default async function TreasuryPartyPage({
   const parties = await loadParties(ctx.service, ctx.countryId);
   const party = parties.find((p) => p.id === partyId);
   if (!party) notFound();
+  // 126: a delivery agent's statement is his running account.
+  if (party.type === "delivery_agent") redirect(`/admin/treasury/agents/${partyId}${month ? `?month=${month}` : ""}`);
 
-  const isAgent = party.type === "delivery_agent";
-  const [transactions, balances, settlements, unsettled, accounts, categories] = await Promise.all([
+  const [transactions, accounts, categories] = await Promise.all([
     loadTransactions(ctx.service, ctx.countryId, { partyId, ...period }),
-    isAgent ? loadAgentBalances(ctx.service, ctx.countryId, period ?? {}) : Promise.resolve([]),
-    isAgent ? loadSettlements(ctx.service, ctx.countryId, partyId) : Promise.resolve([]),
-    isAgent ? loadUnsettledOrders(ctx.service, ctx.countryId) : Promise.resolve([]),
     ctx.isOwner ? loadAccounts(ctx.service, ctx.countryId) : Promise.resolve([]),
     ctx.isOwner ? loadCategories(ctx.service, ctx.countryId) : Promise.resolve([]),
   ]);
-  const owed = unsettled.filter((o) => o.deliveryAgentId === partyId && o.kind === "sale");
-  const owedTotal = owed.reduce((s, o) => s + o.totalPrice, 0);
-  const interiorAwaiting = unsettled.filter((o) => o.deliveryAgentId === partyId && o.kind === "interior_payment");
-  const interiorAwaitingTotal = interiorAwaiting.reduce((s, o) => s + o.totalPrice, 0);
   const net = transactions.sum;
-  const balance = balances.find((b) => b.partyId === partyId);
   const allHref = `/admin/treasury/transactions?party=${partyId}${period ? `&from=${period.from}&to=${period.to}` : ""}`;
 
   return (
@@ -87,36 +70,6 @@ export default async function TreasuryPartyPage({
           {a.treasury.agentBalance.allPeriods}
         </Link>
       </form>
-
-      {balance ? (
-        <AdminCard title={`${a.treasury.agentBalance.title} · ${month || a.treasury.agentBalance.allPeriods}`}>
-          <AgentBalanceSummary balance={balance} />
-        </AdminCard>
-      ) : null}
-
-      {isAgent ? (
-        <AdminCard title={a.treasury.agentsTitle}>
-          <p className="text-sm">
-            {a.treasury.agentOrders.replace("{count}", String(owed.length))} ·{" "}
-            <span className="font-bold text-[var(--warning)]" dir="ltr">
-              {formatMoney(owedTotal, "MRU")}
-            </span>
-          </p>
-          {interiorAwaiting.length > 0 ? (
-            <p className="mt-1 text-xs text-[var(--muted)]">
-              {a.treasury.interiorAwaitingLine
-                .replace("{count}", String(interiorAwaiting.length))
-                .replace("{amount}", formatMoney(interiorAwaitingTotal, "MRU"))}
-            </p>
-          ) : null}
-        </AdminCard>
-      ) : null}
-
-      {isAgent ? (
-        <AdminCard title={a.treasury.settlementsTitle}>
-          <SettlementsList settlements={settlements} canVoid={ctx.isOwner} />
-        </AdminCard>
-      ) : null}
 
       <AdminCard
         noPadding

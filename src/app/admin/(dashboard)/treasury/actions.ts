@@ -48,6 +48,11 @@ function treasuryErrorMessage(raw: string): string {
     ["treasury_categories_name_key", "توجد فئة بنفس الاسم."],
     ["two different accounts", "اختر حسابين مختلفين."],
     ["opening balance", "الرصيد الافتتاحي لا يمكن أن يكون سالباً."],
+    ["fees_from_agent_account", "رسوم التوصيل تُدفع من «حسابات المندوبين» ← «دفع مستحقاته»، لا من التسوية."],
+    ["agent_category_needs_agent", "هذا النوع يُسجَّل على مندوب: اختر المندوب."],
+    ["fee_already_set", "لهذا الطلب رسوم مسجلة مسبقاً."],
+    ["amount must be above 0", "المبلغ يجب أن يكون أكبر من 0."],
+    ["unknown or archived account", "الحساب غير موجود أو مؤرشف."],
   ];
   for (const [needle, message] of map) if (raw.includes(needle)) return message;
   return raw;
@@ -401,7 +406,6 @@ export async function settleAction(input: {
   accountId: string;
   settledOn: string;
   sales: SettlementOrderInput[];
-  returns: SettlementOrderInput[];
   agentKeepsFees: boolean;
   received: number;
   reason: string;
@@ -411,7 +415,7 @@ export async function settleAction(input: {
     const { userId, scope, service } = await requireTreasuryWrite();
     if (!ISO_DATE_RE.test(input.settledOn ?? "")) return { ok: false, error: "التاريخ غير صالح." };
     if (!Number.isFinite(input.received)) return { ok: false, error: "اكتب المبلغ المستلم." };
-    const fees = [...input.sales, ...input.returns];
+    const fees = input.sales;
     if (fees.some((l) => l.fee != null && (!Number.isFinite(l.fee) || l.fee < 0))) {
       return { ok: false, error: "رسوم التوصيل يجب أن تكون 0 أو أكثر." };
     }
@@ -421,7 +425,8 @@ export async function settleAction(input: {
       p_account_id: input.accountId,
       p_settled_on: input.settledOn,
       p_sales: input.sales.map((l) => ({ order_id: l.orderId, fee: l.fee })),
-      p_returns: input.returns.map((l) => ({ order_id: l.orderId, fee: l.fee })),
+      // 126: sales cash only; fees of collected / returned orders are paid from the agent account.
+      p_returns: [],
       p_agent_keeps_fees: input.agentKeepsFees,
       p_received: input.received,
       p_reason: input.reason ?? "",
@@ -447,6 +452,66 @@ export async function voidSettlementAction(settlementId: string, reason: string)
     return { ok: true };
   } catch (error) {
     return failure(error, "تعذّر إلغاء التسوية.");
+  }
+}
+
+// --- Delivery agent account (126) ------------------------------------------------------
+
+const AGENT_ENTRY_KINDS = ["payout", "advance", "charge", "repayment"] as const;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Pay his dues, record an advance / an expense on him, or his repayment. One request id = one entry. */
+export async function agentRecordAction(input: {
+  partyId: string;
+  kind: (typeof AGENT_ENTRY_KINDS)[number];
+  accountId: string;
+  amount: number;
+  occurredOn: string;
+  note: string;
+  requestId: string;
+}): Promise<{ ok: true; transactionId: string | null } | ActionError> {
+  try {
+    const { userId, scope, service } = await requireTreasuryWrite();
+    if (!AGENT_ENTRY_KINDS.includes(input.kind)) return { ok: false, error: "نوع غير صالح." };
+    if (!Number.isFinite(input.amount) || input.amount <= 0) return { ok: false, error: "المبلغ يجب أن يكون أكبر من 0." };
+    if (!ISO_DATE_RE.test(input.occurredOn ?? "")) return { ok: false, error: "التاريخ غير صالح." };
+    if (!UUID_RE.test(input.requestId ?? "")) return { ok: false, error: "حدّث الصفحة وأعد المحاولة." };
+    await assertRowCountry(service, scope, "treasury_parties", input.partyId);
+    const id = await rpc(service, "treasury_agent_record", {
+      p_country_id: scope.countryId,
+      p_party_id: input.partyId,
+      p_kind: input.kind,
+      p_account_id: input.accountId,
+      p_amount: Math.round(input.amount * 100) / 100,
+      p_occurred_on: input.occurredOn,
+      p_note: input.note ?? "",
+      p_request_id: input.requestId,
+      p_user: userId,
+    });
+    revalidateTreasury();
+    return { ok: true, transactionId: id ? String(id) : null };
+  } catch (error) {
+    return failure(error, "تعذّر تسجيل العملية.");
+  }
+}
+
+/** Fill the fee of a delivered order that has none (the agent's part; the station fee stays on top). */
+export async function agentSetFeeAction(orderId: string, fee: number): Promise<{ ok: true } | ActionError> {
+  try {
+    const { userId, scope, service } = await requireTreasuryWrite();
+    if (!Number.isFinite(fee) || fee < 0) return { ok: false, error: "رسوم التوصيل يجب أن تكون 0 أو أكثر." };
+    await assertRowCountry(service, scope, "orders", orderId);
+    await rpc(service, "treasury_agent_set_fee", {
+      p_country_id: scope.countryId,
+      p_order_id: orderId,
+      p_fee: Math.round(fee * 100) / 100,
+      p_user: userId,
+    });
+    revalidateTreasury();
+    revalidatePath("/admin/orders");
+    return { ok: true };
+  } catch (error) {
+    return failure(error, "تعذّر حفظ الرسوم.");
   }
 }
 

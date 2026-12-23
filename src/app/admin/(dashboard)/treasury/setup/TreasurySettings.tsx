@@ -174,7 +174,7 @@ export function TreasurySettings({
                       {" "}
                       · {a.treasury.agentBalance.balance}{" "}
                       <span dir="ltr" className="font-semibold">
-                        {formatMoney(balances.find((b) => b.partyId === p.id)?.owedTotal ?? 0, "MRU")}
+                        {formatMoney(balances.find((b) => b.partyId === p.id)?.balance ?? 0, "MRU")}
                       </span>
                     </>
                   ) : null}

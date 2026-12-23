@@ -30,8 +30,12 @@ export type TreasuryCategory = {
   direction: CategoryDirection;
   countedInProfitBy: CountedInProfitBy;
   systemKey: string | null;
+  /** 126: delivery-agent account category. */
+  agentKind: AgentEntryKind | null;
   isActive: boolean;
 };
+
+export type AgentEntryKind = "payout" | "advance" | "charge" | "repayment";
 
 export type TreasuryParty = {
   id: string;
@@ -132,24 +136,58 @@ export type TransactionPage = {
   sumOut: number;
 };
 
-/** A delivery agent's fees (120). Station fees are part of every total, never on top of it. */
+/**
+ * A delivery agent's running account (126): one balance, all periods.
+ * balance = fees earned − everything paid to him or recorded on him + what he paid back.
+ * Positive: we owe him. Negative: he owes us. cashHeld (sales cash not handed over) is apart.
+ */
 export type AgentBalance = {
   partyId: string;
   name: string;
   isActive: boolean;
-  owedTotal: number;
-  owedStation: number;
-  owedOrders: number;
-  /** Part of owedTotal: interior orders whose wallet payment is not confirmed yet. */
-  owedInteriorAwaiting: number;
-  owedMissingFee: number;
-  takenTotal: number;
-  takenStation: number;
-  takenDirect: number;
+  isDefault: boolean;
+  defaultFee: number | null;
+  balance: number;
+  earned: number;
+  taken: number;
+  repaid: number;
+  /** Same three for the chosen month (all periods when none). */
+  periodEarned: number;
+  periodTaken: number;
+  periodRepaid: number;
+  periodOrders: number;
+  /** Delivered, unsettled orders with no agent fee on them. */
+  missingFeeOrders: number;
   cashHeld: number;
   cashOrders: number;
-  /** Fees of settlements saved as "I pay his fees later" with no payment recorded. Not in owedTotal; all periods. */
-  deferred: number;
+  interiorAwaitingOrders: number;
+  interiorAwaitingAmount: number;
+};
+
+/** One line of an agent's statement, newest first (126). effect > 0 is for him, < 0 on him. */
+export type AgentStatementLine = {
+  entryType: "order" | "transaction";
+  entryOn: string;
+  entryAt: string;
+  orderId: string | null;
+  transactionId: string | null;
+  effect: number;
+  balanceAfter: number;
+  part: "earned" | "taken" | "repaid";
+  orderCode: string | null;
+  orderStatus: string | null;
+  productName: string | null;
+  quantity: number | null;
+  customerName: string | null;
+  stationFee: number;
+  feeMissing: boolean;
+  settled: boolean;
+  categoryName: string | null;
+  agentKind: string | null;
+  txKind: TransactionKind | null;
+  note: string | null;
+  accountName: string | null;
+  settlementId: string | null;
 };
 
 export type LinkedTransaction = { id: string; amount: number; occurred_on: string; account_name: string };
@@ -272,7 +310,7 @@ export async function loadAccounts(service: SupabaseClient, countryId: string): 
 export async function loadCategories(service: SupabaseClient, countryId: string): Promise<TreasuryCategory[]> {
   const { data, error } = await service
     .from("treasury_categories")
-    .select("id, parent_id, name_ar, direction, counted_in_profit_by, system_key, is_active")
+    .select("id, parent_id, name_ar, direction, counted_in_profit_by, system_key, agent_kind, is_active")
     .eq("country_id", countryId)
     .order("name_ar");
   if (error) throw new Error(error.message);
@@ -283,6 +321,7 @@ export async function loadCategories(service: SupabaseClient, countryId: string)
     direction: c.direction as CategoryDirection,
     countedInProfitBy: c.counted_in_profit_by as CountedInProfitBy,
     systemKey: (c.system_key as string | null) ?? null,
+    agentKind: (c.agent_kind as AgentEntryKind | null) ?? null,
     isActive: Boolean(c.is_active),
   }));
 }
@@ -539,27 +578,73 @@ export async function loadAgentBalances(
   countryId: string,
   period: { from?: string | null; to?: string | null } = {},
 ): Promise<AgentBalance[]> {
-  const { data, error } = await service.rpc("treasury_agent_balances", {
+  const { data, error } = await service.rpc("treasury_agent_accounts", {
     p_country_id: countryId,
     p_from: period.from ?? null,
     p_to: period.to ?? null,
   });
   if (error) throw new Error(error.message);
+  const n = (v: unknown) => Number(v) || 0;
   return ((data ?? []) as Record<string, unknown>[]).map((r) => ({
     partyId: String(r.party_id),
     name: String(r.name),
     isActive: Boolean(r.is_active),
-    owedTotal: Number(r.owed_total) || 0,
-    owedStation: Number(r.owed_station) || 0,
-    owedOrders: Number(r.owed_orders) || 0,
-    owedInteriorAwaiting: Number(r.owed_interior_awaiting) || 0,
-    owedMissingFee: Number(r.owed_missing_fee) || 0,
-    takenTotal: Number(r.taken_total) || 0,
-    takenStation: Number(r.taken_station) || 0,
-    takenDirect: Number(r.taken_direct) || 0,
-    cashHeld: Number(r.cash_held) || 0,
-    cashOrders: Number(r.cash_orders) || 0,
-    deferred: Number(r.deferred) || 0,
+    isDefault: Boolean(r.is_default),
+    defaultFee: r.default_fee == null ? null : Number(r.default_fee),
+    balance: n(r.balance),
+    earned: n(r.earned),
+    taken: n(r.taken),
+    repaid: n(r.repaid),
+    periodEarned: n(r.period_earned),
+    periodTaken: n(r.period_taken),
+    periodRepaid: n(r.period_repaid),
+    periodOrders: n(r.period_orders),
+    missingFeeOrders: n(r.missing_fee_orders),
+    cashHeld: n(r.cash_held),
+    cashOrders: n(r.cash_orders),
+    interiorAwaitingOrders: n(r.interior_awaiting_orders),
+    interiorAwaitingAmount: n(r.interior_awaiting_amount),
+  }));
+}
+
+export async function loadAgentStatement(
+  service: SupabaseClient,
+  countryId: string,
+  partyId: string,
+  period: { from?: string | null; to?: string | null } = {},
+  limit = 300,
+): Promise<AgentStatementLine[]> {
+  const { data, error } = await service.rpc("treasury_agent_statement", {
+    p_country_id: countryId,
+    p_party_id: partyId,
+    p_from: period.from ?? null,
+    p_to: period.to ?? null,
+    p_limit: limit,
+  });
+  if (error) throw new Error(error.message);
+  return ((data ?? []) as Record<string, unknown>[]).map((r) => ({
+    entryType: r.entry_type === "order" ? "order" : "transaction",
+    entryOn: String(r.entry_on),
+    entryAt: String(r.entry_at),
+    orderId: (r.order_id as string | null) ?? null,
+    transactionId: (r.transaction_id as string | null) ?? null,
+    effect: Number(r.effect) || 0,
+    balanceAfter: Number(r.balance_after) || 0,
+    part: (r.part as AgentStatementLine["part"]) ?? "taken",
+    orderCode: (r.order_code as string | null) ?? null,
+    orderStatus: (r.order_status as string | null) ?? null,
+    productName: (r.product_name as string | null) ?? null,
+    quantity: r.quantity == null ? null : Number(r.quantity),
+    customerName: (r.customer_name as string | null) ?? null,
+    stationFee: Number(r.station_fee) || 0,
+    feeMissing: Boolean(r.fee_missing),
+    settled: Boolean(r.settled),
+    categoryName: (r.category_name as string | null) ?? null,
+    agentKind: (r.agent_kind as string | null) ?? null,
+    txKind: (r.tx_kind as TransactionKind | null) ?? null,
+    note: (r.note as string | null) ?? null,
+    accountName: (r.account_name as string | null) ?? null,
+    settlementId: (r.settlement_id as string | null) ?? null,
   }));
 }
 
