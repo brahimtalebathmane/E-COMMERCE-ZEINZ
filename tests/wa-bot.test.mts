@@ -992,12 +992,16 @@ test("131060: the real version arrives during the 60 s wait → this run does no
   }
 });
 
-test("131060: still unsupported after 60 s → neutral greeting, never «لم تصلنا رسالتك», no model call", async () => {
+test("131060: still unsupported after 60 s, product unknown → asks which product with the list, team flagged, never «لم تصلنا رسالتك», no model call", async () => {
   const at = new Date(clock - 1000).toISOString();
   const m = await ingestRaw({ wamid: `wamid.unavail-${++seq}`, type: "unsupported", text: null, sent_at: at, raw: UNAVAILABLE_RAW });
   const r = await runBot({ conversationId: m.conversation_id, messageId: m.message_id, sentAt: at, unavailable: true }, deps);
   assert.equal(r.outcome, "replied");
-  assert.deepEqual(sent.map((s) => s.body), ["مرحباً بك، كيف يمكننا مساعدتك؟"]);
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].body, /أي منتج يهمك؟/);
+  assert.match(sent[0].body, /• .+: \d+ أوقية/);
+  const flagged = await db.query<{ needs_attention: boolean }>(`select needs_attention from public.wa_conversations where id = $1`, [m.conversation_id]);
+  assert.equal(flagged.rows[0].needs_attention, true);
   assert.equal(modelRequests.length, 0);
   assert.ok(!sent.some((s) => s.body.includes("لم تصلنا")));
   const [run] = await runs();
@@ -1058,7 +1062,8 @@ test("handler: unavailable is passed to the run", async () => {
     assert.equal(res.status, 202);
     await Promise.all(waits);
     assert.equal(gotUnavailable, true);
-    assert.deepEqual(sent.map((s) => s.body), ["مرحباً بك، كيف يمكننا مساعدتك؟"]);
+    assert.equal(sent.length, 1);
+    assert.match(sent[0].body, /أي منتج يهمك؟/);
   } finally {
     deps.sleep = realSleep;
   }
