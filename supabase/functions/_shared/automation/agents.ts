@@ -34,6 +34,7 @@ import {
   fmtAmount,
   fmtWhenLong,
   langOf,
+  LIMITS,
   mayAutoSend,
   myOrdersWord,
   noLanguageAgentText,
@@ -291,7 +292,8 @@ async function autoReoffer(agent: Agent, settings: AutomationSettings, deps: Age
   if (!agent.dispatch_enabled || !mayAutoSend(settings, agent.whatsapp_phone)) return 0;
   const limit = settings.max_open_orders_per_agent;
   const open = limit === null ? 0 : ((await s.agentOpenOrders?.(agent.id)) ?? []).length;
-  const room = limit === null ? 20 : Math.max(0, limit - open);
+  // 128: no limit = up to 50 waiting orders per «بدء العمل» (the SQL candidates cap), a batch size, not a limit on what he holds.
+  const room = limit === null ? 50 : Math.max(0, limit - open);
   if (room === 0) return 0;
   let offered = 0;
   // 109: only orders in a language he speaks (filtered in SQL, so the limit counts only those).
@@ -405,31 +407,55 @@ function startButton() {
   return { type: "buttons" as const, buttons: [{ id: encodePayload({ kind: "agent_on" }), title: "بدء العمل" }] };
 }
 
-/** Section 6.2: «طلباتي» — the agent's open orders (≤ 10); a row re-sends that order's details and list. */
-async function sendMine(agent: Agent, settings: AutomationSettings, deps: AgentDeps): Promise<string> {
-  const list = ((await deps.store.agentOpenOrders?.(agent.id)) ?? []).slice(0, 10);
-  if (!list.length) {
+/** Orders per «طلباتي» page when they do not fit one list (9 + «المزيد…» = WhatsApp's 10 rows). */
+const MINE_PAGE_SIZE = LIMITS.rows - 1;
+
+/**
+ * Section 6.2: «طلباتي» — all the agent's open orders (128: no limit); a row
+ * re-sends that order's details and list. Up to 10: one message as before.
+ * More: pages of 9 with «المزيد…» (the last page leads back to the first); a
+ * page that no longer exists (the list shrank) shows the nearest valid one.
+ */
+async function sendMine(agent: Agent, settings: AutomationSettings, deps: AgentDeps, page = 0): Promise<string> {
+  const all = (await deps.store.agentOpenOrders?.(agent.id)) ?? [];
+  if (!all.length) {
     await say(agent, T.noOpenOrders, settings, deps);
     return "mine_empty";
   }
+  const paged = all.length > LIMITS.rows;
+  const pages = paged ? Math.ceil(all.length / MINE_PAGE_SIZE) : 1;
+  const at = paged ? Math.min(Math.max(Math.floor(page) || 0, 0), pages - 1) : 0;
+  const list = paged ? all.slice(at * MINE_PAGE_SIZE, (at + 1) * MINE_PAGE_SIZE) : all;
   const state = (x: (typeof list)[number]) =>
     x.delivery_state === "postponed" && x.postponed_until
       ? `مؤجل إلى ${fmtWhenLong(Date.parse(x.postponed_until))}`
       : x.delivery_state === "no_answer"
         ? "لم يرد"
         : "مقبول";
-  const body = [`📋 *طلباتك المفتوحة (${list.length})*`, ...list.map((x) => `• ${agentHeader(x)} — ${state(x)}`)].join("\n");
-  await say(agent, body, settings, deps, {
+  const title = paged ? `📋 *طلباتك المفتوحة (${all.length}) — صفحة ${at + 1} من ${pages}*` : `📋 *طلباتك المفتوحة (${all.length})*`;
+  // The list's body is capped by WhatsApp (1024): lines that do not fit are cut, the rows still list every order of the page.
+  const lines = [title];
+  for (const x of list) {
+    const line = `• ${agentHeader(x)} — ${state(x)}`;
+    if (Array.from([...lines, line].join("\n")).length > LIMITS.body - 2) {
+      lines.push("…");
+      break;
+    }
+    lines.push(line);
+  }
+  const rows: { id: string; title: string; description?: string }[] = list.map((x) => ({
+    id: encodePayload({ kind: "agent", orderId: x.id, action: "status" }),
+    title: Array.from(`${x.short_code ? `#${x.short_code}` : `#${x.id.slice(0, 6).toUpperCase()}`} ${x.product_name}`).slice(0, 24).join(""),
+    description: Array.from(`${x.customer_name ?? ""} — ${x.delivery_area ?? ""}`).slice(0, 72).join(""),
+  }));
+  if (paged) rows.push({ id: encodePayload({ kind: "agent_mine", page: (at + 1) % pages }), title: "المزيد…" });
+  await say(agent, lines.join("\n"), settings, deps, {
     purpose: "agent_mine",
     interactive: {
       type: "list",
       button: "اختر الطلب",
       sectionTitle: "طلباتي",
-      rows: list.map((x) => ({
-        id: encodePayload({ kind: "agent", orderId: x.id, action: "status" }),
-        title: Array.from(`${x.short_code ? `#${x.short_code}` : `#${x.id.slice(0, 6).toUpperCase()}`} ${x.product_name}`).slice(0, 24).join(""),
-        description: Array.from(`${x.customer_name ?? ""} — ${x.delivery_area ?? ""}`).slice(0, 72).join(""),
-      })),
+      rows,
     },
   });
   return "mine";
@@ -470,7 +496,7 @@ export async function handleAgentMessage(input: AgentInput, settings: Automation
 
   if (p?.kind === "agent_on") return goOn();
   if (p?.kind === "agent_off") return goOff();
-  if (p?.kind === "agent_mine") return sendMine(agent, settings, deps);
+  if (p?.kind === "agent_mine") return sendMine(agent, settings, deps, p.page ?? 0);
 
   if (!p) {
     const clean = (text ?? "").trim();
