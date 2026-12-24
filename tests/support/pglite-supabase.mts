@@ -98,6 +98,11 @@ export function pgliteSupabase(db: Db, hooks: PgliteSupabaseHooks = {}) {
               filters.push({ sql: `${ref(column)} is not null` });
               return builder;
             },
+            is(column: string, value: null) {
+              if (value !== null) throw new Error("only is(col, null) is supported");
+              filters.push({ sql: `${ref(column)} is null` });
+              return builder;
+            },
             order(column: string, opts?: { ascending?: boolean }) {
               orderBy = ` order by ${ref(column)} ${opts?.ascending === false ? "desc" : "asc"}`;
               return builder;

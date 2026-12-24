@@ -160,6 +160,74 @@ export function createBotStore(db: BotDb, now: () => number = Date.now): BotStor
             }
             return out.sort((a, b) => Date.parse(a.fallbackAt) - Date.parse(b.fallbackAt));
           },
+          async failedSends(sinceIso: string) {
+            const failed = await rows<{ conversation_id: string }>(
+              db.from!("bot_runs")
+                .select("conversation_id")
+                .eq("outcome", "failed")
+                .eq("dry_run", false)
+                .not("conversation_id", "is", null)
+                .gte("created_at", sinceIso)
+                .order("created_at", { ascending: false })
+                .limit(300),
+              "bot_runs failed",
+            );
+            const ids = [...new Set(failed.map((r) => r.conversation_id))];
+            const out: Array<{ conversationId: string; failedAt: string; firstFailedAt: string; failures: number; error: string | null }> = [];
+            for (let i = 0; i < ids.length; i += IN_CHUNK) {
+              const chunk = ids.slice(i, i + IN_CHUNK);
+              const [runs, convs, answers] = await Promise.all([
+                rows<{ conversation_id: string; outcome: string; error: string | null; created_at: string }>(
+                  db.from!("bot_runs")
+                    .select("conversation_id, outcome, error, created_at")
+                    .in("conversation_id", chunk)
+                    .eq("dry_run", false)
+                    .gte("created_at", sinceIso)
+                    .order("created_at", { ascending: false })
+                    .limit(1000),
+                  "bot_runs latest",
+                ),
+                rows<{ id: string }>(
+                  db.from!("wa_conversations").select("id").in("id", chunk).eq("mode", "bot").eq("opted_out", false),
+                  "wa_conversations",
+                ),
+                rows<{ conversation_id: string; sent_at: string }>(
+                  db.from!("wa_messages")
+                    .select("conversation_id, sent_at")
+                    .in("conversation_id", chunk)
+                    .eq("direction", "out")
+                    .gte("sent_at", sinceIso)
+                    .order("sent_at", { ascending: false })
+                    .limit(1000),
+                  "wa_messages out",
+                ),
+              ]);
+              const open = new Set(convs.map((c) => c.id));
+              for (const id of chunk) {
+                const mine = runs.filter((r) => r.conversation_id === id);
+                if (!open.has(id) || mine[0]?.outcome !== "failed") continue;
+                const at = Date.parse(mine[0].created_at);
+                if (answers.some((m) => m.conversation_id === id && Date.parse(m.sent_at) > at)) continue;
+                const end = mine.findIndex((r) => r.outcome !== "failed");
+                const failures = end < 0 ? mine.length : end;
+                out.push({ conversationId: id, failedAt: mine[0].created_at, firstFailedAt: mine[failures - 1].created_at, failures, error: mine[0].error });
+              }
+            }
+            return out.sort((a, b) => Date.parse(a.failedAt) - Date.parse(b.failedAt));
+          },
+          async unconfirmedOrder(conversationId: string, sinceIso: string) {
+            const [o] = await rows<{ id: string; status: string; confirm_state: string | null }>(
+              db.from!("orders")
+                .select("id, status, confirm_state")
+                .eq("wa_conversation_id", conversationId)
+                .is("deleted_at", null)
+                .gte("created_at", sinceIso)
+                .order("created_at", { ascending: false })
+                .limit(1),
+              "orders unconfirmed",
+            );
+            return o ? { id: o.id, waiting: o.status === "pending" && !o.confirm_state } : null;
+          },
           async recentModelRuns(limit: number, outcomes: string[]) {
             return rows<{ outcome: string; error: string | null }>(
               db.from!("bot_runs")
