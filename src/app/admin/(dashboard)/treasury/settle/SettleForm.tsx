@@ -35,7 +35,7 @@ export function SettleForm({
   const sales = mine.filter((o) => o.kind === "sale");
   // 119: interior wallet payments awaiting confirmation — shown apart, never ticked into a settlement.
   const interiorAwaiting = mine.filter((o) => o.kind === "interior_payment");
-  // 126: sales cash only. Fees of collected / returned orders are paid from the agent's account.
+  // 127: sales cash only. Fees of collected / returned orders are paid from the agent's account.
   const settleable = sales.length;
   const unassigned = unsettled.filter((o) => !o.deliveryAgentId);
 
@@ -63,7 +63,7 @@ export function SettleForm({
   });
   const selected = selectedSales;
   const stationFees = selected.reduce((s, o) => s + Math.min(o.stationFee, feeOf(o) ?? 0), 0);
-  // 126: the price he hands over leaves «عليه»; the fees he keeps enter «عليه»; a corrected fee changes «له».
+  // 127: the price he hands over leaves «عليه»; the fees he keeps enter «عليه»; a corrected fee changes «له».
   const feeChange = selected.reduce((s, o) => s + ((feeOf(o) ?? 0) - (o.deliveryCost ?? 0)), 0);
   const keptFees = keepFees ? selected.reduce((s, o) => s + (feeOf(o) ?? 0), 0) : 0;
   const handedOver = selected.reduce((s, o) => s + o.totalPrice, 0);

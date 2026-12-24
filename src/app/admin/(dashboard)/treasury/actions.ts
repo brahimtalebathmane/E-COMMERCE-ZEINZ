@@ -424,7 +424,7 @@ export async function settleAction(input: {
       p_account_id: input.accountId,
       p_settled_on: input.settledOn,
       p_sales: input.sales.map((l) => ({ order_id: l.orderId, fee: l.fee })),
-      // 126: sales cash only; fees of collected / returned orders are paid from the agent account.
+      // 127: sales cash only; fees of collected / returned orders are paid from the agent account.
       p_returns: [],
       p_agent_keeps_fees: input.agentKeepsFees,
       p_received: input.received,
@@ -454,7 +454,7 @@ export async function voidSettlementAction(settlementId: string, reason: string)
   }
 }
 
-// --- Delivery agent account (126) ------------------------------------------------------
+// --- Delivery agent account (127) ------------------------------------------------------
 
 const AGENT_ENTRY_KINDS = ["payout", "advance", "charge"] as const;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

@@ -1,4 +1,4 @@
--- 126: running account per delivery agent (computed, no ledger rows).
+-- 127: running account per delivery agent (computed, no ledger rows).
 --
 -- The statement is computed from existing data; nothing is written to
 -- treasury_transactions for it, so account balances and profit do not change.
@@ -31,7 +31,7 @@ alter table public.treasury_categories add constraint treasury_categories_agent_
 create unique index if not exists treasury_categories_agent_kind
   on public.treasury_categories (country_id, agent_kind) where agent_kind is not null;
 comment on column public.treasury_categories.agent_kind is
-  '126: delivery-agent account category under delivery_fees: payout (we pay his dues), advance, charge (expense on him).';
+  '127: delivery-agent account category under delivery_fees: payout (we pay his dues), advance, charge (expense on him).';
 
 create or replace function public.treasury_categories_inherit()
 returns trigger
@@ -380,7 +380,7 @@ create table if not exists public.treasury_request_keys (
 );
 alter table public.treasury_request_keys enable row level security;
 revoke all on public.treasury_request_keys from public, anon, authenticated;
-comment on table public.treasury_request_keys is '126: one request key per agent-account entry, so a double tap records once.';
+comment on table public.treasury_request_keys is '127: one request key per agent-account entry, so a double tap records once.';
 
 -- p_kind: payout (we pay his dues), advance, charge (expense on him). Each is a real cash movement.
 create or replace function public.treasury_agent_record(

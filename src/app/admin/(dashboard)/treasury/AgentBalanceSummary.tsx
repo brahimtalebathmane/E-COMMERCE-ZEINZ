@@ -15,7 +15,7 @@ export function FeeSplit({ total, station }: { total: number; station: number })
   );
 }
 
-/** 126: «له عندنا» (positive, green) / «عليه لنا» (negative, red) / «الحساب مصفّى». */
+/** 127: «له عندنا» (positive, green) / «عليه لنا» (negative, red) / «الحساب مصفّى». */
 export function balanceLabel(balance: number): { label: string; tone: string } {
   if (Math.abs(balance) < 0.005) return { label: acc.settled, tone: "text-[var(--muted)]" };
   return balance > 0

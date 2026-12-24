@@ -30,7 +30,7 @@ export type TreasuryCategory = {
   direction: CategoryDirection;
   countedInProfitBy: CountedInProfitBy;
   systemKey: string | null;
-  /** 126: delivery-agent account category. */
+  /** 127: delivery-agent account category. */
   agentKind: AgentEntryKind | null;
   isActive: boolean;
 };
@@ -137,7 +137,7 @@ export type TransactionPage = {
 };
 
 /**
- * A delivery agent's running account (126), computed by treasury_agent_account_balances.
+ * A delivery agent's running account (127), computed by treasury_agent_account_balances.
  * credit (له) = fees of his orders; debit (عليه) = what was paid to him or recorded on him,
  * plus the price of delivered sales he has not handed over. balance = credit − debit:
  * positive, we owe him; negative, he owes us.

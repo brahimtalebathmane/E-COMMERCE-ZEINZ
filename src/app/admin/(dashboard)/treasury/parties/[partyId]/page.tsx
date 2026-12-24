@@ -35,7 +35,7 @@ export default async function TreasuryPartyPage({
   const parties = await loadParties(ctx.service, ctx.countryId);
   const party = parties.find((p) => p.id === partyId);
   if (!party) notFound();
-  // 126: a delivery agent's statement is his running account.
+  // 127: a delivery agent's statement is his running account.
   if (party.type === "delivery_agent") redirect(`/admin/treasury/agents/${partyId}${month ? `?month=${month}` : ""}`);
 
   const [transactions, accounts, categories] = await Promise.all([

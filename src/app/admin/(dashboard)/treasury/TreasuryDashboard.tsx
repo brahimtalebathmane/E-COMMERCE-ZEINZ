@@ -36,7 +36,7 @@ export function TreasuryDashboard({
 }) {
   const active = accounts.filter((acc) => acc.isActive);
   const total = accounts.reduce((s, acc) => s + acc.balance, 0);
-  // 126: every agent's running balance; orders delivered without an agent keep their own line.
+  // 127: every agent's running balance; orders delivered without an agent keep their own line.
   const agentRows = balances.filter((b) => b.isActive || Math.abs(b.balance) >= 0.005 || b.cashHeld > 0);
   const unassigned = holdings.find((h) => !h.partyId && (h.unsettledOrders > 0 || h.cashHeld > 0)) ?? null;
   const [dialog, setDialog] = useState<null | { kind: "count"; account: TreasuryAccount } | { kind: "transfer" }>(null);
@@ -201,7 +201,7 @@ function QuickAddForm({
     const usable = categories.filter((c) => c.isActive && !(c.systemKey && DEDICATED_KEYS.has(c.systemKey)));
     const roots = usable.filter((c) => !c.parentId);
     const all = roots.flatMap((root) => [root, ...usable.filter((c) => c.parentId === root.id)]);
-    // 126: with an agent chosen, his account's categories come first.
+    // 127: with an agent chosen, his account's categories come first.
     if (!partyIsAgent) return all;
     const mine = usable.filter((c) => c.agentKind);
     return [...mine, ...all.filter((c) => !c.agentKind)];
@@ -217,7 +217,7 @@ function QuickAddForm({
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const category = categories.find((c) => c.id === categoryId);
-  // 126: only these count on an agent's account: delivery fees (and subcategories), salaries, «مسحوبات».
+  // 127: only these count on an agent's account: delivery fees (and subcategories), salaries, «مسحوبات».
   const rootOf = (c: TreasuryCategory) => (c.parentId ? categories.find((x) => x.id === c.parentId) ?? c : c);
   const affectsAgent = Boolean(
     category &&

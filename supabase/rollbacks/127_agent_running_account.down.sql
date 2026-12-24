@@ -1,4 +1,4 @@
--- Rollback of 126_agent_running_account.sql.
+-- Rollback of 127_agent_running_account.sql.
 -- Restores treasury_settle (074) and treasury_categories_inherit (073),
 -- drops the delivery-fee trigger and the agent-account functions. The three agent categories and
 -- treasury_request_keys stay if any transaction uses them (append-only ledger); otherwise they go.
