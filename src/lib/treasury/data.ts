@@ -35,7 +35,7 @@ export type TreasuryCategory = {
   isActive: boolean;
 };
 
-export type AgentEntryKind = "payout" | "advance" | "charge" | "repayment";
+export type AgentEntryKind = "payout" | "advance" | "charge";
 
 export type TreasuryParty = {
   id: string;
@@ -137,9 +137,10 @@ export type TransactionPage = {
 };
 
 /**
- * A delivery agent's running account (126): one balance, all periods.
- * balance = fees earned − everything paid to him or recorded on him + what he paid back.
- * Positive: we owe him. Negative: he owes us. cashHeld (sales cash not handed over) is apart.
+ * A delivery agent's running account (126), computed by treasury_agent_account_balances.
+ * credit (له) = fees of his orders; debit (عليه) = what was paid to him or recorded on him,
+ * plus the price of delivered sales he has not handed over. balance = credit − debit:
+ * positive, we owe him; negative, he owes us.
  */
 export type AgentBalance = {
   partyId: string;
@@ -147,47 +148,36 @@ export type AgentBalance = {
   isActive: boolean;
   isDefault: boolean;
   defaultFee: number | null;
+  totalCredit: number;
+  totalDebit: number;
   balance: number;
-  earned: number;
-  taken: number;
-  repaid: number;
-  /** Same three for the chosen month (all periods when none). */
-  periodEarned: number;
-  periodTaken: number;
-  periodRepaid: number;
-  periodOrders: number;
-  /** Delivered, unsettled orders with no agent fee on them. */
-  missingFeeOrders: number;
+  /** Part of totalDebit: price of delivered sales not handed over yet. */
   cashHeld: number;
   cashOrders: number;
+  /** Delivered, unsettled orders with no agent fee on them. */
+  missingFeeOrders: number;
   interiorAwaitingOrders: number;
   interiorAwaitingAmount: number;
 };
 
-/** One line of an agent's statement, newest first (126). effect > 0 is for him, < 0 on him. */
+/** One line of treasury_agent_ledger, oldest first. "opening" = «رصيد سابق» (credit/debit null). */
 export type AgentStatementLine = {
-  entryType: "order" | "transaction";
-  entryOn: string;
-  entryAt: string;
+  occurredAt: string;
+  occurredOn: string;
+  entryType: "opening" | "order" | "order_settled" | "transaction" | "reversal";
+  description: string;
   orderId: string | null;
-  transactionId: string | null;
-  effect: number;
-  balanceAfter: number;
-  part: "earned" | "taken" | "repaid";
   orderCode: string | null;
-  orderStatus: string | null;
   productName: string | null;
-  quantity: number | null;
-  customerName: string | null;
+  transactionId: string | null;
+  credit: number | null;
+  debit: number | null;
+  balance: number;
   stationFee: number;
   feeMissing: boolean;
-  settled: boolean;
   categoryName: string | null;
-  agentKind: string | null;
-  txKind: TransactionKind | null;
   note: string | null;
   accountName: string | null;
-  settlementId: string | null;
 };
 
 export type LinkedTransaction = { id: string; amount: number; occurred_on: string; account_name: string };
@@ -573,16 +563,8 @@ export async function loadTransactionDetails(
   return { ...details, receiptUrl: details.receipt_path ? urls.get(details.receipt_path) ?? null : null };
 }
 
-export async function loadAgentBalances(
-  service: SupabaseClient,
-  countryId: string,
-  period: { from?: string | null; to?: string | null } = {},
-): Promise<AgentBalance[]> {
-  const { data, error } = await service.rpc("treasury_agent_accounts", {
-    p_country_id: countryId,
-    p_from: period.from ?? null,
-    p_to: period.to ?? null,
-  });
+export async function loadAgentBalances(service: SupabaseClient, countryId: string): Promise<AgentBalance[]> {
+  const { data, error } = await service.rpc("treasury_agent_account_balances", { p_country_id: countryId });
   if (error) throw new Error(error.message);
   const n = (v: unknown) => Number(v) || 0;
   return ((data ?? []) as Record<string, unknown>[]).map((r) => ({
@@ -591,17 +573,12 @@ export async function loadAgentBalances(
     isActive: Boolean(r.is_active),
     isDefault: Boolean(r.is_default),
     defaultFee: r.default_fee == null ? null : Number(r.default_fee),
+    totalCredit: n(r.total_credit),
+    totalDebit: n(r.total_debit),
     balance: n(r.balance),
-    earned: n(r.earned),
-    taken: n(r.taken),
-    repaid: n(r.repaid),
-    periodEarned: n(r.period_earned),
-    periodTaken: n(r.period_taken),
-    periodRepaid: n(r.period_repaid),
-    periodOrders: n(r.period_orders),
-    missingFeeOrders: n(r.missing_fee_orders),
     cashHeld: n(r.cash_held),
     cashOrders: n(r.cash_orders),
+    missingFeeOrders: n(r.missing_fee_orders),
     interiorAwaitingOrders: n(r.interior_awaiting_orders),
     interiorAwaitingAmount: n(r.interior_awaiting_amount),
   }));
@@ -612,39 +589,32 @@ export async function loadAgentStatement(
   countryId: string,
   partyId: string,
   period: { from?: string | null; to?: string | null } = {},
-  limit = 300,
 ): Promise<AgentStatementLine[]> {
-  const { data, error } = await service.rpc("treasury_agent_statement", {
+  const { data, error } = await service.rpc("treasury_agent_ledger", {
     p_country_id: countryId,
     p_party_id: partyId,
     p_from: period.from ?? null,
     p_to: period.to ?? null,
-    p_limit: limit,
   });
   if (error) throw new Error(error.message);
+  const num = (v: unknown) => (v == null ? null : Number(v));
   return ((data ?? []) as Record<string, unknown>[]).map((r) => ({
-    entryType: r.entry_type === "order" ? "order" : "transaction",
-    entryOn: String(r.entry_on),
-    entryAt: String(r.entry_at),
+    occurredAt: String(r.occurred_at),
+    occurredOn: String(r.occurred_on),
+    entryType: String(r.entry_type) as AgentStatementLine["entryType"],
+    description: String(r.description ?? ""),
     orderId: (r.order_id as string | null) ?? null,
-    transactionId: (r.transaction_id as string | null) ?? null,
-    effect: Number(r.effect) || 0,
-    balanceAfter: Number(r.balance_after) || 0,
-    part: (r.part as AgentStatementLine["part"]) ?? "taken",
     orderCode: (r.order_code as string | null) ?? null,
-    orderStatus: (r.order_status as string | null) ?? null,
     productName: (r.product_name as string | null) ?? null,
-    quantity: r.quantity == null ? null : Number(r.quantity),
-    customerName: (r.customer_name as string | null) ?? null,
+    transactionId: (r.transaction_id as string | null) ?? null,
+    credit: num(r.credit),
+    debit: num(r.debit),
+    balance: Number(r.balance) || 0,
     stationFee: Number(r.station_fee) || 0,
     feeMissing: Boolean(r.fee_missing),
-    settled: Boolean(r.settled),
     categoryName: (r.category_name as string | null) ?? null,
-    agentKind: (r.agent_kind as string | null) ?? null,
-    txKind: (r.tx_kind as TransactionKind | null) ?? null,
     note: (r.note as string | null) ?? null,
     accountName: (r.account_name as string | null) ?? null,
-    settlementId: (r.settlement_id as string | null) ?? null,
   }));
 }
 

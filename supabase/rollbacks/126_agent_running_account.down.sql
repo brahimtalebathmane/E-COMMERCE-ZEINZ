@@ -1,14 +1,14 @@
 -- Rollback of 126_agent_running_account.sql.
--- Restores treasury_settle, treasury_add_transaction (074) and treasury_categories_inherit (073),
--- drops the delivery-fee trigger and the agent-account functions. The four agent categories and
+-- Restores treasury_settle (074) and treasury_categories_inherit (073),
+-- drops the delivery-fee trigger and the agent-account functions. The three agent categories and
 -- treasury_request_keys stay if any transaction uses them (append-only ledger); otherwise they go.
 -- Fees filled on orders by the backfill are not cleared.
 
 drop trigger if exists trg_orders_zz_agent_delivery_fee on public.orders;
 drop function if exists public.orders_agent_delivery_fee();
-drop function if exists public.treasury_agent_statement(uuid, uuid, date, date, integer);
-drop function if exists public.treasury_agent_accounts(uuid, date, date);
-drop function if exists public.treasury_agent_ledger(uuid);
+drop function if exists public.treasury_agent_ledger(uuid, uuid, date, date);
+drop function if exists public.treasury_agent_account_balances(uuid);
+drop function if exists public.treasury_agent_entries(uuid);
 drop function if exists public.treasury_agent_record(uuid, uuid, text, uuid, numeric, date, text, uuid, uuid);
 drop function if exists public.treasury_agent_set_fee(uuid, uuid, numeric, uuid);
 
@@ -40,56 +40,6 @@ begin
     raise exception 'system categories keep their key, direction and profit treatment' using errcode = 'check_violation';
   end if;
   return new;
-end;
-$$;
-
-
-create or replace function public.treasury_add_transaction(
-  p_country_id uuid,
-  p_account_id uuid,
-  p_category_id uuid,
-  p_amount numeric,
-  p_party_id uuid,
-  p_occurred_on date,
-  p_note text,
-  p_receipt_path text,
-  p_user uuid default null
-)
-returns uuid
-language plpgsql
-security definer
-set search_path = public
-as $$
-declare
-  cat record;
-  v_amount numeric;
-  v_id uuid;
-begin
-  perform public.treasury_require_live(p_country_id);
-  select direction, system_key into cat from public.treasury_categories where id = p_category_id and is_active;
-  if cat.direction is null then
-    raise exception 'unknown or archived category' using errcode = 'no_data_found';
-  end if;
-  if cat.system_key in ('transfer', 'opening_balance', 'cash_difference', 'settlement_difference') then
-    raise exception 'use the dedicated screen for this category' using errcode = 'check_violation';
-  end if;
-  if p_amount is null or p_amount = 0 then
-    raise exception 'amount cannot be 0' using errcode = '22023';
-  end if;
-  if p_occurred_on is null or p_occurred_on > public.treasury_today() then
-    raise exception 'date cannot be in the future' using errcode = '22023';
-  end if;
-  v_amount := case cat.direction
-    when 'income' then abs(p_amount)
-    when 'expense' then -abs(p_amount)
-    else p_amount
-  end;
-  insert into public.treasury_transactions
-    (country_id, account_id, amount, category_id, party_id, occurred_on, note, receipt_path, kind, created_by)
-  values (p_country_id, p_account_id, v_amount, p_category_id, p_party_id, p_occurred_on,
-          nullif(trim(coalesce(p_note, '')), ''), nullif(trim(coalesce(p_receipt_path, '')), ''), 'normal', p_user)
-  returning id into v_id;
-  return v_id;
 end;
 $$;
 
@@ -243,7 +193,5 @@ begin
 end;
 $$;
 
-revoke all on function public.treasury_add_transaction(uuid, uuid, uuid, numeric, uuid, date, text, text, uuid) from public, anon, authenticated;
 revoke all on function public.treasury_settle(uuid, uuid, uuid, date, jsonb, jsonb, boolean, numeric, text, text, uuid) from public, anon, authenticated;
-grant execute on function public.treasury_add_transaction(uuid, uuid, uuid, numeric, uuid, date, text, text, uuid) to service_role;
 grant execute on function public.treasury_settle(uuid, uuid, uuid, date, jsonb, jsonb, boolean, numeric, text, text, uuid) to service_role;

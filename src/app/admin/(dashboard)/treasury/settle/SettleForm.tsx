@@ -63,10 +63,11 @@ export function SettleForm({
   });
   const selected = selectedSales;
   const stationFees = selected.reduce((s, o) => s + Math.min(o.stationFee, feeOf(o) ?? 0), 0);
-  // 126: fees he keeps from the cash are recorded on his account once; a corrected fee also changes what he earned.
+  // 126: the price he hands over leaves «عليه»; the fees he keeps enter «عليه»; a corrected fee changes «له».
   const feeChange = selected.reduce((s, o) => s + ((feeOf(o) ?? 0) - (o.deliveryCost ?? 0)), 0);
   const keptFees = keepFees ? selected.reduce((s, o) => s + (feeOf(o) ?? 0), 0) : 0;
-  const balanceAfter = balance ? balance.balance + feeChange - keptFees : 0;
+  const handedOver = selected.reduce((s, o) => s + o.totalPrice, 0);
+  const balanceAfter = balance ? balance.balance + handedOver + feeChange - keptFees : 0;
   const missingFee = keepFees && selected.some((o) => feeOf(o) == null);
 
   function toggle(id: string, on: boolean) {

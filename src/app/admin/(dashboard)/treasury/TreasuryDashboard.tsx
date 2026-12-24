@@ -197,7 +197,6 @@ function QuickAddForm({
   const party = parties.find((p) => p.id === partyId) ?? null;
   const partyIsAgent = party?.type === "delivery_agent";
   const agentBalance = partyIsAgent ? balances.find((b) => b.partyId === partyId) ?? null : null;
-  const chargeCategory = categories.find((c) => c.agentKind === "charge" && c.isActive) ?? null;
   const options = useMemo(() => {
     const usable = categories.filter((c) => c.isActive && !(c.systemKey && DEDICATED_KEYS.has(c.systemKey)));
     const roots = usable.filter((c) => !c.parentId);
@@ -208,15 +207,8 @@ function QuickAddForm({
     return [...mine, ...all.filter((c) => !c.agentKind)];
   }, [categories, partyIsAgent]);
 
-  /** 126: salaries / daily expenses on an agent are recorded as «مصروف على المندوب». */
   function pick(nextCategoryId: string, nextPartyId: string) {
-    const nextParty = parties.find((p) => p.id === nextPartyId);
-    const cat = categories.find((c) => c.id === nextCategoryId);
-    if (nextParty?.type === "delivery_agent" && cat && (cat.systemKey === "salaries" || cat.systemKey === "daily_expenses") && chargeCategory) {
-      setCategoryId(chargeCategory.id);
-    } else {
-      setCategoryId(nextCategoryId);
-    }
+    setCategoryId(nextCategoryId);
     setPartyId(nextPartyId);
   }
   const [occurredOn, setOccurredOn] = useState(today);
@@ -225,15 +217,18 @@ function QuickAddForm({
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const category = categories.find((c) => c.id === categoryId);
-  const adsRootId = categories.find((c) => c.systemKey === "ads")?.id ?? null;
+  // 126: only these count on an agent's account: delivery fees (and subcategories), salaries, «مسحوبات».
+  const rootOf = (c: TreasuryCategory) => (c.parentId ? categories.find((x) => x.id === c.parentId) ?? c : c);
   const affectsAgent = Boolean(
     category &&
-      (category.agentKind === "repayment" ||
-        (category.direction === "expense" && category.id !== adsRootId && category.parentId !== adsRootId)),
+      (() => {
+        const root = rootOf(category);
+        return root.systemKey === "delivery_fees" || root.systemKey === "salaries" || root.name.trim() === "مسحوبات";
+      })(),
   );
   const amountValue = Math.abs(Number(amount) || 0);
   const agentAfter = agentBalance
-    ? Math.round((agentBalance.balance + (category?.agentKind === "repayment" ? amountValue : -amountValue)) * 100) / 100
+    ? Math.round((agentBalance.balance - amountValue) * 100) / 100
     : 0;
 
   async function upload(file: File | undefined) {
@@ -343,7 +338,7 @@ function QuickAddForm({
       </div>
       {agentBalance && category && affectsAgent ? (
         <p className="mt-3 rounded-xl border border-[var(--admin-border)] p-3 text-sm font-semibold">
-          {(category.agentKind === "repayment" ? a.treasury.agentAccount.addLine : a.treasury.agentAccount.deductLine)
+          {a.treasury.agentAccount.deductLine
             .replace("{name}", agentBalance.name)
             .replace("{now}", formatMoney(agentBalance.balance, "MRU"))
             .replace("{after}", formatMoney(agentAfter, "MRU"))}

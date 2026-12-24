@@ -1,37 +1,37 @@
--- 126: one running account per delivery agent.
+-- 126: running account per delivery agent (computed, no ledger rows).
 --
--- balance = delivery fees he earned (orders.delivery_cost, read live from the orders)
---         − every expense recorded on him (party_id) except ads
---         + what he paid back to the treasury ("سداد من مندوب").
--- Positive: we owe him. Negative: he owes us. The cash he holds from sales
--- he has not handed over (kind = 'sale') is a separate figure.
---
--- 1. orders: the agent's default fee is put on the order when it is delivered
---    (any path: WhatsApp agent, staff, owner), and moves with the agent.
--- 2. treasury_agent_ledger / treasury_agent_accounts / treasury_agent_statement:
---    the one source of the numbers on every screen.
--- 3. categories: «دفع مستحقات مندوب», «سلفة مندوب», «مصروف على المندوب» under
---    «رسوم التوصيل» (counted by orders), and «سداد من مندوب» (income, none).
--- 4. treasury_agent_record: pay / charge / repayment with a request key so a
---    double tap records once. treasury_agent_set_fee: fill a missing fee.
--- 5. treasury_settle: sales cash only; fees are paid from the agent's account.
--- 7. Backfill: empty fees of delivered, unsettled orders get the agent's default.
---    No treasury movement is changed, deleted or created.
---
--- Functions are SECURITY DEFINER, executable by service_role only; the server
--- actions check view_treasury / manage_treasury first (same as 074–120).
-
+-- The statement is computed from existing data; nothing is written to
+-- treasury_transactions for it, so account balances and profit do not change.
+--   له (credit):  so.fee of every live line of a live settlement, dated at the order's delivery;
+--                 delivery_cost of every order in treasury_unsettled_orders, every kind
+--                 (interior_payment included). No order is counted twice.
+--   عليه (debit): every live movement on the agent in delivery_fees (and its subcategories),
+--                 salaries, or the category named «مسحوبات» (and its subcategories);
+--                 a reversal lowers it. Plus total_price of unsettled 'sale' orders
+--                 (cash he has not handed over), which leaves when the order is settled.
+--   Other categories (ads, daily expenses, settlement differences…) never enter.
+-- treasury_agent_ledger(country, party, from, to): lines with running balance; with a
+--   period, the first line is «رصيد سابق». treasury_agent_account_balances(country):
+--   totals per agent, same rules (both read treasury_agent_entries).
+-- Fees on delivery: trigger fills the agent's default fee (+ station fee) on a local
+-- (owned) order when it becomes shipped, by any path, and moves it with the agent.
+-- Payments from the agent page: «دفع مستحقات مندوب», «سلفة مندوب», «مصروف على المندوب»
+-- under «رسوم التوصيل» (counted by orders in profit), recorded once per request key.
+-- Settlement takes sales cash only; fees of collected / returned orders are paid
+-- from the agent's account (DB-enforced).
+-- Backfill: delivered, unsettled orders with no fee get the agent's default.
+-- All functions SECURITY DEFINER, fixed search_path, execute for service_role only.
 
 -- 3. Categories ------------------------------------------------------------------
 
 alter table public.treasury_categories add column if not exists agent_kind text;
 alter table public.treasury_categories drop constraint if exists treasury_categories_agent_kind_check;
 alter table public.treasury_categories add constraint treasury_categories_agent_kind_check
-  check (agent_kind is null or agent_kind in ('payout', 'advance', 'charge', 'repayment'));
+  check (agent_kind is null or agent_kind in ('payout', 'advance', 'charge'));
 create unique index if not exists treasury_categories_agent_kind
   on public.treasury_categories (country_id, agent_kind) where agent_kind is not null;
 comment on column public.treasury_categories.agent_kind is
-  '126: delivery-agent account category: payout (we pay his dues), advance, charge (expense on him), repayment (he pays us).';
+  '126: delivery-agent account category under delivery_fees: payout (we pay his dues), advance, charge (expense on him).';
 
 create or replace function public.treasury_categories_inherit()
 returns trigger
@@ -80,12 +80,6 @@ select c.country_id, c.id, v.name_ar, c.direction, c.counted_in_profit_by, v.kin
  where c.system_key = 'delivery_fees'
    and not exists (select 1 from public.treasury_categories x where x.country_id = c.country_id and x.agent_kind = v.kind);
 
-insert into public.treasury_categories (country_id, parent_id, name_ar, direction, counted_in_profit_by, system_key, agent_kind)
-select c.country_id, null, 'سداد من مندوب', 'income', 'none', 'agent_repayment', 'repayment'
-  from public.treasury_categories c
- where c.system_key = 'delivery_fees'
-   and not exists (select 1 from public.treasury_categories x where x.country_id = c.country_id and x.agent_kind = 'repayment');
-
 create or replace function public.treasury_agent_category(p_country_id uuid, p_kind text)
 returns uuid
 language plpgsql
@@ -119,7 +113,8 @@ declare
   v_new_fee numeric;
   v_old_fee numeric;
 begin
-  if new.status is distinct from 'shipped' or new.delivery_agent_id is null then
+  if new.status is distinct from 'shipped' or new.delivery_agent_id is null
+     or not exists (select 1 from public.products p where p.id = new.product_id and p.fulfillment_type = 'owned') then
     return new;
   end if;
   select default_delivery_fee into v_new_fee from public.treasury_parties where id = new.delivery_agent_id;
@@ -150,127 +145,199 @@ create trigger trg_orders_zz_agent_delivery_fee
   before update of status, delivery_agent_id on public.orders
   for each row execute function public.orders_agent_delivery_fee();
 
--- 2. Ledger, balances, statement ---------------------------------------------------
+-- 2. Entries, ledger, balances -------------------------------------------------------
 
--- Every line of every agent's account. Orders: same eligibility as
--- treasury_unsettled_orders (owned product, not deleted, shipped or returned,
--- after go-live or carried over) but settled orders included.
--- Transactions: every live movement on the agent in an expense category except
--- ads, plus his repayments. effect > 0 = for him, < 0 = on him; reversals keep
--- their sign and cancel the original.
-create or replace function public.treasury_agent_ledger(p_country_id uuid)
+-- Every line of every agent's account (internal; both public functions read it).
+create or replace function public.treasury_agent_entries(p_country_id uuid)
 returns table(
   party_id uuid,
+  occurred_at timestamptz,
+  occurred_on date,
   entry_type text,
-  entry_on date,
-  entry_at timestamptz,
+  description text,
   order_id uuid,
-  transaction_id uuid,
-  effect numeric,
-  part text,
   order_code text,
-  order_status text,
   product_name text,
-  quantity integer,
-  customer_name text,
+  transaction_id uuid,
+  credit numeric,
+  debit numeric,
   station_fee numeric,
   fee_missing boolean,
-  settled boolean,
+  cash_sale boolean,
+  interior_awaiting boolean,
   category_name text,
-  agent_kind text,
-  tx_kind text,
   note text,
   account_name text,
-  settlement_id uuid
+  tx_kind text
 )
 language sql
 stable
 security definer
 set search_path to 'public', 'pg_temp'
 as $function$
-  select o.delivery_agent_id,
-         'order'::text,
-         (coalesce(o.shipped_at, o.returned_at, o.ordered_at) at time zone 'Africa/Nouakchott')::date,
+  -- Settled orders: the fee recorded in the settlement, at the order's delivery date.
+  select s.party_id,
          coalesce(o.shipped_at, o.returned_at, o.ordered_at),
+         (coalesce(o.shipped_at, o.returned_at, o.ordered_at) at time zone 'Africa/Nouakchott')::date,
+         'order_settled'::text,
+         'طلب ' || coalesce(o.short_code, upper(left(o.id::text, 8))) || ' · ' || coalesce(p.name_ar, '—')
+           || case when coalesce(o.quantity, 1) > 1 then ' ×' || o.quantity else '' end
+           || case when so.kind = 'return_fee' and o.status = 'internal_return' then ' · مرتجع' else '' end
+           || ' · مُسوّى',
          o.id,
-         null::uuid,
-         coalesce(o.delivery_cost, 0),
-         'earned'::text,
          coalesce(o.short_code, upper(left(o.id::text, 8))),
-         o.status,
          p.name_ar,
-         o.quantity,
-         o.customer_name,
-         coalesce(o.station_fee, 0),
-         (o.delivery_cost is null or (coalesce(o.station_fee, 0) > 0 and o.delivery_cost = o.station_fee)),
-         exists (select 1 from public.treasury_settlement_orders so where so.order_id = o.id and not so.voided),
-         null::text, null::text, null::text, null::text, null::text, null::uuid
-    from public.orders o
-    join public.products p on p.id = o.product_id
-    join public.treasury_settings s on s.country_id = o.country_id
-    join public.treasury_parties ag on ag.id = o.delivery_agent_id and ag.type = 'delivery_agent'
-    left join public.treasury_carried_over_orders co on co.order_id = o.id
-   where o.country_id = p_country_id
-     and o.deleted_at is null
-     and p.fulfillment_type = 'owned'
-     and (o.status = 'shipped' or (o.status = 'internal_return' and o.returned_at is not null))
-     and (co.order_id is not null or (o.shipped_at is not null and o.shipped_at >= s.go_live_at))
-  union all
-  select t.party_id,
-         'transaction'::text,
-         t.occurred_on,
-         t.created_at,
-         t.order_id,
-         t.id,
-         t.amount,
-         case when c.agent_kind = 'repayment' then 'repaid' else 'taken' end,
-         case when o.id is not null then coalesce(o.short_code, upper(left(o.id::text, 8))) end,
-         o.status,
-         op.name_ar,
-         o.quantity,
-         o.customer_name,
+         null::uuid,
+         coalesce(so.fee, 0),
+         0::numeric,
          coalesce(o.station_fee, 0),
          false,
-         t.settlement_id is not null,
+         false,
+         false,
+         null::text, null::text, null::text, null::text
+    from public.treasury_settlement_orders so
+    join public.treasury_settlements s on s.id = so.settlement_id and s.voided_at is null
+    join public.orders o on o.id = so.order_id
+    left join public.products p on p.id = o.product_id
+   where s.country_id = p_country_id and not so.voided
+  union all
+  -- Unsettled orders, every kind: his fee; for a sale also the price he has not handed over.
+  select u.delivery_agent_id,
+         coalesce(u.shipped_at, u.returned_at, u.ordered_at),
+         (coalesce(u.shipped_at, u.returned_at, u.ordered_at) at time zone 'Africa/Nouakchott')::date,
+         'order'::text,
+         'طلب ' || coalesce(o.short_code, upper(left(o.id::text, 8))) || ' · ' || coalesce(u.product_name, '—')
+           || case when coalesce(u.quantity, 1) > 1 then ' ×' || u.quantity else '' end
+           || case when u.returned_at is not null then ' · مرتجع'
+                   when u.kind = 'interior_payment' then ' · داخل البلاد بانتظار تأكيد الدفع'
+                   when u.kind = 'return_fee' then ' · محصَّل'
+                   else '' end,
+         u.order_id,
+         coalesce(o.short_code, upper(left(o.id::text, 8))),
+         u.product_name,
+         null::uuid,
+         coalesce(u.delivery_cost, 0),
+         case when u.kind = 'sale' then coalesce(u.total_price, 0) else 0 end,
+         coalesce(u.station_fee, 0),
+         (u.returned_at is null and (u.delivery_cost is null or (coalesce(u.station_fee, 0) > 0 and u.delivery_cost = u.station_fee))),
+         u.kind = 'sale',
+         u.kind = 'interior_payment',
+         null::text, null::text, null::text, null::text
+    from public.treasury_unsettled_orders u
+    join public.orders o on o.id = u.order_id
+   where u.country_id = p_country_id and u.delivery_agent_id is not null
+  union all
+  -- Movements on him: delivery fees (and subcategories), salaries, «مسحوبات» (and subcategories).
+  select t.party_id,
+         ((t.occurred_on::timestamp + (t.created_at at time zone 'Africa/Nouakchott')::time) at time zone 'Africa/Nouakchott'),
+         t.occurred_on,
+         case when t.kind = 'reversal' then 'reversal' else 'transaction' end,
+         case when t.kind = 'reversal' then 'عكس · ' else '' end
+           || case when t.settlement_id is not null and coalesce(root.system_key, '') = 'delivery_fees' and c.parent_id is null
+                   then 'رسوم اقتطعها في تسوية' else c.name_ar end
+           || case when o.id is not null then ' · طلب ' || coalesce(o.short_code, upper(left(o.id::text, 8))) else '' end
+           || case when nullif(trim(coalesce(t.note, '')), '') is not null then ' · ' || trim(t.note) else '' end,
+         t.order_id,
+         case when o.id is not null then coalesce(o.short_code, upper(left(o.id::text, 8))) end,
+         op.name_ar,
+         t.id,
+         0::numeric,
+         -t.amount,
+         0::numeric,
+         false,
+         false,
+         false,
          c.name_ar,
-         coalesce(c.agent_kind, case when coalesce(cp.system_key, c.system_key) = 'delivery_fees' then 'fee' end),
-         t.kind,
          t.note,
          acc.name,
-         t.settlement_id
+         t.kind
     from public.treasury_transactions t
     join public.treasury_parties ag on ag.id = t.party_id and ag.type = 'delivery_agent'
     join public.treasury_categories c on c.id = t.category_id
-    left join public.treasury_categories cp on cp.id = c.parent_id
+    join public.treasury_categories root on root.id = coalesce(c.parent_id, c.id)
     left join public.treasury_accounts acc on acc.id = t.account_id
     left join public.orders o on o.id = t.order_id
     left join public.products op on op.id = o.product_id
    where t.country_id = p_country_id
      and t.deleted_at is null
-     and ((c.direction = 'expense' and coalesce(cp.system_key, c.system_key, '') <> 'ads')
-          or c.agent_kind = 'repayment');
+     and (root.system_key in ('delivery_fees', 'salaries') or trim(root.name_ar) = 'مسحوبات');
 $function$;
 
--- One row per delivery agent. balance is always all periods; period_* follow
--- p_from / p_to (Nouakchott dates; null = all periods).
-create or replace function public.treasury_agent_accounts(p_country_id uuid, p_from date default null, p_to date default null)
+-- One agent's statement, oldest first, with the running balance (له − عليه).
+-- With p_from, the first line is «رصيد سابق» (everything before p_from).
+create or replace function public.treasury_agent_ledger(
+  p_country_id uuid, p_party_id uuid, p_from date default null, p_to date default null)
+returns table(
+  occurred_at timestamptz,
+  occurred_on date,
+  entry_type text,
+  description text,
+  order_id uuid,
+  order_code text,
+  product_name text,
+  transaction_id uuid,
+  credit numeric,
+  debit numeric,
+  balance numeric,
+  station_fee numeric,
+  fee_missing boolean,
+  category_name text,
+  note text,
+  account_name text
+)
+language sql
+stable
+security definer
+set search_path to 'public', 'pg_temp'
+as $function$
+  with e as (
+    select x.*,
+           sum(x.credit - x.debit) over (
+             order by x.occurred_at, x.entry_type, coalesce(x.transaction_id, x.order_id)
+             rows between unbounded preceding and current row) as running,
+           row_number() over (order by x.occurred_at, x.entry_type, coalesce(x.transaction_id, x.order_id)) as seq
+      from public.treasury_agent_entries(p_country_id) x
+     where x.party_id = p_party_id
+  ), opening as (
+    select coalesce(sum(e.credit - e.debit), 0) as amount from e where p_from is not null and e.occurred_on < p_from
+  )
+  select r.occurred_at, r.occurred_on, r.entry_type, r.description, r.order_id, r.order_code, r.product_name,
+         r.transaction_id, r.credit, r.debit, r.balance, r.station_fee, r.fee_missing, r.category_name, r.note, r.account_name
+    from (
+      select (p_from::timestamp at time zone 'Africa/Nouakchott') as occurred_at, p_from as occurred_on,
+             'opening'::text as entry_type, 'رصيد سابق'::text as description,
+             null::uuid as order_id, null::text as order_code, null::text as product_name, null::uuid as transaction_id,
+             null::numeric as credit, null::numeric as debit, o.amount::numeric(14,2) as balance,
+             0::numeric as station_fee, false as fee_missing, null::text as category_name, null::text as note,
+             null::text as account_name, 0::bigint as seq
+        from opening o
+       where p_from is not null
+      union all
+      select e.occurred_at, e.occurred_on, e.entry_type, e.description, e.order_id, e.order_code, e.product_name,
+             e.transaction_id, e.credit::numeric(14,2), e.debit::numeric(14,2), e.running::numeric(14,2),
+             e.station_fee, e.fee_missing, e.category_name, e.note, e.account_name, e.seq
+        from e
+       where (p_from is null or e.occurred_on >= p_from) and (p_to is null or e.occurred_on <= p_to)
+    ) r
+   order by r.seq;
+$function$;
+
+-- Per agent: total له, total عليه, balance — same rules (treasury_agent_entries).
+-- Extra columns for the screens: the part of عليه that is sales cash in his hands,
+-- delivered unsettled orders with no fee, interior orders awaiting payment.
+create or replace function public.treasury_agent_account_balances(p_country_id uuid)
 returns table(
   party_id uuid,
   name text,
   is_active boolean,
   is_default boolean,
   default_fee numeric,
+  total_credit numeric,
+  total_debit numeric,
   balance numeric,
-  earned numeric,
-  taken numeric,
-  repaid numeric,
-  period_earned numeric,
-  period_taken numeric,
-  period_repaid numeric,
-  period_orders integer,
-  missing_fee_orders integer,
   cash_held numeric,
   cash_orders integer,
+  missing_fee_orders integer,
   interior_awaiting_orders integer,
   interior_awaiting_amount numeric
 )
@@ -279,81 +346,28 @@ stable
 security definer
 set search_path to 'public', 'pg_temp'
 as $function$
-  with l as (
-    select * from public.treasury_agent_ledger(p_country_id)
-  ), agg as (
-    select l.party_id,
-           coalesce(sum(l.effect) filter (where l.part = 'earned'), 0) as earned,
-           coalesce(-sum(l.effect) filter (where l.part = 'taken'), 0) as taken,
-           coalesce(sum(l.effect) filter (where l.part = 'repaid'), 0) as repaid,
-           coalesce(sum(l.effect) filter (where l.part = 'earned' and (p_from is null or l.entry_on >= p_from) and (p_to is null or l.entry_on <= p_to)), 0) as p_earned,
-           coalesce(-sum(l.effect) filter (where l.part = 'taken' and (p_from is null or l.entry_on >= p_from) and (p_to is null or l.entry_on <= p_to)), 0) as p_taken,
-           coalesce(sum(l.effect) filter (where l.part = 'repaid' and (p_from is null or l.entry_on >= p_from) and (p_to is null or l.entry_on <= p_to)), 0) as p_repaid,
-           count(*) filter (where l.part = 'earned' and (p_from is null or l.entry_on >= p_from) and (p_to is null or l.entry_on <= p_to)) as p_orders,
-           count(*) filter (where l.part = 'earned' and l.fee_missing and not l.settled and l.order_status = 'shipped') as missing
-      from l
-     group by l.party_id
+  with agg as (
+    select e.party_id,
+           sum(e.credit) as credit,
+           sum(e.debit) as debit,
+           coalesce(sum(e.debit) filter (where e.cash_sale), 0) as cash,
+           count(*) filter (where e.cash_sale) as cash_orders,
+           count(*) filter (where e.fee_missing) as missing,
+           count(*) filter (where e.interior_awaiting) as interior_orders
+      from public.treasury_agent_entries(p_country_id) e
+     group by e.party_id
   )
   select a.id, a.name, a.is_active, a.is_default_delivery_agent, a.default_delivery_fee,
-         (coalesce(g.earned, 0) - coalesce(g.taken, 0) + coalesce(g.repaid, 0))::numeric(14,2),
-         coalesce(g.earned, 0)::numeric(14,2), coalesce(g.taken, 0)::numeric(14,2), coalesce(g.repaid, 0)::numeric(14,2),
-         coalesce(g.p_earned, 0)::numeric(14,2), coalesce(g.p_taken, 0)::numeric(14,2), coalesce(g.p_repaid, 0)::numeric(14,2),
-         coalesce(g.p_orders, 0)::integer, coalesce(g.missing, 0)::integer,
-         coalesce(h.cash_held, 0)::numeric(14,2), coalesce(h.unsettled_orders, 0)::integer,
+         coalesce(g.credit, 0)::numeric(14,2), coalesce(g.debit, 0)::numeric(14,2),
+         (coalesce(g.credit, 0) - coalesce(g.debit, 0))::numeric(14,2),
+         g_cash.cash::numeric(14,2), coalesce(g.cash_orders, 0)::integer, coalesce(g.missing, 0)::integer,
          coalesce(h.interior_awaiting_orders, 0)::integer, coalesce(h.interior_awaiting_amount, 0)::numeric(14,2)
     from public.treasury_parties a
     left join agg g on g.party_id = a.id
+    cross join lateral (select coalesce(g.cash, 0) as cash) g_cash
     left join public.treasury_agent_holdings h on h.party_id = a.id and h.country_id = a.country_id
    where a.country_id = p_country_id and a.type = 'delivery_agent'
    order by a.is_active desc, a.name;
-$function$;
-
--- The agent's lines, newest first, with the all-periods balance after each line.
-create or replace function public.treasury_agent_statement(
-  p_country_id uuid, p_party_id uuid, p_from date default null, p_to date default null, p_limit integer default 300)
-returns table(
-  entry_type text,
-  entry_on date,
-  entry_at timestamptz,
-  order_id uuid,
-  transaction_id uuid,
-  effect numeric,
-  balance_after numeric,
-  part text,
-  order_code text,
-  order_status text,
-  product_name text,
-  quantity integer,
-  customer_name text,
-  station_fee numeric,
-  fee_missing boolean,
-  settled boolean,
-  category_name text,
-  agent_kind text,
-  tx_kind text,
-  note text,
-  account_name text,
-  settlement_id uuid
-)
-language sql
-stable
-security definer
-set search_path to 'public', 'pg_temp'
-as $function$
-  with l as (
-    select l.*,
-           sum(l.effect) over (order by l.entry_on, l.entry_at, coalesce(l.transaction_id, l.order_id)
-                               rows between unbounded preceding and current row) as running
-      from public.treasury_agent_ledger(p_country_id) l
-     where l.party_id = p_party_id
-  )
-  select l.entry_type, l.entry_on, l.entry_at, l.order_id, l.transaction_id, l.effect, l.running::numeric(14,2),
-         l.part, l.order_code, l.order_status, l.product_name, l.quantity, l.customer_name, l.station_fee,
-         l.fee_missing, l.settled, l.category_name, l.agent_kind, l.tx_kind, l.note, l.account_name, l.settlement_id
-    from l
-   where (p_from is null or l.entry_on >= p_from) and (p_to is null or l.entry_on <= p_to)
-   order by l.entry_on desc, l.entry_at desc, coalesce(l.transaction_id, l.order_id) desc
-   limit greatest(1, least(coalesce(p_limit, 300), 2000));
 $function$;
 
 -- 4. Recording on the agent's account -----------------------------------------------
@@ -368,7 +382,7 @@ alter table public.treasury_request_keys enable row level security;
 revoke all on public.treasury_request_keys from public, anon, authenticated;
 comment on table public.treasury_request_keys is '126: one request key per agent-account entry, so a double tap records once.';
 
--- p_kind: payout (we pay his dues), advance, charge (expense on him), repayment (he pays us back).
+-- p_kind: payout (we pay his dues), advance, charge (expense on him). Each is a real cash movement.
 create or replace function public.treasury_agent_record(
   p_country_id uuid, p_party_id uuid, p_kind text, p_account_id uuid, p_amount numeric,
   p_occurred_on date, p_note text, p_request_id uuid, p_user uuid default null)
@@ -386,7 +400,7 @@ begin
   if p_request_id is null then
     raise exception 'request id is required' using errcode = '22023';
   end if;
-  if p_kind not in ('payout', 'advance', 'charge', 'repayment') then
+  if p_kind not in ('payout', 'advance', 'charge') then
     raise exception 'unknown agent entry' using errcode = '22023';
   end if;
   if not exists (select 1 from public.treasury_parties
@@ -416,7 +430,7 @@ begin
   insert into public.treasury_transactions
     (country_id, account_id, amount, category_id, party_id, occurred_on, note, kind, created_by)
   values (p_country_id, p_account_id,
-          case when p_kind = 'repayment' then round(p_amount, 2) else -round(p_amount, 2) end,
+          -round(p_amount, 2),
           v_cat, p_party_id, p_occurred_on, nullif(trim(coalesce(p_note, '')), ''), 'normal', p_user)
   returning id into v_id;
   update public.treasury_request_keys set transaction_id = v_id where request_id = p_request_id;
@@ -454,57 +468,6 @@ begin
   perform public.treasury_audit(p_country_id, 'order.delivery_fee_set', 'orders', o.id,
     jsonb_build_object('delivery_cost', v_cost, 'party_id', o.delivery_agent_id), p_user);
   return v_cost;
-end;
-$function$;
-
--- General expense form: salaries / daily expenses on an agent go to «مصروف على المندوب»,
--- and the agent categories need an agent.
-create or replace function public.treasury_add_transaction(p_country_id uuid, p_account_id uuid, p_category_id uuid, p_amount numeric, p_party_id uuid, p_occurred_on date, p_note text, p_receipt_path text, p_user uuid default null::uuid)
-returns uuid
-language plpgsql
-security definer
-set search_path to 'public'
-as $function$
-declare
-  cat record;
-  v_amount numeric;
-  v_id uuid;
-  v_category uuid := p_category_id;
-  v_is_agent boolean;
-begin
-  perform public.treasury_require_live(p_country_id);
-  select direction, system_key, agent_kind into cat from public.treasury_categories where id = p_category_id and is_active;
-  if cat.direction is null then
-    raise exception 'unknown or archived category' using errcode = 'no_data_found';
-  end if;
-  if cat.system_key in ('transfer', 'opening_balance', 'cash_difference', 'settlement_difference') then
-    raise exception 'use the dedicated screen for this category' using errcode = 'check_violation';
-  end if;
-  v_is_agent := p_party_id is not null and exists (
-    select 1 from public.treasury_parties where id = p_party_id and country_id = p_country_id and type = 'delivery_agent');
-  if cat.agent_kind is not null and not v_is_agent then
-    raise exception 'agent_category_needs_agent' using errcode = 'check_violation';
-  end if;
-  if v_is_agent and cat.system_key in ('salaries', 'daily_expenses') then
-    v_category := public.treasury_agent_category(p_country_id, 'charge');
-  end if;
-  if p_amount is null or p_amount = 0 then
-    raise exception 'amount cannot be 0' using errcode = '22023';
-  end if;
-  if p_occurred_on is null or p_occurred_on > public.treasury_today() then
-    raise exception 'date cannot be in the future' using errcode = '22023';
-  end if;
-  v_amount := case cat.direction
-    when 'income' then abs(p_amount)
-    when 'expense' then -abs(p_amount)
-    else p_amount
-  end;
-  insert into public.treasury_transactions
-    (country_id, account_id, amount, category_id, party_id, occurred_on, note, receipt_path, kind, created_by)
-  values (p_country_id, p_account_id, v_amount, v_category, p_party_id, p_occurred_on,
-          nullif(trim(coalesce(p_note, '')), ''), nullif(trim(coalesce(p_receipt_path, '')), ''), 'normal', p_user)
-  returning id into v_id;
-  return v_id;
 end;
 $function$;
 
@@ -638,20 +601,18 @@ $function$;
 
 revoke all on function public.orders_agent_delivery_fee() from public, anon, authenticated;
 revoke all on function public.treasury_agent_category(uuid, text) from public, anon, authenticated;
-revoke all on function public.treasury_agent_ledger(uuid) from public, anon, authenticated;
-revoke all on function public.treasury_agent_accounts(uuid, date, date) from public, anon, authenticated;
-revoke all on function public.treasury_agent_statement(uuid, uuid, date, date, integer) from public, anon, authenticated;
+revoke all on function public.treasury_agent_entries(uuid) from public, anon, authenticated;
+revoke all on function public.treasury_agent_ledger(uuid, uuid, date, date) from public, anon, authenticated;
+revoke all on function public.treasury_agent_account_balances(uuid) from public, anon, authenticated;
 revoke all on function public.treasury_agent_record(uuid, uuid, text, uuid, numeric, date, text, uuid, uuid) from public, anon, authenticated;
 revoke all on function public.treasury_agent_set_fee(uuid, uuid, numeric, uuid) from public, anon, authenticated;
-revoke all on function public.treasury_add_transaction(uuid, uuid, uuid, numeric, uuid, date, text, text, uuid) from public, anon, authenticated;
 revoke all on function public.treasury_settle(uuid, uuid, uuid, date, jsonb, jsonb, boolean, numeric, text, text, uuid) from public, anon, authenticated;
-grant execute on function public.treasury_agent_ledger(uuid) to service_role;
-grant execute on function public.treasury_agent_accounts(uuid, date, date) to service_role;
-grant execute on function public.treasury_agent_statement(uuid, uuid, date, date, integer) to service_role;
+grant execute on function public.treasury_agent_category(uuid, text) to service_role;
+grant execute on function public.treasury_agent_entries(uuid) to service_role;
+grant execute on function public.treasury_agent_ledger(uuid, uuid, date, date) to service_role;
+grant execute on function public.treasury_agent_account_balances(uuid) to service_role;
 grant execute on function public.treasury_agent_record(uuid, uuid, text, uuid, numeric, date, text, uuid, uuid) to service_role;
 grant execute on function public.treasury_agent_set_fee(uuid, uuid, numeric, uuid) to service_role;
-grant execute on function public.treasury_agent_category(uuid, text) to service_role;
-grant execute on function public.treasury_add_transaction(uuid, uuid, uuid, numeric, uuid, date, text, text, uuid) to service_role;
 grant execute on function public.treasury_settle(uuid, uuid, uuid, date, jsonb, jsonb, boolean, numeric, text, text, uuid) to service_role;
 
 -- 7. Backfill: delivered, unsettled orders with an empty (or station-only) fee --------

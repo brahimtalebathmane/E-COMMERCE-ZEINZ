@@ -22,7 +22,7 @@ const t = a.treasury.agentAccount;
 const mru = (n: number) => formatMoney(n, "MRU");
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
-type DialogKind = "pay" | "charge" | "repay";
+type DialogKind = "pay" | "charge";
 
 function newRequestId(): string {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) return crypto.randomUUID();
@@ -52,8 +52,10 @@ export function AgentAccountView({
 }) {
   const [dialog, setDialog] = useState<DialogKind | null>(null);
   const [openTx, setOpenTx] = useState<string | null>(null);
-  const takenNet = b.periodTaken - b.periodRepaid;
-  const remaining = b.periodEarned - takenNet;
+  const lines = statement.filter((l) => l.entryType !== "opening");
+  const periodCredit = lines.reduce((s, l) => s + (l.credit ?? 0), 0);
+  const periodDebit = lines.reduce((s, l) => s + (l.debit ?? 0), 0);
+  const newestFirst = [...statement].reverse();
   const base = `/admin/treasury/agents/${b.partyId}`;
 
   return (
@@ -69,7 +71,7 @@ export function AgentAccountView({
             <p className={`text-lg font-bold tabular-nums ${b.cashHeld > 0 ? "text-[var(--warning)]" : ""}`} dir="ltr">
               {mru(b.cashHeld)}
             </p>
-            <p className="text-xs text-[var(--muted)]">{t.cashHeldHint.replace("{count}", String(b.cashOrders))}</p>
+            <p className="text-xs text-[var(--muted)]">{t.cashHeldInDebit.replace("{count}", String(b.cashOrders))}</p>
           </div>
         </div>
 
@@ -88,29 +90,24 @@ export function AgentAccountView({
 
         <dl className="mt-4 grid grid-cols-3 gap-2 text-center">
           <div className="rounded-xl border border-[var(--admin-border)] p-2.5">
-            <dt className="text-xs text-[var(--muted)]">{t.earned}</dt>
+            <dt className="text-xs text-[var(--muted)]">{t.colFor}</dt>
             <dd className="font-bold tabular-nums text-[var(--success)]" dir="ltr">
-              {mru(b.periodEarned)}
+              {mru(periodCredit)}
             </dd>
           </div>
           <div className="rounded-xl border border-[var(--admin-border)] p-2.5">
-            <dt className="text-xs text-[var(--muted)]">{t.taken}</dt>
+            <dt className="text-xs text-[var(--muted)]">{t.colOn}</dt>
             <dd className="font-bold tabular-nums text-[var(--danger)]" dir="ltr">
-              {mru(takenNet)}
+              {mru(periodDebit)}
             </dd>
           </div>
           <div className="rounded-xl border border-[var(--admin-border)] p-2.5">
             <dt className="text-xs text-[var(--muted)]">{t.remaining}</dt>
-            <dd className={`font-bold tabular-nums ${balanceLabel(remaining).tone}`} dir="ltr">
-              {mru(remaining)}
+            <dd className={`font-bold tabular-nums ${balanceLabel(periodCredit - periodDebit).tone}`} dir="ltr">
+              {mru(periodCredit - periodDebit)}
             </dd>
           </div>
         </dl>
-        {b.periodRepaid !== 0 ? (
-          <p className="mt-2 text-xs text-[var(--muted)]">
-            {t.repaid}: <span dir="ltr">{mru(b.periodRepaid)}</span>
-          </p>
-        ) : null}
 
         {canManage ? (
           <div className="mt-4 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
@@ -124,11 +121,6 @@ export function AgentAccountView({
               <AdminLinkButton variant="ghost" href={`/admin/treasury/settle?agent=${b.partyId}`}>
                 {t.collectCash}
               </AdminLinkButton>
-            ) : null}
-            {b.balance < 0 ? (
-              <AdminButton variant="ghost" disabled={accounts.length === 0} onClick={() => setDialog("repay")}>
-                {t.repay}
-              </AdminButton>
             ) : null}
           </div>
         ) : null}
@@ -147,13 +139,13 @@ export function AgentAccountView({
       ) : null}
 
       <AdminCard title={t.statement} noPadding>
-        {statement.length === 0 ? (
+        {lines.length === 0 && statement.length <= 1 && !statement.some((l) => l.balance !== 0) ? (
           <p className="p-4 text-sm text-[var(--muted)]">{t.statementEmpty}</p>
         ) : (
           <ul className="divide-y divide-[var(--admin-border)]">
-            {statement.map((line) => (
+            {newestFirst.map((line) => (
               <StatementRow
-                key={`${line.entryType}-${line.transactionId ?? line.orderId}`}
+                key={`${line.entryType}-${line.transactionId ?? line.orderId ?? "opening"}`}
                 line={line}
                 onOpenTx={setOpenTx}
               />
@@ -176,55 +168,40 @@ export function AgentAccountView({
   );
 }
 
-function describe(line: AgentStatementLine): string {
-  if (line.entryType === "order") {
-    const head = t.orderLine.replace("{code}", line.orderCode ?? "—").replace("{product}", line.productName ?? "—");
-    const parts = [head];
-    if ((line.quantity ?? 1) > 1) parts[0] += ` ×${line.quantity}`;
-    if (line.orderStatus === "internal_return") parts.push(t.returned);
-    if (line.stationFee > 0 && line.effect > 0) parts.push(t.station.replace("{amount}", mru(line.stationFee)));
-    if (line.feeMissing && line.effect === 0) parts.push(t.noFee);
-    return parts.join(" · ");
-  }
-  const parts: string[] = [];
-  if (line.txKind === "reversal") parts.push(t.reversal);
-  parts.push(line.agentKind === "fee" && line.settlementId ? t.settlementFee : line.categoryName ?? "—");
-  if (line.orderCode) parts.push(t.orderLine.replace("{code}", line.orderCode).replace("{product}", line.productName ?? "—"));
-  if (line.note) parts.push(line.note);
-  return parts.join(" · ");
-}
-
 function StatementRow({ line, onOpenTx }: { line: AgentStatementLine; onOpenTx: (id: string) => void }) {
+  const opening = line.entryType === "opening";
+  const station = line.stationFee > 0 && (line.credit ?? 0) > 0 ? ` · ${t.station.replace("{amount}", mru(line.stationFee))}` : "";
   const body = (
-    <span className="flex items-start gap-3 px-4 py-3">
+    <span className={`flex items-start gap-3 px-4 py-3 ${opening ? "bg-[var(--surface-2,transparent)]" : ""}`}>
       <span className="min-w-0 flex-1">
-        <span className="block text-sm font-medium">{describe(line)}</span>
+        <span className={`block text-sm ${opening ? "font-bold" : "font-medium"}`}>
+          {line.description}
+          {station}
+          {line.feeMissing ? ` · ${t.noFee}` : ""}
+        </span>
         <span className="block text-xs text-[var(--muted)]">
-          {formatDateAr(line.entryOn)}
+          {formatDateAr(line.occurredOn)}
           {line.accountName ? ` · ${line.accountName}` : ""}
         </span>
       </span>
-      <span className="shrink-0 text-end">
-        {line.effect > 0 ? (
+      <span className="shrink-0 space-y-0.5 text-end">
+        {line.credit ? (
           <span className="block text-sm font-bold tabular-nums text-[var(--success)]" dir="ltr">
-            +{mru(line.effect)}
+            {t.colFor} {mru(line.credit)}
           </span>
-        ) : line.effect < 0 ? (
-          <span className="block text-sm font-bold tabular-nums text-[var(--danger)]" dir="ltr">
-            −{mru(-line.effect)}
+        ) : null}
+        {line.debit ? (
+          <span className={`block text-sm font-bold tabular-nums ${line.debit > 0 ? "text-[var(--danger)]" : "text-[var(--success)]"}`} dir="ltr">
+            {t.colOn} {mru(line.debit)}
           </span>
-        ) : (
-          <span className="block text-sm tabular-nums text-[var(--muted)]" dir="ltr">
-            {mru(0)}
-          </span>
-        )}
-        <span className={`block text-xs tabular-nums ${balanceLabel(line.balanceAfter).tone}`} dir="ltr">
-          {t.colBalance}: {mru(line.balanceAfter)}
+        ) : null}
+        <span className={`block text-xs tabular-nums ${balanceLabel(line.balance).tone}`} dir="ltr">
+          {t.colBalance}: {mru(line.balance)}
         </span>
       </span>
     </span>
   );
-  if (line.entryType === "order" && line.orderId) {
+  if (line.orderId && !line.transactionId) {
     return (
       <li>
         <Link href={`/admin/orders?open=${line.orderId}`} className="block hover:bg-[var(--admin-hover,transparent)]">
@@ -233,17 +210,17 @@ function StatementRow({ line, onOpenTx }: { line: AgentStatementLine; onOpenTx: 
       </li>
     );
   }
-  return (
-    <li>
-      <button
-        type="button"
-        className="block w-full text-start hover:bg-[var(--admin-hover,transparent)]"
-        onClick={() => line.transactionId && onOpenTx(line.transactionId)}
-      >
-        {body}
-      </button>
-    </li>
-  );
+  if (line.transactionId) {
+    const id = line.transactionId;
+    return (
+      <li>
+        <button type="button" className="block w-full text-start hover:bg-[var(--admin-hover,transparent)]" onClick={() => onOpenTx(id)}>
+          {body}
+        </button>
+      </li>
+    );
+  }
+  return <li>{body}</li>;
 }
 
 function MissingFeeRow({ order: o, defaultFee, canManage }: { order: UnsettledOrder; defaultFee: number | null; canManage: boolean }) {
@@ -312,9 +289,7 @@ function EntryDialog({
 }) {
   const router = useRouter();
   const [requestId] = useState(newRequestId);
-  const [amount, setAmount] = useState(() =>
-    kind === "pay" ? (b.balance > 0 ? String(round2(b.balance)) : "") : kind === "repay" ? String(round2(-b.balance)) : "",
-  );
+  const [amount, setAmount] = useState(() => (kind === "pay" && b.balance > 0 ? String(round2(b.balance)) : ""));
   const [chargeKind, setChargeKind] = useState<"advance" | "charge">("advance");
   const [accountId, setAccountId] = useState(accounts[0]?.id ?? "");
   const [occurredOn, setOccurredOn] = useState(today);
@@ -324,9 +299,9 @@ function EntryDialog({
 
   const value = Number(amount);
   const valid = Number.isFinite(value) && value > 0;
-  const after = valid ? round2(kind === "repay" ? b.balance + value : b.balance - value) : b.balance;
+  const after = valid ? round2(b.balance - value) : b.balance;
   const overpay = kind === "pay" && valid && after < -0.004;
-  const title = (kind === "pay" ? t.payTitle : kind === "charge" ? t.chargeTitle : t.repayTitle).replace("{name}", b.name);
+  const title = (kind === "pay" ? t.payTitle : t.chargeTitle).replace("{name}", b.name);
 
   async function submit() {
     if (busy || !valid || !accountId) return;
@@ -338,7 +313,7 @@ function EntryDialog({
     try {
       const res = await agentRecordAction({
         partyId: b.partyId,
-        kind: kind === "pay" ? "payout" : kind === "repay" ? "repayment" : chargeKind,
+        kind: kind === "pay" ? "payout" : chargeKind,
         accountId,
         amount: value,
         occurredOn,

@@ -46,7 +46,7 @@ export default async function TreasuryAgentPage({
   if (!party || party.type !== "delivery_agent") notFound();
 
   const [balances, statement, accounts, unsettled, settlements] = await Promise.all([
-    loadAgentBalances(ctx.service, ctx.countryId, period ?? {}),
+    loadAgentBalances(ctx.service, ctx.countryId),
     loadAgentStatement(ctx.service, ctx.countryId, partyId, period ?? {}),
     loadAccounts(ctx.service, ctx.countryId),
     loadUnsettledOrders(ctx.service, ctx.countryId),

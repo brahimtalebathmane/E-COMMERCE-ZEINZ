@@ -49,7 +49,6 @@ function treasuryErrorMessage(raw: string): string {
     ["two different accounts", "اختر حسابين مختلفين."],
     ["opening balance", "الرصيد الافتتاحي لا يمكن أن يكون سالباً."],
     ["fees_from_agent_account", "رسوم التوصيل تُدفع من «حسابات المندوبين» ← «دفع مستحقاته»، لا من التسوية."],
-    ["agent_category_needs_agent", "هذا النوع يُسجَّل على مندوب: اختر المندوب."],
     ["fee_already_set", "لهذا الطلب رسوم مسجلة مسبقاً."],
     ["amount must be above 0", "المبلغ يجب أن يكون أكبر من 0."],
     ["unknown or archived account", "الحساب غير موجود أو مؤرشف."],
@@ -457,10 +456,10 @@ export async function voidSettlementAction(settlementId: string, reason: string)
 
 // --- Delivery agent account (126) ------------------------------------------------------
 
-const AGENT_ENTRY_KINDS = ["payout", "advance", "charge", "repayment"] as const;
+const AGENT_ENTRY_KINDS = ["payout", "advance", "charge"] as const;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Pay his dues, record an advance / an expense on him, or his repayment. One request id = one entry. */
+/** Pay his dues, or record an advance / an expense on him. One request id = one entry. */
 export async function agentRecordAction(input: {
   partyId: string;
   kind: (typeof AGENT_ENTRY_KINDS)[number];

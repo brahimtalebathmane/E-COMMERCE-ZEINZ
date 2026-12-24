@@ -52,7 +52,7 @@ export function AgentBalanceSummary({ balance: b }: { balance: AgentBalance }) {
             <span className={`block text-xl font-bold tabular-nums ${b.cashHeld > 0 ? "text-[var(--warning)]" : ""}`} dir="ltr">
               {mru(b.cashHeld)}
             </span>
-            <span className="block text-xs text-[var(--muted)]">{acc.cashHeldHint.replace("{count}", String(b.cashOrders))}</span>
+            <span className="block text-xs text-[var(--muted)]">{acc.cashHeldInDebit.replace("{count}", String(b.cashOrders))}</span>
           </dd>
         </div>
       </dl>
