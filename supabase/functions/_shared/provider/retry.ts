@@ -34,7 +34,7 @@ export function withSendRetry<P extends Partial<WhatsAppProvider>>(
   const refused = (r: SendResult) => !r.ok && TRANSIENT_SEND_CODES.has(String(r.errorCode ?? ""));
   const out = { ...provider } as Record<string, unknown>;
   for (const name of SENDS) {
-    const original = provider[name] as ((...args: unknown[]) => Promise<SendResult>) | undefined;
+    const original = (provider as Record<string, unknown>)[name] as ((...args: unknown[]) => Promise<SendResult>) | undefined;
     if (!original) continue;
     out[name] = async (...args: unknown[]): Promise<SendResult> => {
       let r = await original.apply(provider, args);
