@@ -2,6 +2,7 @@
 // minimal stand-ins for what Supabase provides (roles, auth, storage,
 // realtime publication). Used by run-migration-checks.mjs scenarios.
 import { PGlite } from "@electric-sql/pglite";
+import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -27,14 +28,15 @@ export function readMigration(file) {
  * a file is applied — scenarios use it to seed data at a given point in history.
  */
 export async function freshDb({ before, beforeEach } = {}) {
-  const db = new PGlite();
+  const db = new PGlite({ extensions: { pg_trgm } });
   await db.exec(`
     create role anon; create role authenticated; create role service_role;
+    create schema extensions;
     create schema auth;
     create table auth.users (id uuid primary key, email text, raw_user_meta_data jsonb);
     create function auth.uid() returns uuid language sql stable as $$ select null::uuid $$;
     create schema storage;
-    create table storage.buckets (id text primary key, name text, public boolean);
+    create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
     create table storage.objects (id uuid default gen_random_uuid(), bucket_id text, name text, owner uuid);
     alter table storage.objects enable row level security;
     create publication supabase_realtime;
@@ -62,6 +64,13 @@ export async function freshDb({ before, beforeEach } = {}) {
       // Created outside the repo on production; 058 revokes it.
       await db.exec(`create or replace function public.is_admin(uuid) returns boolean language sql as $$ select false $$;`);
     }
+    if (file === "110_interior_french_human_resume.sql") {
+      // On production these columns existed before 110; the repo only adds them in 112 (if not exists).
+      await db.exec(`alter table public.orders add column if not exists delivery_wilaya text,
+        add column if not exists delivery_moughataa text, add column if not exists transport_company text;`);
+    }
+    // 121 only rewrites policies created by hand on production (same conditions, faster form).
+    if (file === "121_performance.sql") sql = sql.replace(/^alter policy [^;]*;/gm, "");
     try {
       await db.exec(sql);
     } catch (error) {

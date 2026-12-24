@@ -80,7 +80,7 @@ export function createAutomationRuntime(deps: RuntimeDeps): AutomationRuntime {
       settings,
       async confirmOrder(orderId, fallbackText) {
         const r = await sendOrderConfirmation(orderId, await settings(), customer, { fallbackText });
-        return r.ok ? { ok: true, messageId: "messageId" in r ? r.messageId : null } : { ok: false, messageId: null, reason: r.reason };
+        return r.ok ? { ok: true, messageId: "messageId" in r ? r.messageId : null } : { ok: false, messageId: null, reason: r.reason, error: "error" in r ? r.error : undefined };
       },
       negotiation: null,
       cancel: {

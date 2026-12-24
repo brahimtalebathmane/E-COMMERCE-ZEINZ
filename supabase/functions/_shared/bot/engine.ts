@@ -18,6 +18,7 @@
  */
 import type Anthropic from "npm:@anthropic-ai/sdk@1.14.0";
 import type { InteractiveMessage, InteractiveSpec, WhatsAppProvider } from "../provider/types.ts";
+import { TRANSIENT_SEND_CODES } from "../provider/retry.ts";
 import { matchWilaya, TRANSPORT_TOOL, transportListSpec } from "./transport.ts";
 import {
   applyRulePatches,
@@ -94,7 +95,7 @@ export type BotDeps = {
 export type EngineAutomation = {
   settings: () => Promise<AutomationSettings>;
   /** Summary + confirmation buttons for the order the bot just created; the fallback text goes if the buttons cannot. */
-  confirmOrder: (orderId: string, fallbackText: string) => Promise<{ ok: boolean; messageId: string | null; reason?: string }>;
+  confirmOrder: (orderId: string, fallbackText?: string) => Promise<{ ok: boolean; messageId: string | null; reason?: string; error?: string }>;
   /** Extra tools (negotiation) and their runner; null when off. */
   negotiation?: NegotiationHooks | null;
   /**
@@ -124,8 +125,6 @@ export type NegotiationHooks = {
   rulesPatch: (rules: BotRule[], settings: AutomationSettings) => BotRule[];
 };
 
-/** WhatsApp errors worth one more try. */
-const TRANSIENT_SEND_CODES = new Set(["131000", "131016", "130429"]);
 export const SEND_RETRY_DELAY_MS = 1_500;
 
 export type RunInput = {
@@ -149,7 +148,16 @@ export type RunInput = {
    * not checked, and a failed model call sends nothing (no second "sorry").
    */
   retryFallback?: boolean;
+  /**
+   * The minute tick sends again a reply WhatsApp refused (resend-failed.ts):
+   * already_handled is not checked; an order the failed run recorded gets its
+   * summary, without a model call. `since`: a little before the first failure.
+   */
+  resendFailed?: { since: string };
 };
+
+/** wa_conversations.attention_reason of a reply that could not be sent (cleared once a resend arrives). */
+export const SEND_FAILED_REASON = "تعذر إرسال رد البوت";
 
 /** How far back retry_fallbacks looks for fallback runs. */
 export const RETRY_WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -611,7 +619,7 @@ export async function runBot(input: RunInput, deps: BotDeps, prefetched?: BotLat
   const g1 = gate(first.settings, first.conversation, started);
   if (!g1.ok) return skip(g1.reason);
   if (input.sentAt && started - Date.parse(input.sentAt) > MAX_MESSAGE_AGE_MS) return skip("too_old");
-  if (!input.retryFallback && input.sentAt && !later(input.sentAt, first.conversation.bot_last_input_at) && first.conversation.bot_last_input_at) {
+  if (!input.retryFallback && !input.resendFailed && input.sentAt && !later(input.sentAt, first.conversation.bot_last_input_at) && first.conversation.bot_last_input_at) {
     return skip("already_handled");
   }
 
@@ -626,7 +634,7 @@ export async function runBot(input: RunInput, deps: BotDeps, prefetched?: BotLat
   const stopTyping = input.unavailable ? () => {} : startTyping(deps, first.last_customer_wamid, convId, input.typingSent === true);
   try {
     // Debounce: customers often send several short messages in a row (a newer one takes the turn).
-    const debounceMs = input.unavailable || input.retryFallback ? 0 : Math.max(0, first.settings.debounce_seconds) * 1000;
+    const debounceMs = input.unavailable || input.retryFallback || input.resendFailed ? 0 : Math.max(0, first.settings.debounce_seconds) * 1000;
     if (debounceMs) await deps.sleep(debounceMs);
     mark("debounce_ms");
 
@@ -685,11 +693,27 @@ async function lockedRun(
   if (!g.ok) return skip(g.reason);
 
   const pending = unanswered(ctx.messages, fallbackIds);
-  if (pending.length === 0) return skip("nothing_to_answer");
-  const newest = pending[pending.length - 1];
+  let resendOrder: { id: string; waiting: boolean } | null = null;
+  if (input.resendFailed && deps.automation && deps.store.unconfirmedOrder) {
+    const s = await deps.automation.settings().catch(() => AUTOMATION_OFF);
+    if (s.confirm_buttons_enabled && mayAutoSend(s, conv.wa_id)) resendOrder = await deps.store.unconfirmedOrder(convId, input.resendFailed.since);
+  }
+  if (pending.length === 0 && !resendOrder) {
+    // Answered in part (a photo went, its text did not): the chat stays flagged for the team, no more tries.
+    if (input.resendFailed) {
+      await deps.store.recordRun(
+        runRecord({ id: runId, conversation_id: convId, model: settings.model, effort: settings.effort, outcome: "no_reply", skip_reason: "already_answered" }),
+        [],
+      );
+    }
+    return skip("nothing_to_answer");
+  }
+  // An order whose video went but not its summary has no unanswered message: the last customer message stands in.
+  const newest = pending[pending.length - 1] ?? ctx.messages.filter((m) => m.direction === "in").pop();
+  if (!newest) return skip("nothing_to_answer");
   // A newer customer message arrived during the debounce: its own run answers everything.
   if (input.sentAt && later(newest.sent_at, input.sentAt)) return skip("superseded");
-  if (!input.retryFallback && conv.bot_last_input_at && !later(newest.sent_at, conv.bot_last_input_at)) return skip("already_handled");
+  if (!input.retryFallback && !input.resendFailed && conv.bot_last_input_at && !later(newest.sent_at, conv.bot_last_input_at)) return skip("already_handled");
 
   const background: Promise<unknown>[] = [];
   if (g.reactivate) background.push(deps.store.updateConversation(convId, { mode: "bot", human_until: null }));
@@ -733,10 +757,30 @@ async function lockedRun(
   const voice = newest.type === "audio";
   const voiceFlag = voice ? { needs_attention: true, attention_reason: "رسالة صوتية من العميل" } : {};
   // Section 9: a voice note needs a person to listen to it (push kind «voice», on/off in the automation page).
-  if (voice) {
+  if (voice && !input.resendFailed) {
     background.push(
       deps.app.notifyHandoff({ conversationId: convId, customerName: conv.customer_name ?? null, reason: "رسالة صوتية تحتاج من يسمعها", kind: "voice" }),
     );
+  }
+
+  // The refused reply was the confirmation of an order already recorded: only its summary goes again.
+  if (resendOrder && deps.automation) {
+    if (!resendOrder.waiting) {
+      // The team already took the order further (call, cancel…): nothing more to say.
+      await finish(runRecord({ ...base, outcome: "no_reply", skip_reason: "order_moved_on" }), [], {});
+      return { outcome: "no_reply", reason: "order_moved_on", runId };
+    }
+    const c = await deps.automation
+      .confirmOrder(resendOrder.id)
+      .catch((e) => ({ ok: false, messageId: null, reason: errorText(e), error: errorText(e) }));
+    stopTyping();
+    const error = c.ok ? null : (c.error ?? c.reason ?? "send_failed");
+    await finish(
+      runRecord({ ...base, outcome: c.ok ? "replied" : "failed", error }),
+      c.messageId ? [c.messageId] : [],
+      c.ok ? { needs_attention: false, attention_reason: null } : { needs_attention: true, attention_reason: SEND_FAILED_REASON },
+    );
+    return { outcome: c.ok ? "replied" : "failed", runId, ...(error ? { reason: error } : {}) };
   }
 
   // Voice notes: the bot cannot listen. Once the chat has started, ask for text
@@ -1039,7 +1083,7 @@ async function lockedRun(
     await finish(
       runRecord({ ...base, ...usageFields(result), outcome: "failed", tool_calls: toolCalls, error: sent.error }),
       sent.messageIds,
-      { needs_attention: true, attention_reason: "تعذر إرسال رد البوت" },
+      { needs_attention: true, attention_reason: SEND_FAILED_REASON },
     );
     return { outcome: "failed", reason: sent.error, runId };
   }
@@ -1047,7 +1091,7 @@ async function lockedRun(
   // The add-on offer is never sent during the chat: it goes once the team
   // confirms the order (trigger 097 -> wa-bot action "upsell_confirmed", upsell.ts).
   // A retried chat that got its answer no longer waits for the team (a voice note still does).
-  const repliedPatch = input.retryFallback && !voice ? { needs_attention: false, attention_reason: null } : voiceFlag;
+  const repliedPatch = (input.retryFallback || input.resendFailed) && !voice ? { needs_attention: false, attention_reason: null } : voiceFlag;
   await finish(runRecord({ ...base, ...usageFields(result), outcome: "replied", tool_calls: toolCalls }), sent.messageIds, repliedPatch);
   await tellTeam();
   return { outcome: "replied", runId, reply: result.reply };

@@ -28,6 +28,8 @@ import type { WhatsAppProvider } from "../_shared/provider/types.ts";
 import { createAutomationRuntime, type AutomationRuntime } from "../_shared/automation/runtime.ts";
 import { createAutomationStore, type AutomationDb } from "../_shared/automation/store.ts";
 import { extendAutomation } from "../_shared/automation/extend.ts";
+import { withSendRetry } from "../_shared/provider/retry.ts";
+import { resendFailedReplies } from "../_shared/bot/resend-failed.ts";
 import { resumeStuckHuman } from "../_shared/bot/human-resume.ts";
 
 const env = (name: string) => (Deno.env.get(name) ?? "").trim();
@@ -74,6 +76,9 @@ async function imageOk(url: string): Promise<boolean> {
 
 const automationStore = createAutomationStore(db as unknown as AutomationDb);
 let automation: AutomationRuntime | null = null;
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+/** One per isolate: the retry cooldown lives with it. */
+let retryingProvider: WhatsAppProvider | null = null;
 
 /** One runtime per isolate (its settings cache lives with it). */
 function automationFor(provider: WhatsAppProvider): AutomationRuntime {
@@ -96,7 +101,7 @@ function buildDeps(): { bot: BotDeps | null; missing: string[] } {
   if (missing.length) return { bot: null, missing };
   let provider;
   try {
-    provider = createProviderFromEnv((name) => Deno.env.get(name));
+    provider = retryingProvider ??= withSendRetry(createProviderFromEnv((name) => Deno.env.get(name)), { sleep, now: () => Date.now(), log });
   } catch (error) {
     if (error instanceof ProviderConfigError) return { bot: null, missing: [error.message] };
     throw error;
@@ -109,7 +114,7 @@ function buildDeps(): { bot: BotDeps | null; missing: string[] } {
       model: { create: (params) => anthropic.messages.create(params) },
       provider,
       app,
-      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      sleep,
       now: () => Date.now(),
       newId: () => crypto.randomUUID(),
       log,
@@ -134,6 +139,7 @@ Deno.serve((req) => {
       ? async (orderId) => sendConfirmedUpsell(orderId, db, bot, await (bot.automation?.settings() ?? Promise.resolve(undefined)))
       : undefined,
     automation: bot ? automationFor(bot.provider as WhatsAppProvider).handlers : null,
+    resendFailed: bot ? () => resendFailedReplies(bot, (p) => EdgeRuntime.waitUntil(p)) : undefined,
     humanResume: bot ? () => resumeStuckHuman(db, bot, (p) => EdgeRuntime.waitUntil(p)) : undefined,
     upsellDue: bot
       ? async () =>
