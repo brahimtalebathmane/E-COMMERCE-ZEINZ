@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { RealtimeChannel } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/client";
+import { keepChannelWhileVisible } from "@/lib/supabase/realtime-visible";
 import type { MetaEventLogRow } from "@/app/admin/(dashboard)/meta/types";
 
 const HIGHLIGHT_MS = 6000;
@@ -52,44 +52,55 @@ export function useMetaRealtime({ setRows, setTotal }: Options) {
 
   useEffect(() => {
     const supabase = createClient();
-    let channel: RealtimeChannel | null = null;
-
-    const subscribe = () => {
-      channel?.unsubscribe();
-      channel = supabase
-        .channel("meta_event_log_admin")
-        .on(
-          "postgres_changes",
-          { event: "INSERT", schema: "public", table: "meta_event_log" },
-          (payload) => {
-            const row = payload.new as MetaEventLogRow;
-            if (!row?.id) return;
-            setRowsRef.current((prev) => {
-              if (prev.some((r) => r.id === row.id)) return prev;
-              return [row, ...prev].slice(0, PAGE_SIZE);
-            });
-            setTotalRef.current((t) => t + 1);
-            highlightRow(row.id);
-          },
-        )
-        .subscribe();
+    // Inserts are not received while the tab is hidden (the channel is
+    // closed): on return, the newest page fills the gap the same way.
+    let hiddenAt: string | null = null;
+    const onRow = (row: MetaEventLogRow) => {
+      if (!row?.id) return;
+      setRowsRef.current((prev) => {
+        if (prev.some((r) => r.id === row.id)) return prev;
+        return [row, ...prev].slice(0, PAGE_SIZE);
+      });
+      setTotalRef.current((t) => t + 1);
+      highlightRow(row.id);
     };
-
-    subscribe();
-
-    const onFocus = () => subscribe();
-    const onVisibility = () => {
-      if (document.visibilityState === "visible") onFocus();
+    const catchUp = async (since: string) => {
+      try {
+        const res = await fetch(`/api/admin/meta-events?page=1&pageSize=${PAGE_SIZE}`);
+        if (!res.ok) return;
+        const json = (await res.json()) as { rows?: MetaEventLogRow[] };
+        const missed = (json.rows ?? []).filter((r) => r.created_at >= since).reverse();
+        for (const row of missed) onRow(row);
+      } catch {
+        // Keep current rows on transient errors.
+      }
     };
-    window.addEventListener("focus", onFocus);
-    document.addEventListener("visibilitychange", onVisibility);
+    const stop = keepChannelWhileVisible(supabase, {
+      build: (onStatus) =>
+        supabase
+          .channel("meta_event_log_admin")
+          .on(
+            "postgres_changes",
+            { event: "INSERT", schema: "public", table: "meta_event_log" },
+            (payload) => onRow(payload.new as MetaEventLogRow),
+          )
+          .subscribe(onStatus),
+      onClose: () => {
+        hiddenAt = new Date().toISOString();
+      },
+      onSubscribed: () => {
+        if (hiddenAt) {
+          const since = hiddenAt;
+          hiddenAt = null;
+          void catchUp(since);
+        }
+      },
+    });
     // The Map itself never changes, only its contents: keep the same one for cleanup.
     const highlightTimers = highlightTimersRef.current;
 
     return () => {
-      channel?.unsubscribe();
-      window.removeEventListener("focus", onFocus);
-      document.removeEventListener("visibilitychange", onVisibility);
+      stop();
       for (const timer of highlightTimers.values()) {
         clearTimeout(timer);
       }

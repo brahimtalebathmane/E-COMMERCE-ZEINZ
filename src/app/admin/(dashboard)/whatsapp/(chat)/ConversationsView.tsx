@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { RealtimeChannel } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/client";
+import { keepChannelWhileVisible } from "@/lib/supabase/realtime-visible";
 import { adminAr as a } from "@/locales/admin-ar";
 import { useAttentionSound } from "@/hooks/useAttentionSound";
 import { ZeinaLoader } from "@/components/ZeinaLoader";
@@ -121,34 +121,21 @@ export function ConversationsView({
 
   useEffect(() => {
     const supabase = createClient();
-    let channel: RealtimeChannel | null = null;
-    let disposed = false;
-    const subscribe = () => {
-      if (disposed) return;
-      channel?.unsubscribe();
-      channel = supabase
-        .channel("admin-wa-inbox")
-        .on("postgres_changes", { event: "INSERT", schema: "public", table: "wa_conversations" }, (payload) =>
-          upsert(payload.new as WaConversationRow),
-        )
-        .on("postgres_changes", { event: "UPDATE", schema: "public", table: "wa_conversations" }, (payload) =>
-          upsert(payload.new as WaConversationRow),
-        )
-        .subscribe((status) => {
-          if (status === "SUBSCRIBED") void reconcile();
-          if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") window.setTimeout(subscribe, 2000);
-        });
-    };
-    subscribe();
-    const onVisible = () => {
-      if (document.visibilityState === "visible") void reconcile();
-    };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => {
-      disposed = true;
-      document.removeEventListener("visibilitychange", onVisible);
-      channel?.unsubscribe();
-    };
+    // Open only while the tab is visible; every join reconciles (the first
+    // one, and after a hidden tab or an error), as the visible handler did.
+    return keepChannelWhileVisible(supabase, {
+      build: (onStatus) =>
+        supabase
+          .channel("admin-wa-inbox")
+          .on("postgres_changes", { event: "INSERT", schema: "public", table: "wa_conversations" }, (payload) =>
+            upsert(payload.new as WaConversationRow),
+          )
+          .on("postgres_changes", { event: "UPDATE", schema: "public", table: "wa_conversations" }, (payload) =>
+            upsert(payload.new as WaConversationRow),
+          )
+          .subscribe(onStatus),
+      onSubscribed: () => void reconcile(),
+    });
   }, [upsert, reconcile]);
 
   // An action in the open chat (handled, bot on/off) updates its row at once.

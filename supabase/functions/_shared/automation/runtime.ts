@@ -98,9 +98,15 @@ export function createAutomationRuntime(deps: RuntimeDeps): AutomationRuntime {
       button: async (input) => handleCustomerButton(input, await settings(), customer),
       agentMessage: async () => "agents_off",
       tick: async () => {
-        // Fresh settings on every tick (the switches act within a minute).
+        // Fresh settings on every tick (the switches act within a minute),
+        // read ONCE: the tick and its phases get this value, and the cache is
+        // filled with it so the rest of this run (due add-on offers, …) does
+        // not read automation_settings again. A read error still fails the tick.
         cache = null;
-        return runAutomationTick({ ...customer, phases: runtime.tickPhases });
+        const fresh = await deps.store.settings();
+        cache = { at: deps.now(), value: fresh };
+        const store = Object.create(deps.store, { settings: { value: async () => fresh } }) as typeof deps.store;
+        return runAutomationTick({ ...customer, store, phases: runtime.tickPhases });
       },
       priceUpdated: async () => "agents_off",
     },

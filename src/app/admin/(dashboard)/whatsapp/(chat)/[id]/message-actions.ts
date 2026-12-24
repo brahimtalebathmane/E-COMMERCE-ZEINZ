@@ -44,3 +44,23 @@ export async function loadOlderMessagesAction(
   const rows = ((data ?? []) as WaMessageRow[]).reverse();
   return { messages: await withMediaUrls(rows), more: rows.length === WA_MESSAGES_PAGE, error: null };
 }
+
+/**
+ * The newest 40 messages, oldest first: the catch-up after the tab was hidden
+ * (the Realtime channel is closed while hidden).
+ */
+export async function loadLatestMessagesAction(
+  conversationId: string,
+): Promise<{ messages: WaMessageView[]; error: string | null }> {
+  const { supabase } = await assertPermission(PERMISSIONS.view_whatsapp_conversations);
+  if (!UUID.test(conversationId)) return { messages: [], error: "invalid" };
+  const { data, error } = await supabase
+    .from("wa_messages")
+    .select(WA_MESSAGE_SELECT)
+    .eq("conversation_id", conversationId)
+    .order("sent_at", { ascending: false })
+    .limit(WA_MESSAGES_PAGE);
+  if (error) return { messages: [], error: error.message };
+  const rows = ((data ?? []) as WaMessageRow[]).reverse();
+  return { messages: await withMediaUrls(rows), error: null };
+}

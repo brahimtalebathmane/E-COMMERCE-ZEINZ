@@ -38,6 +38,10 @@
 [functions."wa-automation-tick-scheduled"]
   schedule = "* * * * *"
 
+# Nightly: deletes processed wa_webhook_events older than 14 days (migration 125).
+[functions."wa-webhook-cleanup-scheduled"]
+  schedule = "30 3 * * *"
+
 # Stamps x-visitor-country-code on "/" only, for the homepage catalog's
 # geo-filter (see netlify/edge-functions/geo-country.ts). Deliberately not
 # applied to /[slug] landing pages — ad traffic/shared links must always load.

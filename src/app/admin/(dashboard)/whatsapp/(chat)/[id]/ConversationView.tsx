@@ -3,9 +3,9 @@
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { RealtimeChannel } from "@supabase/supabase-js";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
+import { keepChannelWhileVisible } from "@/lib/supabase/realtime-visible";
 import { adminAr as a } from "@/locales/admin-ar";
 import { buildTelLink, buildWaMeLink } from "@/lib/whatsapp-inbox/wa-me";
 import {
@@ -18,6 +18,7 @@ import {
   waClock,
   waDayKey,
   waDayLabel,
+  WA_CONVERSATION_SELECT,
   type ConversationAction,
   type WaConversationRow,
   type WaMessageRow,
@@ -42,7 +43,7 @@ import {
 } from "@/components/admin/AdminIcons";
 import { updateConversationAction } from "../../actions";
 import { Avatar } from "../chat-ui";
-import { loadOlderMessagesAction } from "./message-actions";
+import { loadLatestMessagesAction, loadOlderMessagesAction } from "./message-actions";
 import { createUploadUrlAction, sendMessageAction, sendTemplateAction, signMediaAction, type MediaKind } from "./send-actions";
 import { MessageBubble, messageSummary, type DisplayMessage, type QuoteInfo } from "./MessageBubble";
 import { Composer, type ReplyTarget } from "./Composer";
@@ -305,31 +306,39 @@ export function ConversationView({
 
   useEffect(() => {
     const supabase = createClient();
-    let channel: RealtimeChannel | null = null;
-    let disposed = false;
-    const subscribe = () => {
-      if (disposed) return;
-      channel?.unsubscribe();
-      channel = supabase
-        .channel(`admin-wa-chat-${conv.id}`)
-        .on("postgres_changes", { event: "INSERT", schema: "public", table: "wa_messages", filter: `conversation_id=eq.${conv.id}` }, (payload) =>
-          acceptRow(messageRowFromRealtime(payload.new as Record<string, unknown>), true),
-        )
-        .on("postgres_changes", { event: "UPDATE", schema: "public", table: "wa_messages", filter: `conversation_id=eq.${conv.id}` }, (payload) =>
-          acceptRow(messageRowFromRealtime(payload.new as Record<string, unknown>), false),
-        )
-        .on("postgres_changes", { event: "UPDATE", schema: "public", table: "wa_conversations", filter: `id=eq.${conv.id}` }, (payload) =>
-          setConv((prev) => ({ ...prev, ...(payload.new as WaConversationRow) })),
-        )
-        .subscribe((status) => {
-          if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") window.setTimeout(subscribe, 2000);
-        });
+    const convId = conv.id;
+    // Missed while the tab was hidden (the channel is closed then): the newest
+    // messages and the conversation row, applied like live events.
+    const catchUp = async () => {
+      const [res, row] = await Promise.all([
+        loadLatestMessagesAction(convId).catch(() => null),
+        supabase.from("wa_conversations").select(WA_CONVERSATION_SELECT).eq("id", convId).maybeSingle(),
+      ]);
+      for (const m of res?.messages ?? []) {
+        const { media_url: _url, ...msgRow } = m;
+        void _url;
+        acceptRow(msgRow as WaMessageRow, true);
+      }
+      if (row.data) setConv((prev) => ({ ...prev, ...(row.data as WaConversationRow) }));
     };
-    subscribe();
-    return () => {
-      disposed = true;
-      channel?.unsubscribe();
-    };
+    return keepChannelWhileVisible(supabase, {
+      build: (onStatus) =>
+        supabase
+          .channel(`admin-wa-chat-${convId}`)
+          .on("postgres_changes", { event: "INSERT", schema: "public", table: "wa_messages", filter: `conversation_id=eq.${convId}` }, (payload) =>
+            acceptRow(messageRowFromRealtime(payload.new as Record<string, unknown>), true),
+          )
+          .on("postgres_changes", { event: "UPDATE", schema: "public", table: "wa_messages", filter: `conversation_id=eq.${convId}` }, (payload) =>
+            acceptRow(messageRowFromRealtime(payload.new as Record<string, unknown>), false),
+          )
+          .on("postgres_changes", { event: "UPDATE", schema: "public", table: "wa_conversations", filter: `id=eq.${convId}` }, (payload) =>
+            setConv((prev) => ({ ...prev, ...(payload.new as WaConversationRow) })),
+          )
+          .subscribe(onStatus),
+      onSubscribed: (first) => {
+        if (!first) void catchUp();
+      },
+    });
   }, [conv.id, acceptRow]);
 
   // ---- sending -------------------------------------------------------------

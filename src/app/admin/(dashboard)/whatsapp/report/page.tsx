@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { unstable_cache } from "next/cache";
 import type { ReactNode } from "react";
 import { assertPermission } from "@/lib/auth/admin";
 import { PERMISSIONS } from "@/lib/auth/permissions";
@@ -92,6 +93,33 @@ function Items({ title, rows, render, chat, always, wa, call }: { title: string;
   );
 }
 
+/**
+ * Today's report is cached for 5 minutes (shared by every staff member): the
+ * function is the heaviest read of the panel. An error is not cached. Past days
+ * are read fresh.
+ */
+const todayReportCached = unstable_cache(
+  async (day: string) => {
+    const { data, error } = await createServiceClient().rpc("automation_daily_report_v2", { p_day: day });
+    if (error) throw new Error(error.message);
+    return data as unknown;
+  },
+  ["automation_daily_report_v2"],
+  { revalidate: 300 },
+);
+
+async function loadReport(day: string, today: string): Promise<{ data: unknown; error: { message: string } | null }> {
+  if (day !== today) {
+    const { data, error } = await createServiceClient().rpc("automation_daily_report_v2", { p_day: day });
+    return { data, error: error ? { message: error.message } : null };
+  }
+  try {
+    return { data: await todayReportCached(day), error: null };
+  } catch (e) {
+    return { data: null, error: { message: e instanceof Error ? e.message : String(e) } };
+  }
+}
+
 export default async function DailyReportPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await enforceAdminRoute();
   await assertPermission(PERMISSIONS.view_orders);
@@ -100,7 +128,7 @@ export default async function DailyReportPage({ searchParams }: { searchParams: 
   const day = typeof sp.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(sp.day) ? sp.day : today;
   const supabase = createServiceClient();
   const [{ data, error }, video] = await Promise.all([
-    supabase.rpc("automation_daily_report_v2", { p_day: day }),
+    loadReport(day, today),
     // 106 (section 7); before 106 the section says there is no data.
     supabase.rpc("automation_report_video", { p_day: day }),
   ]);

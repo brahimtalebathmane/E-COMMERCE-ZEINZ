@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { RealtimeChannel } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/client";
+import { keepChannelWhileVisible } from "@/lib/supabase/realtime-visible";
 import {
   ADMIN_ORDER_SELECT_SCOPED,
   mergeOrderPayload,
@@ -203,86 +203,66 @@ export function useOrdersRealtime({ setRows, setActive, countryId }: Options) {
 
   useEffect(() => {
     const supabase = createClient();
-    let channel: RealtimeChannel | null = null;
-    let disposed = false;
-
-    const subscribe = () => {
-      if (disposed) return;
-      channel?.unsubscribe();
-
-      channel = supabase
-        .channel("admin-orders-realtime")
-        .on(
-          "postgres_changes",
-          { event: "INSERT", schema: "public", table: "orders" },
-          (payload) => {
-            const row = payload.new as RealtimeOrderPayload;
-            void fetchOrderById(row.id, countryIdRef.current).then((order) => {
-              if (order) prependOrder(order);
-            });
-          },
-        )
-        .on(
-          "postgres_changes",
-          { event: "UPDATE", schema: "public", table: "orders" },
-          (payload) => {
-            const incoming = payload.new as RealtimeOrderPayload;
-            if (incoming.deleted_at) {
-              removeOrder(incoming.id);
-              return;
-            }
-            setRowsRef.current((prev) => {
-              const existing = prev.find((row) => row.id === incoming.id);
-              if (!existing) {
-                void fetchOrderById(incoming.id, countryIdRef.current).then((order) => {
-                  if (order) prependOrder(order);
-                });
-                return prev;
+    // Open only while the tab is visible; every join (first, after a hidden
+    // tab, after an error) reconciles, and focus reconciles as before.
+    const stop = keepChannelWhileVisible(supabase, {
+      build: (onStatus) =>
+        supabase
+          .channel("admin-orders-realtime")
+          .on(
+            "postgres_changes",
+            { event: "INSERT", schema: "public", table: "orders" },
+            (payload) => {
+              const row = payload.new as RealtimeOrderPayload;
+              void fetchOrderById(row.id, countryIdRef.current).then((order) => {
+                if (order) prependOrder(order);
+              });
+            },
+          )
+          .on(
+            "postgres_changes",
+            { event: "UPDATE", schema: "public", table: "orders" },
+            (payload) => {
+              const incoming = payload.new as RealtimeOrderPayload;
+              if (incoming.deleted_at) {
+                removeOrder(incoming.id);
+                return;
               }
-              const merged = mergeOrderPayload(existing, incoming);
-              const next = prev.map((row) => (row.id === incoming.id ? merged : row));
-              rowsRef.current = next;
-              setActiveRef.current((active) =>
-                active?.id === incoming.id ? merged : active,
-              );
-              return next;
-            });
-          },
-        )
-        .on(
-          "postgres_changes",
-          { event: "DELETE", schema: "public", table: "orders" },
-          (payload) => {
-            const row = payload.old as { id?: string };
-            if (row.id) removeOrder(row.id);
-          },
-        )
-        .subscribe((status) => {
-          if (status === "SUBSCRIBED") void reconcile();
-          if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
-            window.setTimeout(subscribe, 2000);
-          }
-        });
-    };
-
-    subscribe();
-
-    const onVisible = () => {
-      if (document.visibilityState !== "visible") return;
-      void reconcile();
-      subscribe();
-    };
-
-    document.addEventListener("visibilitychange", onVisible);
-    window.addEventListener("focus", onVisible);
+              setRowsRef.current((prev) => {
+                const existing = prev.find((row) => row.id === incoming.id);
+                if (!existing) {
+                  void fetchOrderById(incoming.id, countryIdRef.current).then((order) => {
+                    if (order) prependOrder(order);
+                  });
+                  return prev;
+                }
+                const merged = mergeOrderPayload(existing, incoming);
+                const next = prev.map((row) => (row.id === incoming.id ? merged : row));
+                rowsRef.current = next;
+                setActiveRef.current((active) =>
+                  active?.id === incoming.id ? merged : active,
+                );
+                return next;
+              });
+            },
+          )
+          .on(
+            "postgres_changes",
+            { event: "DELETE", schema: "public", table: "orders" },
+            (payload) => {
+              const row = payload.old as { id?: string };
+              if (row.id) removeOrder(row.id);
+            },
+          )
+          .subscribe(onStatus),
+      onSubscribed: () => void reconcile(),
+      onFocus: () => void reconcile(),
+    });
 
     const highlightTimers = highlightTimersRef.current;
 
     return () => {
-      disposed = true;
-      document.removeEventListener("visibilitychange", onVisible);
-      window.removeEventListener("focus", onVisible);
-      channel?.unsubscribe();
+      stop();
       for (const timer of highlightTimers.values()) clearTimeout(timer);
       highlightTimers.clear();
     };
