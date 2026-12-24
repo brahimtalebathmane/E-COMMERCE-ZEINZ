@@ -107,7 +107,8 @@ test("switch rule patches: applied only while their switch is on, exact sentence
   assert.equal(out[0].content, "… الشكوى فقط: handoff_to_human. …");
   assert.equal(out[1], rules[1], "untouched rule kept as is");
   assert.equal(readSettings({ max_open_orders_per_agent: null }).max_open_orders_per_agent, null);
-  assert.equal(readSettings({}).max_open_orders_per_agent, 5);
+  assert.equal(readSettings({}).max_open_orders_per_agent, null);
+  assert.equal(readSettings({ max_open_orders_per_agent: 20 }).max_open_orders_per_agent, 20);
 });
 
 test("delivery queues: age labels, overdue, sort", async () => {

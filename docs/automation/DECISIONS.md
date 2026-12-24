@@ -266,8 +266,17 @@ behaviour the least), and why. Brief of 2026-12-02.
     days. When the text is too soon or too far, the agent is told the limit.
     After two failed attempts the team gets a `parse_failed` push and the
     session ends.
-57. **Open-order limit (default 5; empty = none).** An agent at the limit gets
-    no new offers and keeps the orders he holds.
+57. **Open-order limit (128: default none; a number = optional limit).** By
+    default an agent can take and accept any number of open orders; the first
+    agent to accept takes the order (`dispatch_claim_order`, unchanged). The
+    setting stays: empty = no limit, a number = an agent at it gets no new
+    offers and keeps the orders he holds. «طلباتي» lists all his open orders:
+    up to 10 in one message; more = pages of 9 + «المزيد…» (the last page
+    leads back to the first), title «📋 طلباتك المفتوحة (N) — صفحة X من Y»,
+    payload `za:ag:mine:<page>` (old `za:ag:mine` = first page; a page that no
+    longer exists shows the nearest one). On «بدء العمل» with no limit the auto
+    re-offer sends up to 50 waiting orders (the SQL candidates cap): a batch
+    size, not a limit on what he accepts.
 58. **Cancel note:** asked for after an agent cancels, and kept if it arrives
     within 10 minutes (once). A cancellation without a note shows «بلا ملاحظة»
     in red in the order panel and is counted in the report.

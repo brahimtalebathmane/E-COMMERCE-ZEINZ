@@ -75,7 +75,7 @@ export const AUTOMATION_OFF: AutomationSettings = {
   negotiation_rule_patches: [],
   customer_cancel_enabled: false,
   usage_video_enabled: false,
-  max_open_orders_per_agent: 5,
+  max_open_orders_per_agent: null,
   auto_reoffer_on_available: false,
   switch_rule_patches: {},
   daily_report_enabled: false,
@@ -122,7 +122,11 @@ export function readSettings(raw: unknown): AutomationSettings {
       : [],
     customer_cancel_enabled: bool("customer_cancel_enabled", false),
     usage_video_enabled: bool("usage_video_enabled", false),
-    max_open_orders_per_agent: r.max_open_orders_per_agent === null ? null : num("max_open_orders_per_agent", 5),
+    // 128: missing or empty = no limit; a number is an optional limit.
+    max_open_orders_per_agent:
+      r.max_open_orders_per_agent === null || r.max_open_orders_per_agent === undefined || String(r.max_open_orders_per_agent).trim() === "" || !Number.isFinite(Number(r.max_open_orders_per_agent))
+        ? null
+        : Number(r.max_open_orders_per_agent),
     auto_reoffer_on_available: bool("auto_reoffer_on_available", true),
     switch_rule_patches: readPatchMap(r.switch_rule_patches),
     daily_report_enabled: bool("daily_report_enabled", false),
@@ -219,8 +223,8 @@ export type Payload =
   | { kind: "agent_ipay"; orderId: string; accountId: string }
   | { kind: "agent_ipay_page"; orderId: string; page: number }
   | { kind: "agent_cancel"; orderId: string; reason: CancelReason }
-  /** «طلباتي»: the agent's open orders (also «ليس هذا الطلب»). */
-  | { kind: "agent_mine" }
+  /** «طلباتي»: the agent's open orders (also «ليس هذا الطلب»). 128: page (0-based) of «المزيد…»; none = the first. */
+  | { kind: "agent_mine"; page?: number }
   /** 118: «راضٍ عن الخدمة» / «عندي مشكلة» under the invoice. */
   | { kind: "feedback"; orderId: string; satisfied: boolean }
   /** The customer answers «هل تريد إلغاء طلبك؟» (section 5). */
@@ -264,7 +268,7 @@ export function encodePayload(p: Payload): string {
     case "agent_cancel":
       return `za:ag:${p.orderId}:cxr:${p.reason}`;
     case "agent_mine":
-      return "za:ag:mine";
+      return p.page === undefined ? "za:ag:mine" : `za:ag:mine:${p.page}`;
     case "feedback":
       return `za:fb:${p.orderId}:${p.satisfied ? "ok" : "problem"}`;
     case "cancel":
@@ -289,6 +293,7 @@ export function parsePayload(raw: string | null | undefined): Payload | null {
   if (kind === "cx" && UUID.test(a ?? "") && (b === "yes" || b === "no") && parts.length === 4) return { kind: "cancel", orderId: a, confirm: b === "yes" };
   if (kind === "ag") {
     if (parts.length === 3 && a === "mine") return { kind: "agent_mine" };
+    if (parts.length === 4 && a === "mine" && /^[0-9]{1,3}$/.test(b ?? "")) return { kind: "agent_mine", page: Number(b) };
     if (parts.length === 3 && a === "on") return { kind: "agent_on" };
     if (parts.length === 3 && a === "off") return { kind: "agent_off" };
     if (!UUID.test(a ?? "")) return null;

@@ -673,7 +673,11 @@ with c(num, file, kind, obj, detail, extra) as (values
   ('121','121_performance.sql','policy','admins','admins_select_self','%SELECT auth.uid()%'),
   -- 122
   ('122','122_wa_chat_replies.sql','column','wa_messages','sent_by',null),
-  ('122','122_wa_chat_replies.sql','fn_body','wa_ingest_message',null,'%v_staff%')
+  ('122','122_wa_chat_replies.sql','fn_body','wa_ingest_message',null,'%v_staff%'),
+  -- 128
+  ('128','128_agent_unlimited_open_orders.sql','fn_body','automation_agent_open_orders',null,'%128: no row limit%'),
+  ('128','128_agent_unlimited_open_orders.sql','data_zero','automation_settings','max_open_orders_per_agent','select count(*) as n from information_schema.columns where table_schema = ''public'' and table_name = ''automation_settings'' and column_name = ''max_open_orders_per_agent'' and column_default is not null'),
+  ('128','128_agent_unlimited_open_orders.sql','anon_no_exec','public.automation_agent_open_orders(uuid)',null,null)
 ),
 notes(file, note) as (values
   ('004_product_whatsapp_e164.sql', 'Was deleted from the repo; restored from git 2026-10-06.'),

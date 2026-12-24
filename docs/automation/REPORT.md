@@ -326,7 +326,7 @@ update public.automation_settings set confirm_buttons_enabled = false;
 | (موجودة) `interior_fee_enabled`، `bot_negotiation_enabled`، `daily_report_enabled` | سلوكها الجديد يعمل تحت المفتاح نفسه |
 | `notify_kinds` | نوع لكل إشعار (ليس مفتاحاً للزبون) |
 | `report_thresholds` | حدود أخطاء الفريق |
-| `max_open_orders_per_agent` | حد الطلبات المفتوحة للمندوب (5) |
+| `max_open_orders_per_agent` | حد الطلبات المفتوحة للمندوب (اختياري؛ الافتراضي بلا حد منذ 128) |
 
 **بلا مفتاح** (لوحة التحكم فقط، كما سمح الطلب): تبويبا «المؤكدة» و«المؤجلة»، التأجيل من الفريق، إشعار موعد التأجيل، صفحة التقرير، الإشعارات، ملاحظة الإلغاء في لوحة الطلب.
 

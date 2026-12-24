@@ -26,7 +26,7 @@ export function AutomationSettingsForm({ settings, whitelist }: { settings: Auto
     upsell_delay_minutes: String(settings.upsell_delay_minutes ?? 5),
     invoice_delay_minutes: String(settings.invoice_delay_minutes ?? 10),
     invoice_interior_delay_minutes: String(settings.invoice_interior_delay_minutes ?? 1440),
-    max_open_orders_per_agent: settings.max_open_orders_per_agent === null ? "" : String(settings.max_open_orders_per_agent ?? 5),
+    max_open_orders_per_agent: settings.max_open_orders_per_agent == null ? "" : String(settings.max_open_orders_per_agent),
     daily_report_hour: String(settings.daily_report_hour),
     owner_report_phone: settings.owner_report_phone ?? "",
   });
@@ -124,7 +124,7 @@ export function AutomationSettingsForm({ settings, whitelist }: { settings: Auto
           {settings.upsell_delay_minutes !== undefined
             ? num("upsell_delay_minutes", "تأخير العرض التكميلي بعد تأكيد الطلب (دقائق)", "يُرسل العرض بعد هذه المدة من تأكيد الطلب (0 = في الدقيقة التالية). الافتراضي 5.")
             : null}
-          {num("max_open_orders_per_agent", "حد الطلبات المفتوحة للمندوب", "فارغ = بلا حد. المندوب الذي بلغه لا تصله عروض جديدة.")}
+          {num("max_open_orders_per_agent", "حد الطلبات المفتوحة للمندوب", "فارغ = بلا حد (الافتراضي). رقم = حد اختياري: المندوب الذي بلغه لا تصله عروض جديدة.")}
           {num("daily_report_hour", "ساعة التقرير اليومي (0–23)")}
           {num("owner_report_phone", "رقم واتساب المالك للتقرير", "8 أرقام أو بالمفتاح الدولي")}
         </div>
