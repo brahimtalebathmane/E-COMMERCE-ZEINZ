@@ -25,7 +25,6 @@
 -- 3. Categories ------------------------------------------------------------------
 
 alter table public.treasury_categories add column if not exists agent_kind text;
-alter table public.treasury_categories drop constraint if exists treasury_categories_agent_kind_check;
 alter table public.treasury_categories add constraint treasury_categories_agent_kind_check
   check (agent_kind is null or agent_kind in ('payout', 'advance', 'charge'));
 create unique index if not exists treasury_categories_agent_kind
@@ -140,8 +139,7 @@ begin
 end;
 $function$;
 
-drop trigger if exists trg_orders_zz_agent_delivery_fee on public.orders;
-create trigger trg_orders_zz_agent_delivery_fee
+create or replace trigger trg_orders_zz_agent_delivery_fee
   before update of status, delivery_agent_id on public.orders
   for each row execute function public.orders_agent_delivery_fee();
 
