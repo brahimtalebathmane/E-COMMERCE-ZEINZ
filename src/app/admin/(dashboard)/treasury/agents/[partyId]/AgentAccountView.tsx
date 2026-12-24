@@ -3,12 +3,20 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { adminAr as a } from "@/locales/admin-ar";
 import { formatMoney } from "@/lib/currency";
 import { formatDateAr } from "@/lib/format-date";
-import { AdminButton, AdminCard, AdminInput, AdminLinkButton, AdminSelect } from "@/components/admin/ui";
+import {
+  AdminButton,
+  AdminCard,
+  AdminInput,
+  AdminLinkButton,
+  AdminSelect,
+  AdminSheet,
+  AdminSheetActions,
+} from "@/components/admin/ui";
 import type { AgentBalance, AgentStatementLine, TreasuryAccount, UnsettledOrder } from "@/lib/treasury/data";
 import { agentRecordAction, agentSetFeeAction } from "../../actions";
 import { BalanceFigure, balanceLabel } from "../../AgentBalanceSummary";
@@ -62,11 +70,11 @@ export function AgentAccountView({
     <div className="space-y-5">
       <AdminCard>
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
+          <div className="min-w-0">
             <p className="text-xs font-semibold text-[var(--muted)]">{t.balanceAllTime}</p>
             <BalanceFigure balance={b.balance} size="xl" />
           </div>
-          <div className="text-end">
+          <div className="min-w-0 text-end">
             <p className="text-xs font-semibold text-[var(--muted)]">{t.cashHeld}</p>
             <p className={`text-lg font-bold tabular-nums ${b.cashHeld > 0 ? "text-[var(--warning)]" : ""}`} dir="ltr">
               {mru(b.cashHeld)}
@@ -76,34 +84,34 @@ export function AgentAccountView({
         </div>
 
         <form method="get" action={base} className="mt-4 flex flex-wrap items-end gap-2">
-          <label className="block space-y-1.5">
+          <label className="block min-w-0 basis-full space-y-1.5 sm:basis-auto">
             <span className="text-xs font-semibold">{t.month}</span>
             <input type="month" name="month" defaultValue={month} dir="ltr" className="admin-input" />
           </label>
-          <button type="submit" className="admin-btn-primary">
+          <button type="submit" className="admin-btn-primary flex-1 sm:flex-none">
             {t.apply}
           </button>
-          <Link href={base} aria-current={month ? undefined : "page"} className={month ? "admin-btn-ghost" : "admin-btn-ghost font-bold text-[var(--accent)]"}>
+          <Link href={base} aria-current={month ? undefined : "page"} className={`flex-1 sm:flex-none ${month ? "admin-btn-ghost" : "admin-btn-ghost font-bold text-[var(--accent)]"}`}>
             {t.periodAll}
           </Link>
         </form>
 
-        <dl className="mt-4 grid grid-cols-3 gap-2 text-center">
+        <dl className="mt-4 grid grid-cols-2 gap-2 text-center sm:grid-cols-3">
           <div className="rounded-xl border border-[var(--admin-border)] p-2.5">
             <dt className="text-xs text-[var(--muted)]">{t.colFor}</dt>
-            <dd className="font-bold tabular-nums text-[var(--success)]" dir="ltr">
+            <dd className="break-words font-bold tabular-nums text-[var(--success)]" dir="ltr">
               {mru(periodCredit)}
             </dd>
           </div>
           <div className="rounded-xl border border-[var(--admin-border)] p-2.5">
             <dt className="text-xs text-[var(--muted)]">{t.colOn}</dt>
-            <dd className="font-bold tabular-nums text-[var(--danger)]" dir="ltr">
+            <dd className="break-words font-bold tabular-nums text-[var(--danger)]" dir="ltr">
               {mru(periodDebit)}
             </dd>
           </div>
-          <div className="rounded-xl border border-[var(--admin-border)] p-2.5">
+          <div className="col-span-2 rounded-xl border border-[var(--admin-border)] p-2.5 sm:col-span-1">
             <dt className="text-xs text-[var(--muted)]">{t.remaining}</dt>
-            <dd className={`font-bold tabular-nums ${balanceLabel(periodCredit - periodDebit).tone}`} dir="ltr">
+            <dd className={`break-words font-bold tabular-nums ${balanceLabel(periodCredit - periodDebit).tone}`} dir="ltr">
               {mru(periodCredit - periodDebit)}
             </dd>
           </div>
@@ -174,12 +182,12 @@ function StatementRow({ line, onOpenTx }: { line: AgentStatementLine; onOpenTx: 
   const body = (
     <span className={`flex items-start gap-3 px-4 py-3 ${opening ? "bg-[var(--surface-2,transparent)]" : ""}`}>
       <span className="min-w-0 flex-1">
-        <span className={`block text-sm ${opening ? "font-bold" : "font-medium"}`}>
+        <span className={`block break-words text-sm ${opening ? "font-bold" : "font-medium"}`}>
           {line.description}
           {station}
           {line.feeMissing ? ` · ${t.noFee}` : ""}
         </span>
-        <span className="block text-xs text-[var(--muted)]">
+        <span className="block break-words text-xs text-[var(--muted)]">
           {formatDateAr(line.occurredOn)}
           {line.accountName ? ` · ${line.accountName}` : ""}
         </span>
@@ -244,7 +252,7 @@ function MissingFeeRow({ order: o, defaultFee, canManage }: { order: UnsettledOr
 
   return (
     <li className="flex flex-wrap items-center gap-2 py-2 text-sm">
-      <span className="min-w-0 flex-1">
+      <span className="min-w-0 flex-1 basis-full break-words sm:basis-auto">
         <span className="font-semibold">{o.productName}</span>{" "}
         <span className="text-xs text-[var(--muted)]">
           {o.customerName ?? "—"} · {formatDateAr(o.shippedAt ?? o.orderedAt)}
@@ -252,7 +260,7 @@ function MissingFeeRow({ order: o, defaultFee, canManage }: { order: UnsettledOr
         </span>
       </span>
       {canManage ? (
-        <span className="flex items-center gap-2">
+        <span className="flex w-full items-center gap-2 sm:w-auto">
           <input
             type="number"
             inputMode="decimal"
@@ -262,7 +270,7 @@ function MissingFeeRow({ order: o, defaultFee, canManage }: { order: UnsettledOr
             value={fee}
             disabled={busy}
             onChange={(e) => setFee(e.target.value)}
-            className="admin-input w-24 !min-h-[40px] text-end tabular-nums"
+            className="admin-input min-w-0 flex-1 text-end tabular-nums sm:w-24 sm:flex-none md:!min-h-[40px]"
             aria-label={a.treasury.colFee}
           />
           <AdminButton variant="sm-ghost" disabled={busy || fee.trim() === "" || !(Number(fee) >= 0)} onClick={() => void save()}>
@@ -295,6 +303,8 @@ function EntryDialog({
   const [occurredOn, setOccurredOn] = useState(today);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  // A second tap before React re-renders must not record the payment twice.
+  const sending = useRef(false);
   const [confirmedOverpay, setConfirmedOverpay] = useState(false);
 
   const value = Number(amount);
@@ -304,11 +314,12 @@ function EntryDialog({
   const title = (kind === "pay" ? t.payTitle : t.chargeTitle).replace("{name}", b.name);
 
   async function submit() {
-    if (busy || !valid || !accountId) return;
+    if (sending.current || busy || !valid || !accountId) return;
     if (overpay && !confirmedOverpay) {
       setConfirmedOverpay(true);
       return;
     }
+    sending.current = true;
     setBusy(true);
     try {
       const res = await agentRecordAction({
@@ -326,59 +337,74 @@ function EntryDialog({
       router.refresh();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
+      sending.current = false;
       setBusy(false);
     }
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-[var(--overlay)] p-0 sm:items-center sm:p-4" role="dialog" aria-modal="true">
-      <div className="admin-card max-h-[92vh] w-full max-w-md space-y-3 overflow-y-auto rounded-b-none p-5 sm:rounded-b-2xl">
-        <h2 className="text-base font-semibold">{title}</h2>
-        <AdminInput
-          label={t.amount}
-          type="number"
-          inputMode="decimal"
-          step="0.01"
-          min={0}
-          dir="ltr"
-          value={amount}
-          disabled={busy}
-          onChange={(e) => {
-            setAmount(e.target.value);
-            setConfirmedOverpay(false);
-          }}
-        />
-        {kind === "charge" ? (
-          <AdminSelect label={t.type} value={chargeKind} disabled={busy} onChange={(e) => setChargeKind(e.target.value as "advance" | "charge")}>
-            <option value="advance">{t.advance}</option>
-            <option value="charge">{t.expense}</option>
-          </AdminSelect>
-        ) : null}
-        <AdminSelect label={t.account} value={accountId} disabled={busy} onChange={(e) => setAccountId(e.target.value)}>
-          {accounts.map((acc) => (
-            <option key={acc.id} value={acc.id}>
-              {acc.name} ({mru(acc.balance)})
-            </option>
-          ))}
-        </AdminSelect>
-        <AdminInput label={t.date} type="date" dir="ltr" max={today} value={occurredOn} disabled={busy} onChange={(e) => setOccurredOn(e.target.value)} />
-        <AdminInput label={t.note} value={note} disabled={busy} onChange={(e) => setNote(e.target.value)} />
-        <p className="rounded-xl border border-[var(--admin-border)] p-3 text-sm">
-          {t.nowAfter.replace("{now}", mru(b.balance)).replace("{after}", mru(after))}{" "}
-          <span className={`text-xs font-semibold ${balanceLabel(after).tone}`}>({balanceLabel(after).label})</span>
-        </p>
-        {overpay ? (
-          <p className="text-sm font-semibold text-[var(--danger)]">{t.overpay.replace("{amount}", mru(-after))}</p>
-        ) : null}
-        <div className="flex justify-end gap-2">
-          <AdminButton variant="ghost" disabled={busy} onClick={onClose}>
-            {t.cancel}
-          </AdminButton>
-          <AdminButton variant={overpay && confirmedOverpay ? "danger" : "primary"} disabled={busy || !valid || !accountId} onClick={() => void submit()}>
-            {busy ? t.saving : overpay && confirmedOverpay ? t.confirmAgain : t.confirm}
-          </AdminButton>
+    <AdminSheet
+      title={title}
+      onClose={onClose}
+      busy={busy}
+      closeLabel={t.cancel}
+      footer={
+        <div className="space-y-2">
+          {overpay ? <p className="text-sm font-semibold text-[var(--danger)]">{t.overpay.replace("{amount}", mru(-after))}</p> : null}
+          <AdminSheetActions>
+            <AdminButton variant="ghost" disabled={busy} onClick={onClose}>
+              {t.cancel}
+            </AdminButton>
+            <AdminButton
+              variant={overpay && confirmedOverpay ? "danger" : "primary"}
+              disabled={busy || !valid || !accountId}
+              aria-busy={busy}
+              onClick={() => void submit()}
+            >
+              {busy ? t.saving : overpay && confirmedOverpay ? t.confirmAgain : t.confirm}
+            </AdminButton>
+          </AdminSheetActions>
         </div>
+      }
+    >
+      <div className="rounded-xl border border-[var(--admin-border)] p-3">
+        <p className="break-words text-sm font-semibold">{b.name}</p>
+        <p className="mt-2 text-xs font-semibold text-[var(--muted)]">{t.dueNow}</p>
+        <BalanceFigure balance={b.balance} size="xl" />
       </div>
-    </div>
+      <AdminInput
+        label={t.amount}
+        type="number"
+        inputMode="decimal"
+        step="0.01"
+        min={0}
+        dir="ltr"
+        value={amount}
+        disabled={busy}
+        onChange={(e) => {
+          setAmount(e.target.value);
+          setConfirmedOverpay(false);
+        }}
+      />
+      {kind === "charge" ? (
+        <AdminSelect label={t.type} value={chargeKind} disabled={busy} onChange={(e) => setChargeKind(e.target.value as "advance" | "charge")}>
+          <option value="advance">{t.advance}</option>
+          <option value="charge">{t.expense}</option>
+        </AdminSelect>
+      ) : null}
+      <AdminSelect label={t.account} value={accountId} disabled={busy} onChange={(e) => setAccountId(e.target.value)}>
+        {accounts.map((acc) => (
+          <option key={acc.id} value={acc.id}>
+            {acc.name} ({mru(acc.balance)})
+          </option>
+        ))}
+      </AdminSelect>
+      <AdminInput label={t.date} type="date" dir="ltr" max={today} value={occurredOn} disabled={busy} onChange={(e) => setOccurredOn(e.target.value)} />
+      <AdminInput label={t.note} value={note} disabled={busy} onChange={(e) => setNote(e.target.value)} />
+      <p className="break-words rounded-xl border border-[var(--admin-border)] p-3 text-sm">
+        {t.nowAfter.replace("{now}", mru(b.balance)).replace("{after}", mru(after))}{" "}
+        <span className={`text-xs font-semibold ${balanceLabel(after).tone}`}>({balanceLabel(after).label})</span>
+      </p>
+    </AdminSheet>
   );
 }

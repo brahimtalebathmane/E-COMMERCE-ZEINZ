@@ -3,8 +3,8 @@
 import { ZeinaLoader } from "@/components/ZeinaLoader";
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
 import { adminAr as a } from "@/locales/admin-ar";
+import { AdminSheet } from "@/components/admin/ui";
 import { formatMoney } from "@/lib/currency";
 import { formatDateAr, formatDateTimeAr } from "@/lib/format-date";
 import type { LinkedTransaction, TransactionDetails } from "@/lib/treasury/data";
@@ -42,42 +42,14 @@ export function TransactionDetailsDialog({
     };
   }, [id]);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prev;
-    };
-  }, [onClose]);
-
-  return createPortal(
-    <div className="admin-shell fixed inset-0 z-[100] flex items-end justify-center sm:items-center sm:p-4" dir="rtl" lang="ar">
-      <button type="button" aria-label={t.close} className="absolute inset-0 bg-[var(--overlay)]" onClick={onClose} />
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={t.title}
-        className="relative flex max-h-[92dvh] w-full flex-col rounded-t-[22px] bg-[var(--background)] shadow-[var(--admin-shadow-lg)] sm:max-w-xl sm:rounded-[22px]"
-      >
-        <div className="flex shrink-0 items-center justify-between gap-2 px-4 pb-2 pt-3">
-          <p className="text-[17px] font-semibold">{t.title}</p>
-          <button type="button" autoFocus className="min-h-[44px] px-1 text-[15px] font-semibold text-[var(--accent)]" onClick={onClose}>
-            {t.close}
-          </button>
-        </div>
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 pb-[max(env(safe-area-inset-bottom),1rem)]">
-          {!current ? <ZeinaLoader size="sm" /> : null}
-          {current?.error ? <p className="admin-alert-error">{current.error}</p> : null}
-          {current?.details ? <Details d={current.details} isOwner={isOwner} onOpen={setId} /> : null}
-        </div>
+  return (
+    <AdminSheet title={t.title} onClose={onClose} closeLabel={t.close} size="lg" tone="plain">
+      <div className="space-y-4">
+        {!current ? <ZeinaLoader size="sm" /> : null}
+        {current?.error ? <p className="admin-alert-error">{current.error}</p> : null}
+        {current?.details ? <Details d={current.details} isOwner={isOwner} onOpen={setId} /> : null}
       </div>
-    </div>,
-    document.body,
+    </AdminSheet>
   );
 }
 
@@ -260,10 +232,10 @@ function Details({ d, isOwner, onOpen }: { d: TransactionDetails; isOwner: boole
                 key={label}
                 type="button"
                 onClick={() => onOpen(l.id)}
-                className="flex min-h-[44px] w-full items-center justify-between gap-3 py-2 text-start text-sm font-semibold text-[var(--accent)]"
+                className="flex min-h-[44px] w-full flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2 text-start text-sm font-semibold text-[var(--accent)]"
               >
                 <span>{label}</span>
-                <span className="text-end">
+                <span className="min-w-0 break-words text-end">
                   <Money value={l.amount} /> · {l.account_name} · {formatDateAr(l.occurred_on)}
                 </span>
               </button>

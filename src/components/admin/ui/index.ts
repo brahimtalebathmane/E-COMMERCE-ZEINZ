@@ -6,6 +6,7 @@ export { AdminInput, AdminSelect, AdminTextarea } from "./AdminInput";
 export { AdminKpiTile } from "./AdminKpiTile";
 export { AdminMetricPill } from "./AdminMetricPill";
 export { AdminPageHeader } from "./AdminPageHeader";
+export { AdminSheet, AdminSheetActions, useIsDesktop } from "./AdminSheet";
 export {
   AdminTable,
   AdminTableBody,

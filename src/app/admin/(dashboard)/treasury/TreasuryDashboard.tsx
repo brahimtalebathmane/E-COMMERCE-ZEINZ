@@ -2,11 +2,19 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { adminAr as a } from "@/locales/admin-ar";
 import { formatMoney } from "@/lib/currency";
-import { AdminBadge, AdminButton, AdminCard, AdminInput, AdminSelect } from "@/components/admin/ui";
+import {
+  AdminBadge,
+  AdminButton,
+  AdminCard,
+  AdminInput,
+  AdminSelect,
+  AdminSheet,
+  AdminSheetActions,
+} from "@/components/admin/ui";
 import type { AgentBalance, AgentHolding, TreasuryAccount, TreasuryCategory, TreasuryParty } from "@/lib/treasury/data";
 import { addTransactionAction, cashCountAction, transferAction } from "./actions";
 import { balanceLabel } from "./AgentBalanceSummary";
@@ -60,7 +68,7 @@ export function TreasuryDashboard({
             <ul className="divide-y divide-[var(--admin-border)]">
               {accounts.map((acc) => (
                 <li key={acc.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-                  <span className="min-w-0">
+                  <span className="min-w-0 break-words">
                     <span className="font-semibold">{acc.name}</span>{" "}
                     <span className="text-xs text-[var(--muted)]">{a.treasury.accountTypes[acc.type]}</span>
                     {!acc.isActive ? (
@@ -79,7 +87,7 @@ export function TreasuryDashboard({
                       <button
                         type="button"
                         onClick={() => setDialog({ kind: "count", account: acc })}
-                        className="text-xs font-semibold text-[var(--accent)] underline-offset-2 hover:underline"
+                        className="inline-flex min-h-[44px] items-center text-xs font-semibold text-[var(--accent)] underline-offset-2 hover:underline md:min-h-0"
                       >
                         {a.treasury.cashCount}
                       </button>
@@ -100,7 +108,7 @@ export function TreasuryDashboard({
         <AdminCard
           title={a.treasury.agentAccount.title}
           action={
-            <Link href="/admin/treasury/agents" className="text-xs font-semibold text-[var(--accent)] underline-offset-2 hover:underline">
+            <Link href="/admin/treasury/agents" className="inline-flex min-h-[44px] items-center text-xs font-semibold text-[var(--accent)] underline-offset-2 hover:underline md:min-h-0">
               {a.treasury.viewAll}
             </Link>
           }
@@ -113,7 +121,7 @@ export function TreasuryDashboard({
                 const tone = balanceLabel(b.balance);
                 return (
                   <li key={b.partyId} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-                    <Link href={`/admin/treasury/agents/${b.partyId}`} className="min-w-0">
+                    <Link href={`/admin/treasury/agents/${b.partyId}`} className="min-w-0 break-words">
                       <span className="block font-semibold">{b.name}</span>
                       <span className="block text-xs text-[var(--muted)]">
                         {a.treasury.agentAccount.cashHeld}:{" "}
@@ -135,7 +143,7 @@ export function TreasuryDashboard({
                       {canManage && b.cashHeld > 0 ? (
                         <Link
                           href={`/admin/treasury/settle?agent=${b.partyId}`}
-                          className="text-xs font-semibold text-[var(--accent)] underline-offset-2 hover:underline"
+                          className="inline-flex min-h-[44px] items-center text-xs font-semibold text-[var(--accent)] underline-offset-2 hover:underline md:min-h-0"
                         >
                           {a.treasury.agentAccount.collectCash}
                         </Link>
@@ -152,7 +160,7 @@ export function TreasuryDashboard({
                       {a.treasury.agentOrders.replace("{count}", String(unassigned.unsettledOrders))}
                     </span>
                   </span>
-                  <Link href="/admin/treasury/settle" className="text-xs font-semibold text-[var(--accent)]">
+                  <Link href="/admin/treasury/settle" className="inline-flex min-h-[44px] items-center text-xs font-semibold text-[var(--accent)] md:min-h-0">
                     {a.treasury.assignTo}
                   </Link>
                 </li>
@@ -330,7 +338,7 @@ function QuickAddForm({
             accept="image/jpeg,image/png,image/webp,application/pdf"
             disabled={saving || uploading}
             onChange={(e) => void upload(e.target.files?.[0])}
-            className="block w-full text-xs"
+            className="block w-full min-w-0 text-xs max-md:file:me-3 max-md:file:min-h-[44px] max-md:file:rounded-xl max-md:file:border-0 max-md:file:bg-[var(--fill)] max-md:file:px-4 max-md:file:text-sm max-md:file:font-semibold max-md:file:text-[var(--accent)]"
           />
           {uploading ? <span className="text-xs text-[var(--muted)]">{a.treasury.receiptUploading}</span> : null}
           {receiptPath ? <span className="text-xs text-[var(--success)]">✓</span> : null}
@@ -348,22 +356,11 @@ function QuickAddForm({
         <p className="mt-3 text-xs text-[var(--warning)]">{a.treasury.agentAccount.generalHint}</p>
       ) : null}
       <div className="mt-4 flex justify-end">
-        <AdminButton disabled={saving || uploading || !category || !Number(amount) || !accountId || Boolean(category?.agentKind && !partyIsAgent)} onClick={() => void submit()}>
+        <AdminButton className="w-full sm:w-auto" disabled={saving || uploading || !category || !Number(amount) || !accountId || Boolean(category?.agentKind && !partyIsAgent)} onClick={() => void submit()}>
           {saving ? a.treasury.saving : a.treasury.save}
         </AdminButton>
       </div>
     </AdminCard>
-  );
-}
-
-function DialogShell({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--overlay)] p-4" role="dialog" aria-modal="true">
-      <div className="admin-card w-full max-w-md space-y-3 p-5">
-        <h2 className="text-base font-semibold">{title}</h2>
-        {children}
-      </div>
-    </div>
   );
 }
 
@@ -372,10 +369,12 @@ function CashCountDialog({ account, onClose }: { account: TreasuryAccount; onClo
   const [counted, setCounted] = useState("");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
+  const sending = useRef(false);
   const diff = counted.trim() === "" ? null : Math.round((Number(counted) - account.balance) * 100) / 100;
 
   async function submit() {
-    if (busy) return;
+    if (busy || sending.current) return;
+    sending.current = true;
     setBusy(true);
     try {
       const res = await cashCountAction({ accountId: account.id, counted: Number(counted), reason });
@@ -386,12 +385,28 @@ function CashCountDialog({ account, onClose }: { account: TreasuryAccount; onClo
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   }
 
   return (
-    <DialogShell title={`${a.treasury.cashCountTitle} — ${account.name}`}>
+    <AdminSheet
+      title={`${a.treasury.cashCountTitle} — ${account.name}`}
+      onClose={onClose}
+      busy={busy}
+      closeLabel={a.treasury.cancel}
+      footer={
+        <AdminSheetActions>
+          <AdminButton variant="ghost" disabled={busy} onClick={onClose}>
+            {a.treasury.cancel}
+          </AdminButton>
+          <AdminButton disabled={busy || diff == null || (diff !== 0 && !reason.trim())} onClick={() => void submit()}>
+            {busy ? a.treasury.saving : a.treasury.confirm}
+          </AdminButton>
+        </AdminSheetActions>
+      }
+    >
       <p className="text-xs text-[var(--muted)]">{a.treasury.cashCountHint}</p>
       <p className="text-sm">
         {a.treasury.systemBalance}: <span dir="ltr">{formatMoney(account.balance, "MRU")}</span>
@@ -415,15 +430,7 @@ function CashCountDialog({ account, onClose }: { account: TreasuryAccount; onClo
       {diff != null && diff !== 0 ? (
         <AdminInput label={a.treasury.reason} value={reason} disabled={busy} onChange={(e) => setReason(e.target.value)} />
       ) : null}
-      <div className="flex justify-end gap-2">
-        <AdminButton variant="ghost" disabled={busy} onClick={onClose}>
-          {a.treasury.cancel}
-        </AdminButton>
-        <AdminButton disabled={busy || diff == null || (diff !== 0 && !reason.trim())} onClick={() => void submit()}>
-          {a.treasury.confirm}
-        </AdminButton>
-      </div>
-    </DialogShell>
+    </AdminSheet>
   );
 }
 
@@ -435,9 +442,11 @@ function TransferDialog({ accounts, today, onClose }: { accounts: TreasuryAccoun
   const [occurredOn, setOccurredOn] = useState(today);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const sending = useRef(false);
 
   async function submit() {
-    if (busy) return;
+    if (busy || sending.current) return;
+    sending.current = true;
     setBusy(true);
     try {
       const res = await transferAction({ fromAccountId: from, toAccountId: to, amount: Number(amount), occurredOn, note });
@@ -448,12 +457,28 @@ function TransferDialog({ accounts, today, onClose }: { accounts: TreasuryAccoun
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   }
 
   return (
-    <DialogShell title={a.treasury.transferTitle}>
+    <AdminSheet
+      title={a.treasury.transferTitle}
+      onClose={onClose}
+      busy={busy}
+      closeLabel={a.treasury.cancel}
+      footer={
+        <AdminSheetActions>
+          <AdminButton variant="ghost" disabled={busy} onClick={onClose}>
+            {a.treasury.cancel}
+          </AdminButton>
+          <AdminButton disabled={busy || !(Number(amount) > 0) || from === to} onClick={() => void submit()}>
+            {busy ? a.treasury.saving : a.treasury.transfer}
+          </AdminButton>
+        </AdminSheetActions>
+      }
+    >
       <AdminSelect label={a.treasury.from} value={from} disabled={busy} onChange={(e) => setFrom(e.target.value)}>
         {accounts.map((acc) => (
           <option key={acc.id} value={acc.id}>
@@ -481,14 +506,6 @@ function TransferDialog({ accounts, today, onClose }: { accounts: TreasuryAccoun
       />
       <AdminInput label={a.treasury.date} type="date" dir="ltr" max={today} value={occurredOn} disabled={busy} onChange={(e) => setOccurredOn(e.target.value)} />
       <AdminInput label={a.treasury.note} value={note} disabled={busy} onChange={(e) => setNote(e.target.value)} />
-      <div className="flex justify-end gap-2">
-        <AdminButton variant="ghost" disabled={busy} onClick={onClose}>
-          {a.treasury.cancel}
-        </AdminButton>
-        <AdminButton disabled={busy || !(Number(amount) > 0) || from === to} onClick={() => void submit()}>
-          {a.treasury.transfer}
-        </AdminButton>
-      </div>
-    </DialogShell>
+    </AdminSheet>
   );
 }

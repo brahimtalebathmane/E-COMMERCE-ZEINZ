@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useRef } from "react";
 import { adminAr as a } from "@/locales/admin-ar";
 
 const TABS = [
@@ -15,8 +16,18 @@ const TABS = [
 
 export function TreasuryTabs() {
   const pathname = usePathname() ?? "";
+  const navRef = useRef<HTMLElement>(null);
+  // Phones: the tabs scroll sideways inside their own strip; keep the open one in view.
+  useEffect(() => {
+    const active = navRef.current?.querySelector<HTMLElement>('[aria-current="page"]');
+    active?.scrollIntoView({ block: "nearest", inline: "center" });
+  }, [pathname]);
   return (
-    <nav className="mb-5 flex flex-wrap gap-2" aria-label={a.treasury.title}>
+    <nav
+      ref={navRef}
+      className="-mx-4 mb-5 flex gap-2 overflow-x-auto overscroll-x-contain px-4 pb-1 [scrollbar-width:none] md:mx-0 md:flex-wrap md:overflow-visible md:px-0 md:pb-0 [&::-webkit-scrollbar]:hidden"
+      aria-label={a.treasury.title}
+    >
       {TABS.map((tab) => {
         const active = tab.exact ? pathname === tab.href : pathname.startsWith(tab.href);
         return (
@@ -25,7 +36,7 @@ export function TreasuryTabs() {
             href={tab.href}
             prefetch
             aria-current={active ? "page" : undefined}
-            className={`min-h-[40px] rounded-xl border px-3 py-2 text-sm font-semibold transition ${
+            className={`inline-flex min-h-[44px] shrink-0 items-center whitespace-nowrap rounded-xl border px-3 py-2 text-sm font-semibold transition md:min-h-[40px] ${
               active
                 ? "border-[var(--accent)] bg-[var(--accent-muted)]/30 text-[var(--foreground)]"
                 : "border-[var(--admin-border)] text-[var(--muted)] hover:text-[var(--foreground)]"

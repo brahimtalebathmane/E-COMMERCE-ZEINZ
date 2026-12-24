@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { adminAr as a } from "@/locales/admin-ar";
 import { formatMoney } from "@/lib/currency";
@@ -48,6 +48,7 @@ export function SettleForm({
   const [reason, setReason] = useState("");
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
+  const sending = useRef(false);
 
   const feeOf = (o: UnsettledOrder): number | null => {
     const raw = fees[o.orderId];
@@ -89,7 +90,8 @@ export function SettleForm({
   }
 
   async function submit() {
-    if (saving || !selectedAgentId) return;
+    if (saving || sending.current || !selectedAgentId) return;
+    sending.current = true;
     setSaving(true);
     try {
       const line = (o: UnsettledOrder) => {
@@ -117,15 +119,17 @@ export function SettleForm({
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
     } finally {
+      sending.current = false;
       setSaving(false);
     }
   }
 
   const orderList = (list: UnsettledOrder[], kind: "sale") => (
     <ul className="divide-y divide-[var(--admin-border)]">
-      <li className="flex items-center gap-3 py-2 text-xs text-[var(--muted)]">
+      <li className="flex min-h-[44px] items-center gap-3 py-2 text-xs text-[var(--muted)]">
         <input
           type="checkbox"
+          className="h-5 w-5 shrink-0 md:h-auto md:w-auto"
           aria-label={a.treasury.selectAll}
           disabled={saving || !canManage}
           checked={list.length > 0 && list.every((o) => ticked.has(o.orderId))}
@@ -134,15 +138,16 @@ export function SettleForm({
         {a.treasury.selectAll}
       </li>
       {list.map((o) => (
-        <li key={o.orderId} className="flex flex-wrap items-center gap-3 py-2 text-sm">
+        <li key={o.orderId} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3 text-sm md:py-2">
           <input
             type="checkbox"
+            className="h-5 w-5 shrink-0 md:h-auto md:w-auto"
             disabled={saving || !canManage}
             checked={ticked.has(o.orderId)}
             onChange={(e) => toggle(o.orderId, e.target.checked)}
             aria-label={o.orderId}
           />
-          <span className="min-w-0 flex-1">
+          <span className="min-w-0 flex-1 break-words">
             <span className="font-semibold">{o.productName}</span>
             {o.quantity > 1 ? <span dir="ltr"> ×{o.quantity}</span> : null}{" "}
             <span className="text-xs text-[var(--muted)]">
@@ -157,11 +162,11 @@ export function SettleForm({
             ) : null}
           </span>
           {kind === "sale" ? (
-            <span className="w-24 text-end tabular-nums" dir="ltr">
+            <span className="shrink-0 text-end font-semibold tabular-nums md:w-24 md:font-normal" dir="ltr">
               {formatMoney(o.totalPrice, "MRU")}
             </span>
           ) : null}
-          <label className="flex items-center gap-1 text-xs">
+          <label className="flex basis-full flex-wrap items-center gap-1 text-xs md:basis-auto md:flex-nowrap">
             <span className="text-[var(--muted)]">{a.treasury.colFee}</span>
             <input
               type="number"
@@ -173,7 +178,7 @@ export function SettleForm({
               value={fees[o.orderId] ?? (o.deliveryCost == null ? "" : String(o.deliveryCost))}
               placeholder={a.treasury.feeMissing}
               onChange={(e) => setFees((cur) => ({ ...cur, [o.orderId]: e.target.value }))}
-              className={`admin-input w-24 !min-h-[36px] text-end tabular-nums ${o.deliveryCost == null && !fees[o.orderId] ? "border-amber-400/60" : ""}`}
+              className={`admin-input min-w-0 flex-1 text-end tabular-nums md:w-24 md:flex-none md:!min-h-[36px] ${o.deliveryCost == null && !fees[o.orderId] ? "border-amber-400/60" : ""}`}
             />
             {o.stationFee > 0 ? (
               <span className="text-[var(--muted)]">{a.treasury.agentBalance.stationIncluded.replace("{amount}", formatMoney(o.stationFee, "MRU"))}</span>
@@ -182,7 +187,7 @@ export function SettleForm({
           {canManage && agents.length > 1 ? (
             <select
               aria-label={a.treasury.moveTo}
-              className="admin-input w-36 !min-h-[36px] text-xs"
+              className="admin-input basis-full md:w-36 md:basis-auto md:!min-h-[36px] md:text-xs"
               value=""
               disabled={saving}
               onChange={(e) => void assign(o.orderId, e.target.value)}
@@ -228,8 +233,8 @@ export function SettleForm({
         <AdminCard title={`${a.treasury.unassignedSection} (${unassigned.length})`}>
           <ul className="divide-y divide-[var(--admin-border)]">
             {unassigned.map((o) => (
-              <li key={o.orderId} className="flex flex-wrap items-center gap-3 py-2 text-sm">
-                <span className="min-w-0 flex-1">
+              <li key={o.orderId} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3 text-sm md:py-2">
+                <span className="min-w-0 flex-1 break-words">
                   <span className="font-semibold">{o.productName}</span>{" "}
                   <span className="text-xs text-[var(--muted)]">{o.customerName ?? "—"}</span>
                 </span>
@@ -238,7 +243,7 @@ export function SettleForm({
                 </span>
                 <select
                   aria-label={a.treasury.assignTo}
-                  className="admin-input w-40 !min-h-[36px] text-xs"
+                  className="admin-input basis-full md:w-40 md:basis-auto md:!min-h-[36px] md:text-xs"
                   value=""
                   onChange={(e) => void assign(o.orderId, e.target.value)}
                 >
@@ -271,7 +276,7 @@ export function SettleForm({
           <ul className="mt-3 divide-y divide-[var(--admin-border)] text-sm">
             {interiorAwaiting.map((o) => (
               <li key={o.orderId} className="flex items-center justify-between gap-3 py-2">
-                <span>
+                <span className="min-w-0 break-words">
                   <span className="font-semibold">{o.productName}</span>{" "}
                   <span className="text-xs text-[var(--muted)]">
                     {o.customerName ?? "—"} · {formatDateAr(o.shippedAt ?? o.orderedAt)}
@@ -289,25 +294,25 @@ export function SettleForm({
       {canManage && settleable > 0 ? (
         <AdminCard>
           <div className="space-y-2 text-sm">
-            <label className="flex items-center gap-2">
-              <input type="radio" name="keep-fees" checked={keepFees} disabled={saving} onChange={() => setKeepFees(true)} />
+            <label className="flex min-h-[44px] items-center gap-2 md:min-h-0">
+              <input type="radio" className="h-5 w-5 shrink-0 md:h-auto md:w-auto" name="keep-fees" checked={keepFees} disabled={saving} onChange={() => setKeepFees(true)} />
               {a.treasury.agentKeepsFees}
             </label>
-            <label className="flex items-center gap-2">
-              <input type="radio" name="keep-fees" checked={!keepFees} disabled={saving} onChange={() => setKeepFees(false)} />
+            <label className="flex min-h-[44px] items-center gap-2 md:min-h-0">
+              <input type="radio" className="h-5 w-5 shrink-0 md:h-auto md:w-auto" name="keep-fees" checked={!keepFees} disabled={saving} onChange={() => setKeepFees(false)} />
               {a.treasury.agentKeepsFeesOff}
             </label>
           </div>
-          <dl className="mt-4 grid grid-cols-3 gap-3 text-sm">
+          <dl className="mt-4 grid grid-cols-2 gap-3 text-sm sm:grid-cols-3">
             <div>
               <dt className="text-xs text-[var(--muted)]">{a.treasury.collected}</dt>
-              <dd className="font-bold tabular-nums" dir="ltr">
+              <dd className="break-words font-bold tabular-nums" dir="ltr">
                 {formatMoney(preview.collected, "MRU")}
               </dd>
             </div>
             <div>
               <dt className="text-xs text-[var(--muted)]">{a.treasury.fees}</dt>
-              <dd className="font-bold tabular-nums" dir="ltr">
+              <dd className="break-words font-bold tabular-nums" dir="ltr">
                 {formatMoney(preview.fees, "MRU")}
               </dd>
               {preview.fees > 0 ? (
@@ -316,7 +321,7 @@ export function SettleForm({
                 </dd>
               ) : null}
             </div>
-            <div>
+            <div className="col-span-2 sm:col-span-1">
               <dt className="text-xs text-[var(--muted)]">{a.treasury.expected}</dt>
               <dd className={`font-bold tabular-nums ${preview.expectedNet < 0 ? "text-[var(--warning)]" : "text-[var(--success)]"}`} dir="ltr">
                 {formatMoney(preview.expectedNet, "MRU")}
@@ -324,7 +329,7 @@ export function SettleForm({
             </div>
           </dl>
           {balance && selected.length > 0 ? (
-            <p className="mt-3 text-sm">
+            <p className="mt-3 break-words text-sm">
               {a.treasury.agentBalance.balance}:{" "}
               <span className="font-bold" dir="ltr">
                 {formatMoney(balance.balance, "MRU")}
@@ -380,6 +385,7 @@ export function SettleForm({
           </div>
           <div className="mt-4 flex justify-end">
             <AdminButton
+              className="w-full sm:w-auto"
               disabled={
                 saving ||
                 ticked.size === 0 ||

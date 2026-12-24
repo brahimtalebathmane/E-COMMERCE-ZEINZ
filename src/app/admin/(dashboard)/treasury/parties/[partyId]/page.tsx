@@ -55,17 +55,17 @@ export default async function TreasuryPartyPage({
       <TreasuryTabs />
 
       <form method="get" className="flex flex-wrap items-end gap-2">
-        <label className="block space-y-1.5">
+        <label className="block min-w-0 basis-full space-y-1.5 sm:basis-auto">
           <span className="text-xs font-semibold">{a.treasury.search.month}</span>
           <input type="month" name="month" defaultValue={month} dir="ltr" className="admin-input" />
         </label>
-        <button type="submit" className="admin-btn-primary">
+        <button type="submit" className="admin-btn-primary flex-1 sm:flex-none">
           {a.treasury.filters.apply}
         </button>
         <Link
           href={`/admin/treasury/parties/${partyId}`}
           aria-current={period ? undefined : "page"}
-          className={period ? "admin-btn-ghost" : "admin-btn-ghost font-bold text-[var(--accent)]"}
+          className={`flex-1 sm:flex-none ${period ? "admin-btn-ghost" : "admin-btn-ghost font-bold text-[var(--accent)]"}`}
         >
           {a.treasury.agentBalance.allPeriods}
         </Link>

@@ -19,7 +19,7 @@ const MONTH_RE = /^\d{4}-\d{2}$/;
 
 function money(value: number) {
   return (
-    <span className={`tabular-nums ${value < 0 ? "text-[var(--danger)]" : ""}`} dir="ltr">
+    <span className={`shrink-0 tabular-nums ${value < 0 ? "text-[var(--danger)]" : ""}`} dir="ltr">
       {formatMoney(value, "MRU")}
     </span>
   );
@@ -28,7 +28,7 @@ function money(value: number) {
 function Row({ label, value, strong, hint }: { label: string; value: number; strong?: boolean; hint?: string }) {
   return (
     <li className={`flex items-start justify-between gap-3 py-2 ${strong ? "font-bold" : ""}`}>
-      <span>
+      <span className="min-w-0 break-words">
         {label}
         {hint ? <span className="mt-0.5 block text-xs font-normal text-[var(--muted)]">{hint}</span> : null}
       </span>
@@ -93,7 +93,7 @@ export default async function TreasuryReconciliationPage({
       key={href}
       href={href}
       aria-current={active ? "page" : undefined}
-      className={`rounded-xl border px-3 py-1.5 text-xs font-semibold ${
+      className={`inline-flex min-h-[44px] shrink-0 items-center whitespace-nowrap rounded-xl border px-3 py-1.5 text-xs font-semibold md:min-h-0 ${
         active
           ? "border-[var(--accent)] bg-[var(--accent-muted)]/30 text-[var(--foreground)]"
           : "border-[var(--admin-border)] text-[var(--muted)] hover:text-[var(--foreground)]"
@@ -109,7 +109,7 @@ export default async function TreasuryReconciliationPage({
       <AdminPageHeader title={r.title} subtitle={r.subtitle} />
       <TreasuryTabs />
 
-      <nav className="flex flex-wrap gap-2">
+      <nav className="-mx-4 flex gap-2 overflow-x-auto overscroll-x-contain px-4 pb-1 [scrollbar-width:none] md:mx-0 md:flex-wrap md:overflow-visible md:px-0 md:pb-0 [&::-webkit-scrollbar]:hidden">
         {chip("/admin/treasury/reconciliation?period=all", r.periodAll, period.kind === "all")}
         {months.map((m) =>
           chip(`/admin/treasury/reconciliation?period=${m}`, m, period.kind === "month" && period.month === m),
@@ -158,7 +158,7 @@ function Report({ report, period }: { report: ReconciliationReport; period: Peri
 
   return (
     <>
-      <p className="text-xs text-[var(--muted)]" dir="rtl">
+      <p className="break-words text-xs text-[var(--muted)]" dir="rtl">
         <span dir="ltr">{r.range.replace("{from}", report.range.startKey).replace("{to}", report.range.endKey)}</span>
         {clipped ? ` — ${r.rangeClipped.replace("{date}", report.goLiveOn)}` : null} {r.adSpendNote}
       </p>
@@ -225,7 +225,7 @@ function Report({ report, period }: { report: ReconciliationReport; period: Peri
             <ul className="divide-y divide-[var(--admin-border)] text-sm">
               {report.agents.map((ag) => (
                 <li key={ag.partyId ?? "none"} className="flex items-center justify-between gap-3 py-2">
-                  <span>
+                  <span className="min-w-0 break-words">
                     {ag.partyId ? (
                       <Link href={`/admin/treasury/parties/${ag.partyId}`} className="underline-offset-2 hover:underline">
                         {ag.name}
@@ -261,7 +261,7 @@ function Report({ report, period }: { report: ReconciliationReport; period: Peri
           </ul>
         )}
         {flags.saleMismatches.length > 0 ? (
-          <ul className="mt-3 space-y-1 text-xs" dir="ltr">
+          <ul className="mt-3 space-y-1 break-words text-xs" dir="ltr">
             {flags.saleMismatches.slice(0, 50).map((m) => (
               <li key={m.orderId}>
                 #{m.orderId.slice(0, 8)} · {m.productName} · {formatMoney(m.orderTotal, "MRU")} → {formatMoney(m.recorded, "MRU")}
@@ -271,8 +271,8 @@ function Report({ report, period }: { report: ReconciliationReport; period: Peri
         ) : null}
         {flags.missingDeliveryCost.length > 0 ? (
           <details className="mt-3 text-xs">
-            <summary className="cursor-pointer text-[var(--muted)]">{r.showOrders}</summary>
-            <ul className="mt-2 space-y-1" dir="ltr">
+            <summary className="cursor-pointer py-3 text-[var(--muted)] md:py-0">{r.showOrders}</summary>
+            <ul className="mt-2 space-y-1 break-words" dir="ltr">
               {flags.missingDeliveryCost.slice(0, 50).map((o) => (
                 <li key={o.id}>
                   {dayKey(o.orderedAt)} · #{o.id.slice(0, 8)} · {o.productName} · {formatMoney(o.totalPrice, "MRU")}

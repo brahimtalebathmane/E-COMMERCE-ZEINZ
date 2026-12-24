@@ -89,7 +89,7 @@ export function TreasurySettings({
         <ul className="divide-y divide-[var(--admin-border)]">
           {accounts.map((acc) => (
             <li key={acc.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-              <span>
+              <span className="min-w-0 break-words">
                 <span className="font-semibold">{acc.name}</span>{" "}
                 <span className="text-xs text-[var(--muted)]">{a.treasury.accountTypes[acc.type]}</span>
                 {!acc.isActive ? (
@@ -109,7 +109,7 @@ export function TreasurySettings({
                     type="button"
                     disabled={busy}
                     onClick={() => void guarded(() => run(() => updateAccountAction({ accountId: acc.id, isActive: !acc.isActive }), refresh))}
-                    className="text-xs font-semibold text-[var(--accent)] underline-offset-2 hover:underline"
+                    className="inline-flex min-h-[44px] items-center text-xs font-semibold text-[var(--accent)] underline-offset-2 hover:underline md:min-h-0"
                   >
                     {acc.isActive ? a.treasury.archive : a.treasury.unarchive}
                   </button>
@@ -163,7 +163,7 @@ export function TreasurySettings({
         <ul className="divide-y divide-[var(--admin-border)]">
           {parties.map((p) => (
             <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-              <span>
+              <span className="min-w-0 break-words">
                 <Link href={`/admin/treasury/parties/${p.id}`} className="font-semibold hover:underline">
                   {p.name}
                 </Link>{" "}
@@ -192,7 +192,7 @@ export function TreasurySettings({
                   type="button"
                   disabled={busy}
                   onClick={() => void guarded(() => run(() => setDefaultAgentAction(p.id), refresh))}
-                  className="text-xs font-semibold text-[var(--accent)] underline-offset-2 hover:underline"
+                  className="inline-flex min-h-[44px] items-center text-xs font-semibold text-[var(--accent)] underline-offset-2 hover:underline md:min-h-0"
                 >
                   {a.treasury.setDefault}
                 </button>
@@ -212,8 +212,8 @@ export function TreasurySettings({
             </AdminSelect>
             <AdminInput label={a.treasury.partyPhone} dir="ltr" value={partyPhone} disabled={busy} onChange={(e) => setPartyPhone(e.target.value)} />
             {partyType === "delivery_agent" ? (
-              <label className="flex items-center gap-2 text-sm sm:col-span-3">
-                <input type="checkbox" checked={partyDefault} disabled={busy} onChange={(e) => setPartyDefault(e.target.checked)} />
+              <label className="flex min-h-[44px] items-center gap-2 text-sm sm:col-span-3 md:min-h-0">
+                <input type="checkbox" className="h-5 w-5 shrink-0 md:h-auto md:w-auto" checked={partyDefault} disabled={busy} onChange={(e) => setPartyDefault(e.target.checked)} />
                 {a.treasury.makeDefault}
               </label>
             ) : null}
@@ -244,7 +244,7 @@ export function TreasurySettings({
       <AdminCard title={a.treasury.categoriesTitle} className="lg:col-span-2">
         <ul className="grid gap-x-6 sm:grid-cols-2">
           {roots.map((root) => (
-            <li key={root.id} className="border-b border-[var(--admin-border)] py-2 text-sm">
+            <li key={root.id} className="break-words border-b border-[var(--admin-border)] py-2 text-sm">
               <span className="font-semibold">{root.name}</span>{" "}
               <span className="text-xs text-[var(--muted)]">
                 {a.treasury.directions[root.direction]} · {a.treasury.counted[root.countedInProfitBy]}

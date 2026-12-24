@@ -36,15 +36,15 @@ export default async function TreasuryAgentsPage() {
       <TreasuryTabs />
 
       <div className="grid grid-cols-2 gap-3">
-        <div className="admin-card p-4">
+        <div className="admin-card min-w-0 p-4">
           <p className="text-xs font-semibold text-[var(--muted)]">{t.totalForThem}</p>
-          <p className="mt-1 text-xl font-bold tabular-nums text-[var(--success)]" dir="ltr">
+          <p className="mt-1 break-words text-lg font-bold tabular-nums text-[var(--success)] sm:text-xl" dir="ltr">
             {mru(forThem)}
           </p>
         </div>
-        <div className="admin-card p-4">
+        <div className="admin-card min-w-0 p-4">
           <p className="text-xs font-semibold text-[var(--muted)]">{t.totalOnThem}</p>
-          <p className="mt-1 text-xl font-bold tabular-nums text-[var(--danger)]" dir="ltr">
+          <p className="mt-1 break-words text-lg font-bold tabular-nums text-[var(--danger)] sm:text-xl" dir="ltr">
             {mru(onThem)}
           </p>
         </div>
@@ -63,7 +63,7 @@ export default async function TreasuryAgentsPage() {
                 className="admin-card block p-4 transition hover:border-[var(--accent)]"
               >
                 <span className="flex items-center justify-between gap-2">
-                  <span className="text-base font-semibold">{b.name}</span>
+                  <span className="min-w-0 break-words text-base font-semibold">{b.name}</span>
                   {!b.isActive ? <span className="text-xs text-[var(--muted)]">{t.inactive}</span> : null}
                 </span>
                 <span className="mt-2 block">
