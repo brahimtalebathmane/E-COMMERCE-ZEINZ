@@ -357,17 +357,23 @@ test("scenario 1 — Nouakchott: reminder, confirm, two agents race, no answer, 
   assert.equal(sent.filter((s) => s.to === winnerPhone && s.body.includes("موعد الطلب المؤجل")).length, 1, "re-sent once despite two ticks");
   assert.equal(alerts.filter((a) => a.includes("حان موعد الطلب المؤجل")).length, 1, "the team is told once");
 
-  // «تم التسليم» with a different amount typed in Arabic digits.
+  // «تم التسليم» (116): the amount and «how did the customer pay?»; a different amount typed in Arabic digits.
   sent = [];
-  assert.equal(await agentSays(winnerPhone, "تم التسليم", encodePayload({ kind: "agent", orderId: o.orderId, action: "dl" })), "amount_question");
+  assert.equal(await agentSays(winnerPhone, "تم التسليم", encodePayload({ kind: "agent", orderId: o.orderId, action: "dl" })), "ask_payment");
   assert.ok(sent.some((s) => s.body.includes("المبلغ: *1200 أوقية*")));
+  assert.deepEqual(lastButtons(winnerPhone).titles, ["Bankily", "مبلغ مختلف"], "the treasury accounts, then «مبلغ مختلف»");
   assert.equal(await agentSays(winnerPhone, "مبلغ مختلف", encodePayload({ kind: "agent", orderId: o.orderId, action: "amt_diff" })), "ask_amount");
   assert.equal(await agentSays(winnerPhone, "كذا"), "retry", "not a number: asked again");
   assert.equal(await agentSays(winnerPhone, "١٣٠٠ أوقية"), "confirm_amount");
+  sent = [];
+  assert.equal(await agentSays(winnerPhone, "تأكيد", encodePayload({ kind: "agent_amount", orderId: o.orderId, amount: 1300 })), "ask_payment", "the new amount, then how the customer paid");
+  assert.ok(sent.some((s) => s.body.includes("المبلغ: *1300 أوقية*")));
+  const payWith = lastButtons(winnerPhone);
   alerts = [];
-  assert.equal(await agentSays(winnerPhone, "تأكيد", encodePayload({ kind: "agent_amount", orderId: o.orderId, amount: 1300 })), "delivered");
-  assert.ok(alerts.some((a) => /^✅ تم تسليم #A\d+، .*، 1300 أوقية، (Ali|Sidi)$/.test(a)), alerts.join(" | "));
-  assert.equal(await agentSays(winnerPhone, "تأكيد", encodePayload({ kind: "agent_amount", orderId: o.orderId, amount: 1300 })), "stale", "repeated tap");
+  assert.equal(await agentSays(winnerPhone, "Bankily", payWith.ids[0]), "delivered");
+  assert.ok(alerts.some((a) => a.startsWith("✅ تم تسليم #") && a.includes("1300 أوقية (Bankily)")), alerts.join(" | "));
+  assert.equal(await agentSays(winnerPhone, "Bankily", payWith.ids[0]), "stale", "repeated tap");
+  assert.equal(await agentSays(winnerPhone, "تأكيد", encodePayload({ kind: "agent_amount", orderId: o.orderId, amount: 1300 })), "stale", "a late amount tap");
 
   const row = await one<Record<string, unknown>>(`select status, delivery_state, total_price::float, unit_price::float, delivery_cost::float, delivery_agent_id from public.orders where id = $1`, [o.orderId]);
   assert.deepEqual(row, { status: "shipped", delivery_state: "delivered", total_price: 1300, unit_price: 1300, delivery_cost: 150, delivery_agent_id: winnerId });
@@ -375,11 +381,15 @@ test("scenario 1 — Nouakchott: reminder, confirm, two agents race, no answer, 
   assert.equal(hist.a, winnerId);
   const change = await one<Record<string, unknown>>(`select old_total::float, new_total::float, source, changed_by_agent_id from public.order_price_changes where order_id = $1`, [o.orderId]);
   assert.deepEqual(change, { old_total: 1200, new_total: 1300, source: "agent", changed_by_agent_id: winnerId });
-  // Treasury: the agent owes the new amount; profit reads total_price and delivery_cost.
+  // Treasury (116): the money is on the chosen account at once; the agent only has his fee to receive.
+  const collected = await one<Record<string, unknown>>(
+    `select t.amount::float, a.name from public.treasury_transactions t join public.treasury_accounts a on a.id = t.account_id
+      where t.order_id = $1 and t.kind = 'collection'`, [o.orderId]);
+  assert.deepEqual(collected, { amount: 1300, name: "Bankily" });
   const due = await one<Record<string, unknown>>(`select kind, total_price::float, delivery_cost::float from public.treasury_unsettled_orders where order_id = $1`, [o.orderId]);
-  assert.deepEqual(due, { kind: "sale", total_price: 1300, delivery_cost: 150 });
-  const held = await one<{ c: number }>(`select cash_held::float as c from public.treasury_agent_holdings where party_id = $1`, [winnerId]);
-  assert.equal(held.c, 1300);
+  assert.deepEqual(due, { kind: "return_fee", total_price: 1300, delivery_cost: 150 });
+  const held = await one<{ c: number }>(`select coalesce(sum(cash_held), 0)::float as c from public.treasury_agent_holdings where party_id = $1`, [winnerId]);
+  assert.equal(held.c, 0, "no cash left with the agent");
   // Purchase was already sent at confirmation: the difference is logged, never re-sent.
   assert.deepEqual(metaEvents.map((e) => e.event), ["purchase"]);
 });
@@ -401,7 +411,10 @@ test("scenario 2 — interior: station fee, no amount question, the agent owes n
   assert.ok(sent.some((s) => s.to === PHONE_A && s.body.includes("رسوم المحطة") && s.body.includes("لا تستلم المبلغ")));
   sent = [];
   assert.equal(await agentSays(PHONE_A, "تم التسليم", encodePayload({ kind: "agent", orderId: o.orderId, action: "dl" })), "delivered", "no amount question");
-  assert.ok(!sent.some((s) => s.body.includes("المبلغ:")));
+  // 119: no amount question; the agent says which account the wallet payment reached, or «لم يدفع بعد».
+  const interiorAsk = lastButtons(PHONE_A);
+  assert.ok(!interiorAsk.titles.includes("مبلغ مختلف"), "no amount question");
+  assert.ok(interiorAsk.titles.includes("لم يدفع بعد"));
   const cost = await one<{ c: number; t: number }>(`select delivery_cost::float as c, total_price::float as t from public.orders where id = $1`, [o.orderId]);
   assert.deepEqual(cost, { c: 250, t: 1200 }, "delivery_cost = agent fee 150 + station fee 100");
   const due = await one<{ kind: string }>(`select kind from public.treasury_unsettled_orders where order_id = $1`, [o.orderId]);
@@ -538,7 +551,7 @@ test("C — negotiation (104): asked where first, a discount with its reason rec
     await runBot(m, bot);
     const discount = JSON.stringify(modelRequests.at(-2)?.messages.at(-1));
     assert.match(discount, /give_discount_with_reason/);
-    assert.match(discount, /بما أنك في عرفات، سنخفض لك السعر إلى 1100 أوقية، لأننا أصلاً ندفع هذا المبلغ لمحطات الشحن عند التوصيل للداخل/);
+    assert.match(discount, /بما أنك في نواكشوط، سنخصم لك رسوم محطة النقل 100 أوقية، فيصبح السعر 1100 أوقية/);
     assert.match(discount, /create_order now/);
     const order = await one<{ t: number; u: number }>(
       `select total_price::float as t, unit_price::float as u from public.orders where wa_conversation_id = $1 and deleted_at is null order by created_at desc limit 1`,
@@ -553,17 +566,18 @@ test("C — negotiation (104): asked where first, a discount with its reason rec
     modelSteps = [[tool("check_price_offer", { product_id: productId, offered_price: 1000 })], [text("هذا آخر سعر")]];
     await runBot(m, bot);
     assert.match(lastToolResult(), /already_discounted/);
-    assert.match(lastToolResult(), /هذا آخر سعر: 1100 أوقية/);
+    assert.match(lastToolResult(), /بما أنك في نواكشوط، سنخصم لك رسوم محطة النقل 100 أوقية، فيصبح السعر 1100 أوقية/);
+    assert.match(lastToolResult(), /no second discount in this chat/);
 
-    // An offer at or above the last price, district known: the customer's number, with the reason.
+    // An offer above the last price, district known: still exactly the station fee off; the customer's number does not move it.
     m = await cleanNegotiationChat(CUSTOMERS[2], "نعطيك 1150");
     await db.query(`update public.wa_conversations set area = 'تفرغ زينة' where id = $1`, [m.conversationId]);
     modelSteps = [[tool("check_price_offer", { product_id: productId, offered_price: 1150 })], [text("تم")]];
     await runBot(m, bot);
-    assert.match(lastToolResult(), /accept_offer_with_reason/);
-    assert.match(lastToolResult(), /بما أنك في تفرغ زينة، سنخفض لك السعر إلى 1150 أوقية/);
+    assert.match(lastToolResult(), /give_discount_with_reason/);
+    assert.match(lastToolResult(), /بما أنك في نواكشوط، سنخصم لك رسوم محطة النقل 100 أوقية، فيصبح السعر 1100 أوقية/);
     const agreed = await one<{ p: string }>(`select public.wa_negotiation_agreed_price($1, $2) as p`, [m.conversationId, productId]);
-    assert.equal(Number(agreed.p), 1150);
+    assert.equal(Number(agreed.p), 1100);
 
     // Interior: no discount, the station fee is ours; the order at the product price.
     m = await cleanNegotiationChat(CUSTOMERS[0], "غالي");
@@ -581,7 +595,7 @@ test("C — negotiation (104): asked where first, a discount with its reason rec
     m = await nextTurn(CUSTOMERS[1], "Tevragh Zeina");
     modelSteps = [[tool("check_price_offer", { product_id: productId, area: "Tevragh Zeina" })], [text("ok")]];
     await runBot(m, bot);
-    assert.match(lastToolResult(), /Comme vous êtes à Tevragh Zeina, nous vous baissons le prix à 1100 MRU, car nous payons déjà ce montant/);
+    assert.match(lastToolResult(), /Comme vous êtes à Nouakchott, nous vous retirons les frais de la gare de transport, 100 MRU, le prix devient donc 1100 MRU/);
   } finally {
     await db.query(`update public.automation_settings set bot_negotiation_enabled = false`);
     await db.query(`update public.products set bot_last_price = null where id = $1`, [productId]);
@@ -631,8 +645,10 @@ test("agents (103): three interleaved orders — a reply ties the amount to its 
   assert.equal(Number((await one<{ t: number }>(`select total_price::float as t from public.orders where id = $1`, [o1])).t), 1200);
   // Confirm both, each on its own order.
   assert.equal(await agentSays(PHONE_A, "تأكيد", date.ids[0]), "postponed");
-  assert.equal(await agentSays(PHONE_A, "تم التسليم", encodePayload({ kind: "agent", orderId: o1, action: "dl" })), "amount_question");
-  assert.equal(await agentSays(PHONE_A, "تأكيد", amt.ids[0]), "delivered");
+  assert.equal(await agentSays(PHONE_A, "تم التسليم", encodePayload({ kind: "agent", orderId: o1, action: "dl" })), "ask_payment");
+  assert.equal(await agentSays(PHONE_A, "تأكيد", amt.ids[0]), "ask_payment", "the typed amount, then how the customer paid (116)");
+  const pay1 = lastButtons(PHONE_A);
+  assert.equal(await agentSays(PHONE_A, pay1.titles[0], pay1.ids[0]), "delivered");
   const rows = await q<{ id: string; status: string; d: string; t: number }>(`select id, status, delivery_state as d, total_price::float as t from public.orders where id = any($1)`, [ids]);
   const by = Object.fromEntries(rows.map((r) => [r.id, r]));
   assert.deepEqual([by[o1].status, by[o1].d, by[o1].t], ["shipped", "delivered", 1300]);
@@ -822,7 +838,7 @@ test("E2E — final simulation, every switch on (test mode, whitelisted numbers)
       [text("بما أنك في عرفات، سنخفض لك السعر إلى 1100 أوقية")],
     ];
     await runBot(m, bot);
-    assert.match(JSON.stringify(modelRequests.at(-2)?.messages.at(-1)), /بما أنك في عرفات، سنخفض لك السعر إلى 1100 أوقية، لأننا أصلاً ندفع/);
+    assert.match(JSON.stringify(modelRequests.at(-2)?.messages.at(-1)), /بما أنك في نواكشوط، سنخصم لك رسوم محطة النقل 100 أوقية، فيصبح السعر 1100 أوقية/);
     const ar = sent.filter((s) => s.to === CUSTOMER);
     const arVideo = ar.findIndex((s) => s.kind === "video");
     const arSummary = ar.findIndex((s) => s.kind === "interactive");
@@ -870,15 +886,17 @@ test("E2E — final simulation, every switch on (test mode, whitelisted numbers)
     assert.equal(await confirmTap(conv4, CUSTOMERS[0], o4.id), "confirmed");
     await runtime.handlers.tick();
     for (const id of [o1.id, o2.id, o4.id]) assert.equal(await agentSays(PHONE_A, "أقبل", encodePayload({ kind: "agent", orderId: id, action: "acc" })), "won");
-    assert.equal(await agentSays(PHONE_A, "تم التسليم", encodePayload({ kind: "agent", orderId: o2.id, action: "dl" })), "amount_question");
+    assert.equal(await agentSays(PHONE_A, "تم التسليم", encodePayload({ kind: "agent", orderId: o2.id, action: "dl" })), "ask_payment");
     sent = [];
     const w2 = await agentWamid(PHONE_A, o2.id);
     const am = await ingest(PHONE_A, "1300", { reply_to_wamid: w2 });
     assert.equal(await runtime.handlers.agentMessage({ conversationId: am.conversationId, messageId: am.messageId, waId: PHONE_A, payload: null }), "confirm_amount");
     const amount = lastButtons(PHONE_A);
     assert.match(amount.body, new RegExp(`^1300 أوقية لطلب #${o2.c}، `));
+    assert.equal(await agentSays(PHONE_A, "تأكيد", amount.ids[0]), "ask_payment", "4: the typed amount, then how the customer paid (116)");
+    const pay2 = lastButtons(PHONE_A);
     alerts = [];
-    assert.equal(await agentSays(PHONE_A, "تأكيد", amount.ids[0]), "delivered");
+    assert.equal(await agentSays(PHONE_A, pay2.titles[0], pay2.ids[0]), "delivered");
     assert.ok(alerts.some((a) => a.startsWith(`✅ تم تسليم #${o2.c}`) && a.includes("1300")), "4: the delivered push");
     assert.deepEqual((await q<{ t: number }>(`select total_price::float as t from public.orders where id = any($1) order by total_price`, [[o1.id, o4.id]])).map((r) => r.t), [1100, 1200], "4: the others untouched");
 

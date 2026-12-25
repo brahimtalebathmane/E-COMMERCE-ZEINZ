@@ -76,11 +76,13 @@ before(async () => {
     `select public.treasury_settle(${MR}, $1, $2, current_date, $3::jsonb, '[]'::jsonb, true, 2300, null, null)`,
     [agent, cash, JSON.stringify([{ order_id: o1 }, { order_id: o2 }])],
   );
-  // Settlement 2: o4 sale + o5 return fee; expected 600 − 50 − 100 = 450, received 440.
+  // Settlement 2: o4 sale only, expected 600 − 50 = 550, received 540 (short 10).
+  // Since 127 a return fee is not settled with the sales: it is paid from the agent account (o5: 100).
   await db.query(
-    `select public.treasury_settle(${MR}, $1, $2, current_date, $3::jsonb, $4::jsonb, true, 440, 'short 10', null)`,
-    [agent, cash, JSON.stringify([{ order_id: o4 }]), JSON.stringify([{ order_id: o5 }])],
+    `select public.treasury_settle(${MR}, $1, $2, current_date, $3::jsonb, '[]'::jsonb, true, 540, 'short 10', null)`,
+    [agent, cash, JSON.stringify([{ order_id: o4 }])],
   );
+  await add(cash, "delivery_fees", 100);
 
   await add(bankily, "capital", 5000);
   await add(cash, "rent", 3000);
@@ -172,7 +174,7 @@ test("Phase D scenario: profit after opex and a fully explained profit → cash 
   );
   assert.deepEqual(
     splitRevenue(revenueOrders.map((o) => ({ id: o.id, totalPrice: o.total_price })), settled, unsettled),
-    { settled: { count: 3, amount: 3100 }, withAgents: { count: 1, amount: 800 }, outside: { count: 0, amount: 0 } },
+    { settled: { count: 3, amount: 3100 }, withAgents: { count: 1, amount: 800 }, outside: { count: 0, amount: 0 }, interiorAwaiting: { count: 0, amount: 0 } },
   );
   assert.deepEqual(unlinkedSales(txns, categories, range), { count: 0, amount: 0 });
 
