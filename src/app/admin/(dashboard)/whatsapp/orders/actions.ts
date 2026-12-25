@@ -20,7 +20,7 @@ function revalidate() {
 
 /**
  * The phone call's result. Confirmed / cancelled go through the normal status
- * change (Purchase on confirmed, inventory, history); the order must still be
+ * change (LeadSubmitted on confirmed — Purchase only after delivery —, inventory, history); the order must still be
  * pending, so a double click or a second admin cannot apply it twice.
  */
 export async function setBotOrderStatusAction(

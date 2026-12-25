@@ -1,18 +1,18 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logMetaEventOutcomeFireAndForget } from "@/lib/meta/event-log";
-import { isCtwaClickAttributable } from "@/lib/meta/ctwa-window";
+import { isClickAttributableToOrder, isCtwaClickAttributable } from "@/lib/meta/ctwa-window";
 import { buildMetaCustomerKey, sanitizePhoneForMetaE164 } from "@/lib/meta-user-data";
 import { sendMetaEvent, type SendMetaEventResult } from "@/utils/meta";
 
 /**
- * LeadSubmitted — "this conversation placed an order".
+ * LeadSubmitted — "this conversation's order was confirmed".
  *
- * Purchase is sent when an order becomes "confirmed", which in practice means
- * after the phone confirmation call. LeadSubmitted is sent when the WhatsApp
- * sale is RECORDED, whatever its initial status, so Ads Manager can show per ad
- * how many conversations placed an order and how many of those were lost on the
- * call. Measurement only: campaigns keep optimizing on Purchase, and nothing in
- * this file touches the Purchase event, its flags or its ledger.
+ * Since 2026-12-25 (migration 139, src/lib/meta/delivery-timing.ts) it is sent
+ * ONLY when a WhatsApp sale becomes "confirmed" (the confirmation call, or a
+ * sale recorded as confirmed), and Purchase only when the order is delivered.
+ * Nothing is sent when the customer gives an area, when the bot creates the
+ * order, when a sale is recorded pending, or on cancel. Measurement only:
+ * nothing in this file touches the Purchase event, its flags or its ledger.
  *
  * - Destination: the WhatsApp (WABA) dataset only, never the website pixel —
  *   same shape and token as the Purchase attribution leg (business_messaging,
@@ -22,12 +22,14 @@ import { sendMetaEvent, type SendMetaEventResult } from "@/utils/meta";
  *   key; Meta does not deduplicate business_messaging events, so that row is the
  *   only guarantee. A multi-line sale, a second order from the same click, two
  *   admins and a retry all race for it.
- * - `event_time` is when the order was recorded, not when the event is sent, so
- *   a LeadSubmitted sent late (click id found at confirm/cancel time, or a
- *   retry) still lands before the Purchase in Events Manager.
+ * - `event_time` is the sale's FIRST change to "confirmed" (order_status_history),
+ *   not when the order was recorded nor when the event is sent, so a retry
+ *   still lands at the confirmation.
+ * - Once per click id still holds: a click already sent under the old rule
+ *   (when the customer gave an area) is not sent again.
  * - Never throws to a caller through `sendLeadSubmittedSafely`; a failure is
  *   logged to meta_event_log (type lead_submitted), kept on the ledger row and
- *   retried from /admin/meta or on the order's next confirm/cancel.
+ *   retried from /admin/meta — only for sales that were confirmed.
  */
 
 export const LEAD_SUBMITTED_EVENT_NAME = "LeadSubmitted" as const;
@@ -45,12 +47,6 @@ export const LEAD_SUBMITTED_RETRY_COOLDOWN_MS = 60 * 1000;
  */
 export const LEAD_SUBMITTED_MAX_EVENT_AGE_MS = 7 * 24 * 60 * 60 * 1000 - 60 * 60 * 1000;
 
-/**
- * A click captured slightly after the order (the WhatsApp worker and the admin
- * race) still belongs to that order's conversation. A click any later than this
- * after the order is a NEW conversation and must not be credited with it.
- */
-const CLICK_AFTER_ORDER_TOLERANCE_MS = 30 * 60 * 1000;
 
 export type LeadSubmittedResult =
   | { state: "sent"; eventId: string; ctwaClid: string }
@@ -62,6 +58,7 @@ export type LeadSubmittedSkipReason =
   | "order_not_found"
   | "not_whatsapp_sale"
   | "not_local_operations"
+  | "not_confirmed"
   | "no_click_id"
   | "click_not_attributable"
   | "event_too_old"
@@ -230,12 +227,22 @@ async function resolveClick(
   return { ctwaClid, clickedAt };
 }
 
-function isClickAttributableToOrder(clickedAt: string | null, orderCreatedMs: number): boolean {
-  if (!clickedAt) return false;
-  const clickedMs = Date.parse(clickedAt);
-  if (!Number.isFinite(clickedMs)) return false;
-  if (clickedMs > orderCreatedMs + CLICK_AFTER_ORDER_TOLERANCE_MS) return false;
-  return isCtwaClickAttributable(clickedAt, orderCreatedMs);
+/**
+ * The first change to "confirmed" of any of these orders (one sale = one or
+ * more lines), or null when none was ever confirmed.
+ */
+async function firstConfirmedAt(supabase: SupabaseClient, orderIds: string[]): Promise<string | null> {
+  if (orderIds.length === 0) return null;
+  const { data, error } = await supabase
+    .from("order_status_history")
+    .select("created_at")
+    .in("order_id", orderIds)
+    .eq("new_status", "confirmed")
+    .order("created_at", { ascending: true })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  return (data?.created_at as string | null) ?? null;
 }
 
 type Claim =
@@ -421,6 +428,14 @@ export async function sendLeadSubmittedForOrder(
   const eventId = leadSubmittedEventId(anchor.id);
   const createdMs = Date.parse(anchor.created_at);
 
+  // Only a confirmed sale is a LeadSubmitted (migration 139 rule).
+  const confirmedAt = await firstConfirmedAt(
+    supabase,
+    lines.map((l) => l.id),
+  );
+  if (!confirmedAt) return { state: "skipped", reason: "not_confirmed" };
+  const confirmedMs = Date.parse(confirmedAt);
+
   // Cheap exit: the common case on a confirm/cancel of a sale whose
   // LeadSubmitted already went out when it was recorded.
   const { data: sentForSale, error: sentErr } = await supabase
@@ -454,7 +469,7 @@ export async function sendLeadSubmittedForOrder(
     return result;
   }
 
-  if (!Number.isFinite(createdMs) || now.getTime() - createdMs > LEAD_SUBMITTED_MAX_EVENT_AGE_MS) {
+  if (!Number.isFinite(confirmedMs) || now.getTime() - confirmedMs > LEAD_SUBMITTED_MAX_EVENT_AGE_MS) {
     const result = { state: "skipped", reason: "event_too_old" } as const;
     log(supabase, anchor.id, eventId, result);
     return result;
@@ -473,9 +488,13 @@ export async function sendLeadSubmittedForOrder(
     !claimed.orderId || claimed.orderId === anchor.id
       ? anchor
       : ((await loadOrder(supabase, claimed.orderId)) ?? anchor);
-  const targetCreatedMs = Date.parse(target.created_at);
+  // event_time = the confirmation. A retry for the order the click was first
+  // claimed for uses that order's own confirmation when it has one.
+  const targetConfirmedAt =
+    target.id === anchor.id ? confirmedAt : ((await firstConfirmedAt(supabase, [target.id])) ?? confirmedAt);
+  const targetConfirmedMs = Date.parse(targetConfirmedAt);
   const eventTimeSec = Math.floor(
-    (Number.isFinite(targetCreatedMs) ? Math.min(targetCreatedMs, now.getTime()) : now.getTime()) / 1000,
+    (Number.isFinite(targetConfirmedMs) ? Math.min(targetConfirmedMs, now.getTime()) : confirmedMs) / 1000,
   );
 
   let send: SendMetaEventResult;
@@ -595,7 +614,13 @@ export type LeadSubmittedRetryOutcome = {
   skipped: number;
 };
 
-/** Retries every unsent row once. Each goes through the same claim, so it is safe to press twice. */
+/**
+ * Retries every unsent row once. Each goes through the same claim, so it is safe
+ * to press twice. Only for confirmed sales: an order row goes through
+ * `sendLeadSubmittedSafely` (which skips a sale that was never confirmed), and a
+ * row the bot claimed for a conversation is sent only through a CONFIRMED order
+ * of that conversation — never for a conversation with no confirmed order.
+ */
 export async function retryLeadSubmittedBacklog(
   supabase: SupabaseClient,
 ): Promise<LeadSubmittedRetryOutcome> {
@@ -603,13 +628,39 @@ export async function retryLeadSubmittedBacklog(
   const outcome: LeadSubmittedRetryOutcome = { attempted: 0, sent: 0, failed: 0, skipped: 0 };
   for (const row of backlog) {
     if (!row.orderId && !row.waConversationId) continue;
+    const orderId = row.orderId ?? (await confirmedOrderOfConversation(supabase, row.waConversationId as string));
     outcome.attempted += 1;
-    const result = row.orderId
-      ? await sendLeadSubmittedSafely(supabase, row.orderId, { ctwaClid: row.ctwaClid })
-      : await sendLeadSubmittedForConversationSafely(supabase, row.waConversationId as string);
+    if (!orderId) {
+      outcome.skipped += 1;
+      continue;
+    }
+    const result = await sendLeadSubmittedSafely(supabase, orderId, { ctwaClid: row.ctwaClid });
     outcome[result.state === "sent" ? "sent" : result.state === "failed" ? "failed" : "skipped"] += 1;
   }
   return outcome;
+}
+
+/** The earliest live order of a bot conversation that was ever confirmed, or null. */
+async function confirmedOrderOfConversation(
+  supabase: SupabaseClient,
+  conversationId: string,
+): Promise<string | null> {
+  try {
+    const { data: orders, error } = await supabase
+      .from("orders")
+      .select("id")
+      .eq("wa_conversation_id", conversationId)
+      .is("deleted_at", null)
+      .order("created_at", { ascending: true })
+      .limit(20);
+    if (error || !orders?.length) return null;
+    for (const o of orders as Array<{ id: string }>) {
+      if (await firstConfirmedAt(supabase, [o.id])) return o.id;
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 export type LeadSubmittedSummary = {
@@ -665,9 +716,10 @@ async function markConversationSent(supabase: SupabaseClient, conversationId: st
 }
 
 /**
- * LeadSubmitted for a bot conversation, sent when the customer gives a
- * delivery area (before any order exists). Same ledger, so it stays once per
- * click id: the order the bot creates later finds the click already sent.
+ * LeadSubmitted for a bot conversation, sent when the customer gave a delivery
+ * area (before any order existed). NO LONGER CALLED since 2026-12-25 (migration
+ * 139 rule: LeadSubmitted only on confirmation); kept so old ledger rows keep
+ * their meaning. Clicks it already sent stay sent (once per click id).
  */
 export async function sendLeadSubmittedForConversation(
   supabase: SupabaseClient,

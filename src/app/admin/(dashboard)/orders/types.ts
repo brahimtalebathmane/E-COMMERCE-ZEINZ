@@ -32,6 +32,8 @@ export type AdminOrderRow = {
   short_code?: string | null;
   /** When the order became shipped (= delivered to the customer); set by the database. */
   shipped_at?: string | null;
+  /** Last change of the row (status included). */
+  updated_at?: string | null;
   delivery_cost: number | null;
   note: string | null;
   quantity: number;

@@ -205,9 +205,8 @@ export class ToolRunner {
     sideEffects: false,
   };
   readonly calls: ToolCallRecord[] = [];
-  /** Work that must finish before the run ends but not before the reply (Meta LeadSubmitted). */
+  /** Work that must finish before the run ends but not before the reply. */
   readonly background: Promise<unknown>[] = [];
-  private leadTried = false;
   private handoffRefusals = 0;
 
   constructor(private readonly ctx: ToolContext) {}
@@ -289,22 +288,9 @@ export class ToolRunner {
     this.effects.area = area;
     if (this.ctx.dryRun) return { ok: true, result: "Area recorded (test)." };
     await this.ctx.store.updateConversation(this.ctx.conversation.id, { area });
-    // Meta's answer does not change the reply: it finishes after the reply is sent.
-    this.background.push(this.maybeLeadSubmitted());
+    // No Meta event here: LeadSubmitted is sent when the order is confirmed
+    // (migration 139), never when the customer gives an area.
     return { ok: true, result: "Area recorded." };
-  }
-
-  /** LeadSubmitted once per ad click, when the customer gives an area (the Next side dedupes per click id). */
-  private async maybeLeadSubmitted(): Promise<void> {
-    const c = this.ctx.conversation;
-    if (this.leadTried || !c.ctwa_clid || c.lead_submitted_sent) return;
-    this.leadTried = true;
-    try {
-      const r = await this.ctx.app.leadSubmitted(c.id);
-      this.ctx.log("bot: LeadSubmitted", { conversationId: c.id, state: r.state, reason: r.reason ?? null });
-    } catch (error) {
-      this.ctx.log("bot: LeadSubmitted call failed", { conversationId: c.id, error: error instanceof Error ? error.message : String(error) });
-    }
   }
 
   private recentlyOrdered(productId: string): boolean {

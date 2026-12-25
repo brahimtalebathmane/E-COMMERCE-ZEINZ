@@ -258,7 +258,11 @@ export async function fetchMetaEventLogPage(
   };
 }
 
-/** Statuses a WhatsApp sale passes through once its Purchase has fired. */
+/**
+ * Statuses a WhatsApp sale can have once its Purchase has fired. Since migration
+ * 139 a confirmed order has no Purchase yet (sent at delivery), so the query
+ * also requires meta_purchase_sent.
+ */
 const PURCHASED_STATUSES: OrderStatus[] = ["confirmed", "shipped", "internal_return"];
 
 /**
@@ -290,6 +294,7 @@ export async function fetchWhatsAppSignalCoverage(
         .eq("source", "manual")
         .eq("manual_sale_channel", "whatsapp")
         .in("status", PURCHASED_STATUSES)
+        .eq("meta_purchase_sent", true)
         .gte("ordered_at", new Date(since30).toISOString()) as never,
     "id",
   );

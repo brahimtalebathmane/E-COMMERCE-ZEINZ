@@ -1,6 +1,6 @@
 /**
  * Calls the Next.js internal endpoint (/api/internal/wa-bot) for what lives
- * on the app side: creating orders, Meta LeadSubmitted, admin push. Auth is
+ * on the app side: creating orders, admin push (lead_submitted is a no-op since migration 139). Auth is
  * the service-role key as a Bearer token (the app compares it in constant time).
  */
 import type { AppClient, CreateOrderResult } from "./types.ts";

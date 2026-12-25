@@ -48,7 +48,7 @@ const RESEND_LEASE_MS = 10 * 60 * 1000;
 const CANDIDATE_ROW_CAP = 1000;
 const IN_FILTER_CHUNK = 100;
 
-export type PurchaseTimeSource = "event_log" | "confirmation" | "ordered_at";
+export type PurchaseTimeSource = "delivery" | "event_log" | "confirmation" | "ordered_at";
 
 export type DatasetGapOrder = {
   id: string;
@@ -80,7 +80,7 @@ export type DatasetResendRunSummary = {
 function gapCandidatesQuery(supabase: SupabaseClient, sinceIso: string) {
   return supabase
     .from("orders")
-    .select("id, ordered_at")
+    .select("id, ordered_at, shipped_at")
     .is("deleted_at", null)
     .eq("source", "manual")
     .eq("manual_sale_channel", "whatsapp")
@@ -93,12 +93,18 @@ function gapCandidatesQuery(supabase: SupabaseClient, sinceIso: string) {
 }
 
 /**
- * The real moment of each purchase: the successful `purchase_{orderId}` log row,
- * otherwise the first transition to "confirmed", otherwise `ordered_at`.
+ * The real moment of each purchase.
+ *
+ * Since migration 139 a Purchase is sent after delivery with event_time =
+ * `shipped_at`, so an order whose Purchase went out at or after its delivery
+ * uses `shipped_at` ("delivery"). An order whose Purchase went out before it
+ * was delivered — the old rule, at confirmation — keeps the old chain: the
+ * successful `purchase_{orderId}` log row, otherwise the first transition to
+ * "confirmed", otherwise `ordered_at`.
  */
 async function resolvePurchaseTimes(
   supabase: SupabaseClient,
-  orders: { id: string; ordered_at: string }[],
+  orders: { id: string; ordered_at: string; shipped_at?: string | null }[],
 ): Promise<Map<string, { at: string; source: PurchaseTimeSource }>> {
   const times = new Map<string, { at: string; source: PurchaseTimeSource }>();
   if (orders.length === 0) return times;
@@ -141,7 +147,11 @@ async function resolvePurchaseTimes(
   for (const order of orders) {
     const fromLog = logged.get(order.id);
     const fromHistory = confirmed.get(order.id);
-    if (fromLog) times.set(order.id, { at: fromLog, source: "event_log" });
+    const shippedMs = order.shipped_at ? Date.parse(order.shipped_at) : Number.NaN;
+    const sentAfterDelivery =
+      Number.isFinite(shippedMs) && fromLog != null && Date.parse(fromLog) >= shippedMs;
+    if (sentAfterDelivery && order.shipped_at) times.set(order.id, { at: order.shipped_at, source: "delivery" });
+    else if (fromLog) times.set(order.id, { at: fromLog, source: "event_log" });
     else if (fromHistory) times.set(order.id, { at: fromHistory, source: "confirmation" });
     else times.set(order.id, { at: order.ordered_at, source: "ordered_at" });
   }
@@ -155,7 +165,7 @@ export async function loadDatasetGap(
   const sinceIso = new Date(now - DATASET_GAP_LOOKBACK_DAYS * 86_400_000).toISOString();
   const { data, error } = await gapCandidatesQuery(supabase, sinceIso);
   if (error) throw new Error(error.message);
-  const candidates = (data ?? []) as { id: string; ordered_at: string }[];
+  const candidates = (data ?? []) as { id: string; ordered_at: string; shipped_at: string | null }[];
 
   const times = await resolvePurchaseTimes(supabase, candidates);
   const windowStart = now - DATASET_RESEND_WINDOW_MS;

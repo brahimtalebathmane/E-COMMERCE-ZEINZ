@@ -18,7 +18,8 @@ import {
   type SendMetaEventResult,
 } from "@/utils/meta";
 import { buildMetaCustomerKey } from "@/lib/meta-user-data";
-import { isCtwaClickAttributable } from "@/lib/meta/ctwa-window";
+import { isClickAttributableToOrder } from "@/lib/meta/ctwa-window";
+import { META_DELIVERY_TIMING_SINCE, META_MAX_EVENT_AGE_MS } from "@/lib/meta/delivery-timing";
 import { sanitizePhoneForMetaE164 } from "@/lib/meta-user-data";
 
 export type MetaDispatchEventType = "lead" | "purchase" | "cancel";
@@ -187,7 +188,10 @@ function resolveWhatsAppDatasetId(): string | null {
  * `whatsapp_contacts` row the sale form reads. Only a click inside Meta's
  * attribution window is used: an older one would be accepted by Meta but
  * credited to nothing, while making the admin report claim an attribution that
- * does not exist.
+ * does not exist. The window is measured from when the ORDER was placed, not
+ * from now: the Purchase goes out at delivery (migration 139), days later. A
+ * click that happened after the order belongs to a new conversation and is
+ * never credited to it (same rule as LeadSubmitted).
  *
  * The value found is written back to the order so the database and the event
  * agree — otherwise the ad-performance report would keep counting this sale as
@@ -197,6 +201,7 @@ async function backfillCtwaFromContact(
   supabase: SupabaseClient,
   orderId: string,
   phone: string | null,
+  orderCreatedMs: number,
 ): Promise<{ ctwaClid: string | null; adSourceId: string | null }> {
   const normalized = sanitizePhoneForMetaE164(phone ?? "");
   if (!normalized) return { ctwaClid: null, adSourceId: null };
@@ -211,7 +216,7 @@ async function backfillCtwaFromContact(
 
     const ctwaClid = (data.last_ctwa_clid as string | null)?.trim() || null;
     if (!ctwaClid) return { ctwaClid: null, adSourceId: null };
-    if (!isCtwaClickAttributable(data.last_ad_clicked_at as string | null)) {
+    if (!isClickAttributableToOrder(data.last_ad_clicked_at as string | null, orderCreatedMs)) {
       return { ctwaClid: null, adSourceId: null };
     }
 
@@ -340,7 +345,7 @@ function orderCustomerSessionContext(order: Record<string, unknown>): {
 
 /** Every order column the dispatcher and the dataset resend read. */
 export const ORDER_DISPATCH_SELECT =
-  "id, product_id, status, customer_name, phone, total_price, currency, quantity, source, manual_sale_channel, meta_event_id, meta_event_source_url, meta_fbp, meta_fbc, meta_ctwa_clid, meta_client_ip_address, meta_client_user_agent, meta_lead_sent, meta_purchase_sent, meta_purchase_dataset_sent, meta_cancel_sent, ordered_at, deleted_at";
+  "id, product_id, status, customer_name, phone, total_price, currency, quantity, source, manual_sale_channel, meta_event_id, meta_event_source_url, meta_fbp, meta_fbc, meta_ctwa_clid, meta_client_ip_address, meta_client_user_agent, meta_lead_sent, meta_purchase_sent, meta_purchase_dataset_sent, meta_cancel_sent, ordered_at, created_at, shipped_at, deleted_at";
 
 /**
  * Everything a CAPI event for an order needs that does not depend on WHERE it
@@ -562,8 +567,8 @@ function settledSendResult(
 
 /**
  * The WhatsApp dataset leg of a Purchase. Shared by the live dispatcher and the
- * dataset resend — the resend passes the real purchase time, the live path
- * sends "now".
+ * dataset resend. Both pass the real purchase time: the live path the delivery
+ * moment (`shipped_at`), the resend the time it resolves for the order.
  */
 export function sendAttributionLeg(
   order: Record<string, unknown>,
@@ -629,6 +634,46 @@ export async function recordAttributionLegOutcome(
 }
 
 /**
+ * Whether the order was ever moved to shipped (delivered), whatever it is now,
+ * and when it was (last) returned.
+ */
+export async function loadReturnHistory(
+  supabase: SupabaseClient,
+  orderId: string,
+): Promise<{ delivered: boolean; returnedAt: string | null }> {
+  const { data, error } = await supabase
+    .from("order_status_history")
+    .select("new_status, created_at")
+    .eq("order_id", orderId)
+    .in("new_status", ["shipped", "internal_return"])
+    .order("created_at", { ascending: false });
+  if (error) throw new Error(error.message);
+  const rows = (data ?? []) as Array<{ new_status: string; created_at: string }>;
+  return {
+    delivered: rows.some((r) => r.new_status === "shipped"),
+    returnedAt: rows.find((r) => r.new_status === "internal_return")?.created_at ?? null,
+  };
+}
+
+/** The delivery moment: `shipped_at` (stamped by the status trigger), else the first change to shipped. */
+async function resolveDeliveredAt(
+  supabase: SupabaseClient,
+  order: Record<string, unknown>,
+): Promise<string | null> {
+  const stamped = (order.shipped_at as string | null) ?? null;
+  if (stamped) return stamped;
+  const { data } = await supabase
+    .from("order_status_history")
+    .select("created_at")
+    .eq("order_id", order.id as string)
+    .eq("new_status", "shipped")
+    .order("created_at", { ascending: true })
+    .limit(1)
+    .maybeSingle();
+  return (data?.created_at as string | null) ?? null;
+}
+
+/**
  * Single-path Meta CAPI dispatcher with idempotency ledger.
  * Callers must enforce order status preconditions before invoking.
  *
@@ -674,8 +719,11 @@ export async function dispatchMetaEvent(
     return result;
   }
 
-  if (eventType === "purchase" && order.status !== "confirmed") {
-    const result = { sent: false, skipped: true, reason: "status_not_confirmed" } as const;
+  // Purchase = the order was delivered (migration 139). A confirmed order is
+  // not a purchase yet; an order returned or cancelled before the job ran is
+  // not one at all.
+  if (eventType === "purchase" && order.status !== "shipped") {
+    const result = { sent: false, skipped: true, reason: "status_not_delivered" } as const;
     recordDispatchOutcome(supabase, {
       orderId,
       productId: order.product_id as string | null,
@@ -685,16 +733,66 @@ export async function dispatchMetaEvent(
     });
     return result;
   }
+  // CancelledLead = cancelled, or returned BEFORE delivery (confirmed →
+  // internal_return). A return after delivery keeps its Purchase and gets no
+  // CancelledLead. Checked here so every path (status change, /api/meta/cancel,
+  // manual resend) follows the same rule.
+  // Returns made before the rule went live (migration 139) never get one.
   if (eventType === "cancel" && order.status !== "cancelled") {
-    const result = { sent: false, skipped: true, reason: "status_not_cancelled" } as const;
-    recordDispatchOutcome(supabase, {
-      orderId,
-      productId: order.product_id as string | null,
-      eventType,
-      eventId: resolveLogEventId(orderId, eventType, order),
-      result,
-    });
-    return result;
+    let reason: string | null = "status_not_cancelled";
+    if (order.status === "internal_return") {
+      const history = await loadReturnHistory(supabase, orderId);
+      if (history.delivered || order.shipped_at) reason = "returned_after_delivery";
+      else if (
+        !history.returnedAt ||
+        Date.parse(history.returnedAt) < Date.parse(META_DELIVERY_TIMING_SINCE)
+      ) {
+        reason = "returned_before_new_rule";
+      } else reason = null;
+    }
+    if (reason) {
+      const result = { sent: false, skipped: true, reason } as const;
+      recordDispatchOutcome(supabase, {
+        orderId,
+        productId: order.product_id as string | null,
+        eventType,
+        eventId: resolveLogEventId(orderId, eventType, order),
+        result,
+      });
+      return result;
+    }
+  }
+
+  // Purchase event_time = the real delivery moment, on both destinations.
+  // Never "now": a Purchase sent late must still land at its delivery time.
+  // Past Meta's 7-day limit it can no longer be sent at all.
+  let purchaseEventTimeSec: number | undefined;
+  if (eventType === "purchase") {
+    const deliveredAt = await resolveDeliveredAt(supabase, order);
+    const deliveredMs = deliveredAt ? Date.parse(deliveredAt) : Number.NaN;
+    if (!Number.isFinite(deliveredMs)) {
+      const result = { sent: false, skipped: true, reason: "missing_delivery_time" } as const;
+      recordDispatchOutcome(supabase, {
+        orderId,
+        productId: order.product_id as string | null,
+        eventType,
+        eventId: resolveLogEventId(orderId, eventType, order),
+        result,
+      });
+      return result;
+    }
+    if (Date.now() - deliveredMs > META_MAX_EVENT_AGE_MS) {
+      const result = { sent: false, skipped: true, reason: "event_too_old" } as const;
+      recordDispatchOutcome(supabase, {
+        orderId,
+        productId: order.product_id as string | null,
+        eventType,
+        eventId: resolveLogEventId(orderId, eventType, order),
+        result,
+      });
+      return result;
+    }
+    purchaseEventTimeSec = Math.floor(Math.min(deliveredMs, Date.now()) / 1000);
   }
 
   if (!order.product_id) {
@@ -750,6 +848,7 @@ export async function dispatchMetaEvent(
       supabase,
       orderId,
       order.phone as string | null,
+      Date.parse(String(order.created_at ?? order.ordered_at ?? "")),
     );
     ctwaClid = backfilled.ctwaClid;
   }
@@ -793,12 +892,12 @@ export async function dispatchMetaEvent(
               order,
               payload,
               { kind: "primary", actionSource: resolveOrderActionSource(order) },
-              eventType === "lead" ? context.eventTimeSec : undefined,
+              eventType === "lead" ? context.eventTimeSec : purchaseEventTimeSec,
             ),
           )
         : Promise.resolve(null),
       sendAttribution && ctwaClid && destination
-        ? sendAttributionLeg(order, payload, ctwaClid, destination)
+        ? sendAttributionLeg(order, payload, ctwaClid, destination, purchaseEventTimeSec)
         : Promise.resolve(null),
     ]);
     const primary = settledSendResult(primarySettled);

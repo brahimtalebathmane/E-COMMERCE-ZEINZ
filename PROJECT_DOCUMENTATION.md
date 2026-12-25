@@ -625,9 +625,12 @@ A full picture of what happens when a customer clicks the CTA:
    - Re-asserts admin.
    - Updates the row.
    - Calls `processMetaByStatus(...)`:
-     - On `confirmed` (and `meta_purchase_sent=false`) → CAPI `Purchase` with the fixed value (see §12). Sets `meta_purchase_sent` if Meta returns `events_received > 0`. Response carries `meta.purchase.state` so the admin UI can show whether Meta accepted, deduped, or failed.
-     - On `cancelled` (and `meta_cancel_sent=false`) → CAPI `CancelledLead`.
-     - If `confirmed` but already sent → returns `state: skipped, reason: already_sent`.
+     - **Since 2026-12-25 (migration 139)** the timing follows the order's real life (`src/lib/meta/delivery-timing.ts`):
+       - `pending` → nothing. `confirmed` → `LeadSubmitted` (WhatsApp sales, once per click id, event_time = first change to confirmed).
+       - `shipped` (delivered) → `Purchase`, never from the app: trigger `trg_orders_zz_meta_purchase_on_delivery` queues one `meta_purchase` job (dedupe `meta_purchase:<id>`), and `POST /api/cron/meta-purchase` (every minute, from `wa-automation-tick-scheduled`) sends it with `dispatchMetaEvent(…, "purchase")`. event_time = `shipped_at` on both destinations (skipped `event_too_old` past 7 days − 1 h); value = `total_price` when sent. This also covers deliveries recorded in SQL (`record_delivery_collection`).
+       - `cancelled` → `CancelledLead`. `confirmed → internal_return` (returned before delivery) → `CancelledLead`. `shipped → internal_return` → nothing; the Purchase stays.
+       - Orders whose Purchase went out at confirmation under the old rule keep it (`meta_purchase_sent`) and are never sent another.
+     - Response carries `meta.cancel.state` when a CancelledLead was attempted.
 
 This entire flow is **safe to retry** at every step: the order row is keyed by id, the WhatsApp send is keyed by `whatsapp_handled:{orderId}` in `localStorage` and by Baileys delivery, and the Meta events are deduplicated by `event_id` + the `meta_*_sent` boolean columns.
 
@@ -773,15 +776,16 @@ All routes live under `src/app/api/**/route.ts`. Unless stated, they are reachab
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
 | POST | `/api/orders` | none (service role inside) | Create a `pending` order. Inserts into `orders`, sends Lead via CAPI, logs `order_created`. |
-| PATCH | `/api/orders/[id]` | admin (session cookie) | Update order status. Triggers Meta Purchase / CancelledLead when relevant. Returns `meta.purchase.state` on `confirmed`. |
+| PATCH | `/api/orders/[id]` | admin (session cookie) | Update order status. Sends LeadSubmitted on `confirmed` and CancelledLead on `cancelled` / return before delivery (`meta.cancel.state`). Purchase is sent after delivery by the job queue (migration 139). |
 | POST | `/api/whatsapp/send` | none (service role inside) | Server-to-server bridge that proxies to the WhatsApp service. Idempotent: terminal outcomes mark the order in `order_communication_logs`. |
 | POST | `/api/send-otp` | none | Pure proxy to `<WHATSAPP_SERVICE_URL>/api/send-otp`. |
 | POST | `/api/verify-otp` | none | Pure proxy to `<WHATSAPP_SERVICE_URL>/api/verify-otp`. |
 | POST | `/api/admin/upload-image` | admin | Multipart upload of an image to the `public-assets` bucket. Allowed: `image/jpeg`, `image/png`, `image/webp`, `image/gif`; max 5 MB; path is `${folder}/${Date.now()}-${uuid}.${ext}`; returns the path and a stable public URL. |
 | POST | `/api/media/report-failure` | none (rate-limited) | Logs a broken landing/catalog image (product slug + slot + URL) reported by the browser when a `next/image` load fails. |
 | POST | `/api/meta/lead` | none | Resends Lead CAPI for a given `order_id`. Idempotent via `meta_lead_sent`. |
-| POST | `/api/meta/purchase` | none | Resends Purchase CAPI; only when the order is `confirmed` and not yet sent. |
-| POST | `/api/meta/cancel` | none | Resends CancelledLead CAPI; only when the order is `cancelled` and not yet sent. |
+| POST | `/api/meta/purchase` | admin | Resends Purchase CAPI; only when the order is `shipped` (delivered) and not yet sent (`status_not_delivered` otherwise). |
+| POST | `/api/meta/cancel` | admin | Resends CancelledLead CAPI; only when the order is `cancelled`, or `internal_return` never delivered and returned since 139, and not yet sent (`returned_after_delivery` otherwise). |
+| POST | `/api/cron/meta-purchase` | `CRON_SECRET` | Sends queued `meta_purchase` jobs (Purchase on delivery, migration 139). |
 
 Common patterns inside route handlers:
 
@@ -819,7 +823,7 @@ Product content fields (`content_type`, `content_ids`, `content_name`, `contents
 
 - `trackInitiateCheckout(eventId, product)` — browser CTA; paired CAPI via `POST /api/meta/initiate-checkout`.
 - `trackLead({ … })` — browser Lead on `/order-success` only; paired CAPI via `POST /api/orders/meta/lead`.
-- **No browser Purchase** — Purchase is CAPI-only when admin confirms the order (COD model).
+- **No browser Purchase** — Purchase is CAPI-only, sent once the order is delivered (`shipped`, migration 139; COD model).
 - **No AddToCart** — single-product COD checkout; InitiateCheckout is the correct checkout-intent event.
 
 ### 12.3 Funnel session id (`src/lib/meta-client.ts`)
@@ -856,8 +860,8 @@ Product content fields (`content_type`, `content_ids`, `content_name`, `contents
 | `ViewContent` | Product landing `/{slug}` | — | Per-route dedupe | ✅ `products.id` |
 | `InitiateCheckout` | CTA click | `POST /api/meta/initiate-checkout` | Funnel `event_id` + `funnel_meta_dispatches` | ✅ |
 | `Lead` | `/order-success` | `POST /api/orders/meta/lead` | Funnel `event_id` + `meta_lead_sent` | ✅ |
-| `Purchase` | — | Admin `confirmed` or `POST /api/meta/purchase` | `purchase_{orderId}` + `meta_purchase_sent` | ✅ |
-| `CancelledLead` | — | Admin `cancelled` or `POST /api/meta/cancel` | `cancelledlead_{orderId}` + `meta_cancel_sent` | ✅ |
+| `Purchase` | — | Order becomes `shipped` (job queue, migration 139) or `POST /api/meta/purchase` | `purchase_{orderId}` + `meta_purchase_sent` | ✅ |
+| `CancelledLead` | — | `cancelled`, or `confirmed → internal_return`, or `POST /api/meta/cancel` | `cancelledlead_{orderId}` + `meta_cancel_sent` | ✅ |
 
 ---
 
@@ -1024,7 +1028,7 @@ Known caveats worth tightening before going wide:
 - **Meta Purchase event missing.**
   - Confirm `META_CAPI_ACCESS_TOKEN` is set. Without it `processMetaByStatus` short-circuits.
   - Confirm the order has `meta_pixel_id` (or the env fallback is set). Without it, `state: skipped, reason: missing_order_meta`.
-  - Confirm the admin changed the status to `confirmed`. Other statuses do not fire Purchase.
+  - Confirm the order is `shipped` (delivered). Since migration 139 only delivery fires Purchase: check the `jobs` row `meta_purchase:<order id>` (status, attempts, last_error).
   - Resend manually: `POST /api/meta/purchase { order_id }` after fixing config.
 - **Catalog or landing page shows stale data.**
   - Wait up to 60 s (ISR cache) or run the matching server action (edit + save the product) to force `revalidatePath`.

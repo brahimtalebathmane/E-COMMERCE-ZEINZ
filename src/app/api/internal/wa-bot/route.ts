@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import { isServiceCaller } from "@/lib/auth/service-bearer";
-import { sendLeadSubmittedForConversationSafely } from "@/lib/meta/lead-submitted";
 import { notifyAdminsPush } from "@/lib/onesignal/post-order-notify";
 import { createServiceClient, normalizeEnv } from "@/lib/supabase/service";
 import { getPublicSiteUrl } from "@/lib/site-url";
@@ -12,7 +11,9 @@ import { conversationWaId, handoffKind, notifyAllowed, notifyLink, wantsWaMe } f
  * POST /api/internal/wa-bot — what the wa-bot Edge Function asks the app to do:
  *   ping                                   → { ok: true }
  *   create_order { conversationId, productId, quantity, customerName, area, address, phone }
- *   lead_submitted { conversationId }      → Meta LeadSubmitted once per ad click
+ *   lead_submitted { conversationId }      → sends nothing (since migration 139 LeadSubmitted
+ *                                          goes out on confirmation only); kept so an older
+ *                                          wa-bot build still gets an answer
  *   notify_handoff { conversationId, customerName, reason, kind? } → push to admins
  *                                          (kind "notice": the bot keeps the chat)
  * Auth: Bearer <service key> — ours (constant-time compare) or one Supabase
@@ -55,8 +56,7 @@ export async function POST(request: Request) {
       case "lead_submitted": {
         const id = typeof body.conversationId === "string" ? body.conversationId : "";
         if (!UUID.test(id)) return NextResponse.json({ error: "conversationId required" }, { status: 400 });
-        const result = await sendLeadSubmittedForConversationSafely(createServiceClient(), id);
-        return NextResponse.json({ ok: true, state: result.state, reason: "reason" in result ? result.reason : null });
+        return NextResponse.json({ ok: true, state: "skipped", reason: "sent_on_confirmation" });
       }
 
       case "notify_handoff": {

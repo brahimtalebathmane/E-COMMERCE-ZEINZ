@@ -20,6 +20,7 @@ export type OrderStatusChangeResult =
       fromStatus: OrderStatus;
       toStatus: OrderStatus;
       unchanged: boolean;
+      /** No longer set: Purchase is sent after delivery by the job queue (migration 139). */
       metaPurchase?: MetaSideEffect;
       metaCancel?: MetaSideEffect;
     }
@@ -48,8 +49,9 @@ function mapDispatch(
  * `order_status_history` and — through `trg_orders_sync_stock` — the stock
  * movement, all in one transaction. Two concurrent changes of the same order
  * can't both apply. Only after that succeeds does it trigger the Meta CAPI
- * workflow (Purchase on `confirmed`, CancelledLead on `cancelled`), exactly as
- * before. Used by the `/api/orders/[id]` PATCH route, the bulk action, the
+ * workflow: LeadSubmitted on `confirmed`, CancelledLead on `cancelled` and on a
+ * return before delivery. Purchase is sent on delivery by the job queue
+ * (migration 139), never from here. Used by the `/api/orders/[id]` PATCH route, the bulk action, the
  * WhatsApp sale and the Admin Command Assistant.
  *
  * Callers must enforce authentication before invoking.
@@ -127,41 +129,34 @@ export async function updateOrderStatusWithEffects(
     unchanged: false,
   };
 
-  // LeadSubmitted owed but not sent yet — the click id was only captured after
-  // the sale was recorded, or the first attempt failed. Sent BEFORE the
-  // Purchase, and on the cancel path too: refused orders are exactly the ones
-  // this event exists to count. Never throws; a sale whose event already went
-  // out costs one ledger read.
+  // Meta events follow the order's real life (migration 139, src/lib/meta/delivery-timing.ts):
+  //   confirmed                    → LeadSubmitted (WhatsApp sales, once per click id)
+  //   shipped                      → Purchase — NOT sent here: the status trigger queues
+  //                                  it and /api/cron/meta-purchase sends it, because most
+  //                                  deliveries are recorded in SQL (record_delivery_collection)
+  //   cancelled                    → CancelledLead
+  //   confirmed → internal_return  → CancelledLead (returned before delivery)
+  //   shipped → internal_return    → nothing: the Purchase stays, no CancelledLead
+  // Never throws: a Meta problem can never fail or undo the status change.
   const isWhatsAppSale =
     existing.source === "manual" && existing.manual_sale_channel === "whatsapp";
-  if (isWhatsAppSale && (toStatus === "confirmed" || toStatus === "cancelled")) {
+  if (isWhatsAppSale && toStatus === "confirmed") {
     await sendLeadSubmittedSafely(supabase, orderId);
   }
 
-  try {
-    if (toStatus === "confirmed") {
-      const purchase = await dispatchMetaEvent(supabase, orderId, "purchase", {
-        requestHeaders: options.requestHeaders,
-      });
-      result.metaPurchase = mapDispatch(purchase);
-    } else if (toStatus === "cancelled") {
+  const sendsCancel =
+    toStatus === "cancelled" || (toStatus === "internal_return" && fromStatus === "confirmed");
+  if (sendsCancel) {
+    try {
       const cancel = await dispatchMetaEvent(supabase, orderId, "cancel", {
         requestHeaders: options.requestHeaders,
       });
       result.metaCancel = mapDispatch(cancel);
-    }
-    // `internal_return` (and every other status) intentionally dispatches no
-    // Meta CAPI event. Internal returns are a bookkeeping-only adjustment, so a
-    // previously sent Purchase is left untouched and NO CancelledLead/refund is
-    // emitted — Meta optimization data stays clean.
-  } catch (error) {
-    console.error("[updateOrderStatusWithEffects] Meta processing failed", {
-      orderId,
-      error: error instanceof Error ? error.message : String(error),
-    });
-    if (toStatus === "confirmed") {
-      result.metaPurchase = { state: "failed", reason: "capi_exception" };
-    } else if (toStatus === "cancelled") {
+    } catch (error) {
+      console.error("[updateOrderStatusWithEffects] Meta processing failed", {
+        orderId,
+        error: error instanceof Error ? error.message : String(error),
+      });
       result.metaCancel = { state: "failed", reason: "capi_exception" };
     }
   }

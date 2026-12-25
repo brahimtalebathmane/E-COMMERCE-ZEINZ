@@ -1,7 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isCtwaClickAttributable } from "@/lib/meta/ctwa-window";
-import { sendLeadSubmittedSafely } from "@/lib/meta/lead-submitted";
 import { notifyAdminsOfNewOrder } from "@/lib/onesignal/post-order-notify";
 import { createOrderPhoneSchema } from "@/lib/validation/phone";
 import { resolveWhatsAppSaleMetaSignals } from "@/lib/whatsapp/sale-meta-signals";
@@ -12,9 +11,8 @@ import { lineTotal, quantityTotals } from "@/lib/orders/quantity-prices";
  * Orders created by the WhatsApp bot. They are WhatsApp sales like the ones
  * staff record (source manual, channel whatsapp, status pending) plus the
  * conversation, delivery area and address. Delivery is free: total = unit
- * price × quantity. Purchase is sent later, when a person confirms the order
- * by phone; LeadSubmitted (once per click) is sent here if the area step did
- * not already send it.
+ * price × quantity. No Meta event is sent here: LeadSubmitted goes out when the
+ * order is confirmed and Purchase when it is delivered (migration 139).
  */
 
 export const BOT_ORDER_MAX_QUANTITY = 20;
@@ -198,17 +196,14 @@ export async function createBotOrder(
   if (insertErr || !inserted) return { ok: false, error: insertErr?.message ?? "insert failed" };
   const orderId = String(inserted.id);
 
-  // Never throws: a Meta or push problem must not undo the order. Both at once (the customer is waiting).
-  await Promise.all([
-    sendLeadSubmittedSafely(supabase, orderId),
-    notifyAdminsOfNewOrder({
-      orderId,
-      productName: `${product.name_ar} (بوت واتساب)`,
-      countryNameAr: product.countries?.name_ar ?? null,
-    }).catch((error) =>
-      console.warn("[wa-bot] new-order push failed", { orderId, error: error instanceof Error ? error.message : String(error) }),
-    ),
-  ]);
+  // Never throws: a push problem must not undo the order.
+  await notifyAdminsOfNewOrder({
+    orderId,
+    productName: `${product.name_ar} (بوت واتساب)`,
+    countryNameAr: product.countries?.name_ar ?? null,
+  }).catch((error) =>
+    console.warn("[wa-bot] new-order push failed", { orderId, error: error instanceof Error ? error.message : String(error) }),
+  );
 
   return {
     ok: true,

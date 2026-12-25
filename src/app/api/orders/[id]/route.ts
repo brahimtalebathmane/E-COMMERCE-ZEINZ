@@ -91,10 +91,9 @@ export async function PATCH(
       order: { id: result.orderId, status: result.toStatus },
     };
 
-    if (result.toStatus === "confirmed" && result.metaPurchase) {
-      responsePayload.meta = { ...responsePayload.meta, purchase: result.metaPurchase };
-    }
-    if (result.toStatus === "cancelled" && result.metaCancel) {
+    // 139: no Purchase on confirmation (it is sent after delivery by the job
+    // queue). CancelledLead: cancelled, or returned before delivery.
+    if (result.metaCancel) {
       responsePayload.meta = { ...responsePayload.meta, cancel: result.metaCancel };
     }
 

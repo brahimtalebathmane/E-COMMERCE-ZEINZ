@@ -9,7 +9,7 @@ Status source for phases: the "WhatsApp sales bot" section of `docs/ROADMAP.md`.
 | Webhook, message storage, bot engine, Claude calls, sending through the provider | Supabase Edge Functions (`supabase/functions/`) |
 | Admin pages (`/admin/whatsapp`), test chat screen | Next.js on Netlify |
 | Order creation, `LeadSubmitted`, push on handoff | Existing Next.js code, called by the Edge Function (Phase 3–4) |
-| `Purchase` on "مؤكد" | Existing `updateOrderStatusWithEffects` |
+| `Purchase` on delivery ("تم التسليم") | Job queue (migration 139): status trigger → `/api/cron/meta-purchase` |
 
 - YCloud is only a pipe (API + webhooks). Its AI agent, inbox, contacts,
   campaigns and CTWA tracking are not used.
@@ -178,7 +178,7 @@ Flow per customer message: `ycloud-webhook` stores it and calls `wa-bot`
    facts (number, area, ad, time, language). Max 5 model calls; one retry on
    an API error, then `fallback_message_*` + `needs_attention`.
 6. Tools (`_shared/bot/tools.ts`): `send_product_image`, `record_area`
-   (→ LeadSubmitted once per click via Next), `create_order` (only with
+   (no Meta event since migration 139), `create_order` (only with
    `summary_confirmed`; MR phone 8 digits 2/3/4; Next creates the order),
    `handoff_to_human` (human mode, no end, `needs_attention`, standard text,
    push), `opt_out`.
@@ -191,14 +191,14 @@ Flow per customer message: `ycloud-webhook` stores it and calls `wa-bot`
 Next.js side: `POST /api/internal/wa-bot` (Bearer = service-role key):
 `create_order` (`lib/whatsapp/bot-orders.ts`: pending, source manual, channel
 whatsapp, total = (discount ?? price) × qty, free delivery, conversation click
-id, LeadSubmitted, new-order push), `lead_submitted`
-(`sendLeadSubmittedForConversation`, event id `leadsubmitted_wa_<conv>`, same
-ledger as orders), `notify_handoff` (OneSignal), `ping`.
+id, new-order push; no Meta event), `lead_submitted` (since migration 139 sends
+nothing and answers skipped: LeadSubmitted goes out when the order is
+confirmed), `notify_handoff` (OneSignal), `ping`.
 
 Admin: `/admin/whatsapp/bot` (kill switch, whitelist, model, texts, health,
 cost per day, recent runs), `/bot/rules` (history, restore), `/bot/products`
 (bot fields only), `/bot/test` (dry run: nothing sent, no order, cost logged),
-`/admin/whatsapp/orders` (calls: tel link, مؤكد → Purchase, ملغى, لم يرد =
+`/admin/whatsapp/orders` (calls: tel link, مؤكد → LeadSubmitted (Purchase after delivery), ملغى, لم يرد =
 marker + attempts + optional WhatsApp message: free text in the window,
 `zeinz_order_no_answer` outside it).
 
@@ -298,7 +298,7 @@ the "any change after confirmation → handoff_to_human" line with the
 
 - **Typing:** as soon as the gate passes (bot on, not whitelist-blocked, not opted out, not in staff takeover) wa-bot calls YCloud `POST /v2/whatsapp/inboundMessages/{wamid}/typing` (also marks the message read), before the 2 s debounce, and again every 20 s until the reply is sent (WhatsApp drops it after 25 s or on our reply).
 - **Speed:** debounce 2 s; one context RPC `wa_bot_run_context` (rules, catalog, offers cached 60 s per isolate; settings and the kill switch always fresh); lock poll 500 ms; message records and LeadSubmitted off the reply path; a cache breakpoint at the end of the stored conversation; `max_tokens` 1600. Every run stores `bot_runs.timings` (ms since the run started: `gate_ms`, `debounce_ms`, `lock_ms`, `context_ms`, `model_ms`, `reply_ready_ms`, `first_send_ms`, `sent_ms`, `total_ms`, `upsell_ms`) and logs "bot: run timings".
-- **Upsell («العروض التكميلية», `/admin/whatsapp/upsells`):** after `create_order` succeeds and the confirmation is sent, at most one offer per order (photo, then the team's text + price + «التوصيل مجاني مع طلبك» + «هل نضيفه إلى طلبك؟»). Most specific offer (fewest trigger products) wins, then the latest edited. Never in staff takeover, whitelist block, kill switch, promotions opt-out (`marketing_opt_out`), or when the product is already in the order. The next message: `accept_upsell` adds it to the SAME pending order (`total_price` grows, `orders.upsell_items`, a line in `note`) and the bot confirms the new total; `decline_upsell` records the refusal; silence leaves it "sent". Purchase still uses `total_price` at phone confirmation. Stock is not synced for upsell items (the team sees them in the order note and on «طلبات للتأكيد»).
+- **Upsell («العروض التكميلية», `/admin/whatsapp/upsells`):** after `create_order` succeeds and the confirmation is sent, at most one offer per order (photo, then the team's text + price + «التوصيل مجاني مع طلبك» + «هل نضيفه إلى طلبك؟»). Most specific offer (fewest trigger products) wins, then the latest edited. Never in staff takeover, whitelist block, kill switch, promotions opt-out (`marketing_opt_out`), or when the product is already in the order. The next message: `accept_upsell` adds it to the SAME pending order (`total_price` grows, `orders.upsell_items`, a line in `note`) and the bot confirms the new total; `decline_upsell` records the refusal; silence leaves it "sent". Purchase uses `total_price` when it is sent, after delivery (migration 139). Stock is not synced for upsell items (the team sees them in the order note and on «طلبات للتأكيد»).
 - **Deploying wa-bot from this version:** the Edge entry imports the pushed commit from jsDelivr (`https://cdn.jsdelivr.net/gh/<repo>@<full sha>/supabase/functions/wa-bot/index.ts`); Supabase bundles it at deploy time, so push the branch first. Imports from our own Supabase host are refused by the bundler.
 - **Refused replies (2026-12-24):** WhatsApp refused every message for ~20 s (131000) and an interior customer got no order summary. Every send now retries passing refusals after 2 s and 6 s (`provider/retry.ts`); a reply still refused is sent again by the minute tick (`bot/resend-failed.ts`: 30 s, 1, 2, 5, 10, 20, 30, 60 min…, up to 23 h; push to the team after the third failure). A recorded order gets its summary and buttons again, never a second order.
 - **Taps and language (2026-12-24):** a tapped row / button never decides the reply language (its title is ours); French chats get the companies' `name_fr`. If the model's reply is unusable after `create_order`, the order summary goes instead of the fallback text.

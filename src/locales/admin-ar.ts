@@ -294,6 +294,7 @@ export const adminAr = {
     metaLeadNotSent: "Lead: لم يُرسل",
     metaPurchaseSent: "Purchase: تم الإرسال",
     metaPurchaseNotSent: "Purchase: لم يُرسل",
+    metaPurchaseAfterDelivery: "Purchase: يُرسل بعد التسليم",
     metaCancelSent: "CancelledLead: تم الإرسال",
     metaCancelNotSent: "CancelledLead: لم يُرسل",
     metaRetryLead: "إعادة إرسال Lead",
@@ -471,7 +472,7 @@ export const adminAr = {
     total: "الإجمالي",
     initialStatus: "حالة الطلب عند الإنشاء",
     statusPending: "قيد الانتظار (أكّده أو ألغه بعد مكالمة التأكيد)",
-    statusConfirmed: "مؤكد (سيُرسل حدث Purchase إلى Meta فوراً)",
+    statusConfirmed: "مؤكد (يُرسل حدث Purchase إلى Meta بعد التسليم)",
     submit: "تسجيل البيع",
     submitting: "جاري التسجيل…",
     success: "تم تسجيل البيع بنجاح",
@@ -479,7 +480,6 @@ export const adminAr = {
     close: "إغلاق",
     loadProductsFailed: "تعذر تحميل قائمة المنتجات",
     noProducts: "لا توجد منتجات متاحة",
-    metaPurchaseFailedNote: "تنبيه: تعذر إرسال حدث Purchase إلى Meta لبعض العناصر.",
   },
   orderStatus: {
     pending: "قيد الانتظار",
@@ -954,7 +954,7 @@ export const adminAr = {
     ctwaColRevenue: "الإيراد",
     leadSubmittedTitle: "LeadSubmitted — طلبات من محادثات الإعلانات",
     leadSubmittedSubtitle:
-      "يُرسل حدث واحد لكل نقرة إعلان عند تسجيل طلب واتساب (قبل مكالمة التأكيد)، إلى dataset واتساب فقط، بدون قيمة. الفرق بينه وبين Purchase في مدير الإعلانات = من رفضوا في المكالمة. لا يؤثر على Purchase.",
+      "يُرسل حدث واحد لكل نقرة إعلان عند تأكيد طلب واتساب، إلى dataset واتساب فقط، بدون قيمة. أما Purchase فيُرسل بعد التسليم، فالفرق بينهما في مدير الإعلانات = طلبات مؤكدة لم تُسلَّم. لا يؤثر على Purchase.",
     leadSubmittedLoadError: "تعذر تحميل حالة LeadSubmitted.",
     leadSubmittedOff: "متوقف بالإعداد META_WHATSAPP_LEAD_SUBMITTED=off.",
     leadSubmittedNotConfigured: "dataset واتساب غير مُعد — لا يُرسل الحدث.",

@@ -20,10 +20,12 @@ session must be able to continue from this file alone.
   push → post-deploy checks.
 - Inventory and treasury: Mauritania only (`hasLocalOperations`), owned products,
   MRU. Never touch SA/KW affiliate orders. All MR sales are manual WhatsApp sales.
-- No new Meta events; existing Meta behavior unchanged. **One owner-approved
-  exception:** LeadSubmitted (WhatsApp dataset only, once per ad click, no value),
-  see "LeadSubmitted" below. Purchase (both legs), storefront Lead and
-  CancelledLead are unchanged.
+- No new Meta events; existing Meta behavior unchanged. **Owner-approved
+  exceptions:** LeadSubmitted (WhatsApp dataset only, once per ad click, no value),
+  see "LeadSubmitted" below; and **Meta event timing (2026-12-25, migration 139)**:
+  LeadSubmitted only on confirmation, Purchase on delivery, CancelledLead also
+  for a return before delivery — see "Meta event timing" below. Storefront Lead
+  and InitiateCheckout are unchanged.
 - Before asking for approval: `npx tsc --noEmit`, `npm run lint`, `npm test`,
   `npm run check:server-actions`, `npm run build`, PGlite migration checks.
 
@@ -93,6 +95,19 @@ after creating stand-ins: roles anon/authenticated/service_role, schema `auth`
 - [x] Full-scenario test: tests/phase-d-scenario.test.mts (PGlite + real migrations) + tests/reconciliation.test.ts
 - [x] Approval → push → checks (no migrations in Phase D) — `7f6b61e`, Railway success
 - [x] Final summary + Arabic daily usage guide: docs/DAILY_GUIDE_AR.md
+
+## Meta event timing — Purchase on delivery (owner request 2026-12-25, migration 139)
+
+Owner's explicit request: done without questions, tests or the "backup done, apply" step.
+
+- [x] pending → nothing; confirmed → LeadSubmitted once (event_time = first change to confirmed, still once per ctwa_clid); shipped → Purchase once; cancelled → CancelledLead; confirmed → internal_return → CancelledLead; shipped → internal_return → nothing (Purchase stays). Lead and InitiateCheckout unchanged.
+- [x] 139: trigger `trg_orders_zz_meta_purchase_on_delivery` queues `meta_purchase` jobs (dedupe `meta_purchase:<id>`, 10 attempts); never fails a delivery or a collection. No backfill.
+- [x] `/api/cron/meta-purchase` (CRON_SECRET) called every minute from `wa-automation-tick-scheduled`, in parallel with the tick. The only automatic Purchase path.
+- [x] dispatch.ts: purchase needs `shipped` (`status_not_delivered`), event_time = `shipped_at`, `event_too_old` past 7 d − 1 h; CTWA backfill window measured from the order; cancel accepts a return never delivered (`returned_after_delivery`, `returned_before_new_rule`).
+- [x] LeadSubmitted removed from the bot's area step, bot order creation, sale recording and the cancel path; `/api/internal/wa-bot` `lead_submitted` answers skipped; /admin/meta retry only for confirmed sales.
+- [x] Stuck checks: Purchase late = shipped 30 min ago and not sent; returns before delivery since 139 added to CancelledLead. Dataset resend uses `shipped_at` when the Purchase went out after delivery.
+- [x] Screens: «Purchase: يُرسل بعد التسليم» on confirmed orders; Purchase resend only for delivered orders; CancelledLead status + resend for a return before delivery.
+- [ ] Tests (tests/lead-submitted.test.ts, wa-bot-app, meta-dataset-leg) still describe the old timing — CI may be red until they are updated.
 
 ## LeadSubmitted — WhatsApp funnel step (owner-approved exception to "no new Meta events")
 

@@ -403,11 +403,8 @@ export function WhatsAppSaleForm({ open, onClose, initialPhone = null }: Props) 
         toast.error(res.error);
         return;
       }
+      // No Purchase message here: Purchase is sent after delivery (migration 139).
       toast.success(a.manualSale.success);
-      const anyMetaFailed = res.orders.some((o) => o.metaPurchase?.state === "failed");
-      if (anyMetaFailed) {
-        toast.warning(a.manualSale.metaPurchaseFailedNote);
-      }
       onClose();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : a.manualSale.success);

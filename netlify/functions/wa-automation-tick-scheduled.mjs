@@ -7,19 +7,16 @@
  * postponed deliveries, the agents' midnight reset, the owner's daily report).
  * There is no pg_cron on the database. With every automation switch off the
  * tick only reads automation_settings and returns.
+ *
+ * 139: the same minute also sends the Meta Purchase of delivered orders
+ * (POST /api/cron/meta-purchase, jobs of kind meta_purchase). It runs in
+ * parallel with the tick and on its own: a failure of either never stops the
+ * other, and both stay inside the scheduled function's 30 s limit.
  */
 import { heartbeat } from "../lib/heartbeat.mjs";
 import { replayBotHandoffs } from "../lib/jobs.mjs";
 
-export default async function handler() {
-  const base = (process.env.NEXT_PUBLIC_SUPABASE_URL || "").trim().replace(/^['"]|['"]$/g, "").replace(/\/$/, "");
-  const key = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim().replace(/^['"]|['"]$/g, "");
-
-  if (!base || !key) {
-    console.error("[wa-automation-tick] Missing NEXT_PUBLIC_SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY");
-    return { statusCode: 500, body: JSON.stringify({ ok: false, error: "missing_config" }) };
-  }
-
+async function automationTick(base, key) {
   try {
     const res = await fetch(`${base}/functions/v1/wa-automation`, {
       method: "POST",
@@ -39,6 +36,45 @@ export default async function handler() {
     console.error("[wa-automation-tick]", message);
     return { statusCode: 500, body: JSON.stringify({ ok: false, error: message }) };
   }
+}
+
+/** 139: Purchase on delivery. Never throws. */
+async function metaPurchase() {
+  const siteUrl = (process.env.URL || process.env.NEXT_PUBLIC_SITE_URL || "").replace(/\/$/, "");
+  const secret = process.env.CRON_SECRET?.trim();
+  if (!siteUrl || !secret) {
+    console.error("[meta-purchase] Missing URL or CRON_SECRET");
+    return;
+  }
+  try {
+    const res = await fetch(`${siteUrl}/api/cron/meta-purchase`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${secret}` },
+      signal: AbortSignal.timeout(20_000),
+    });
+    const body = await res.text();
+    await heartbeat("meta-purchase", res.ok, res.status, res.ok ? null : body.slice(0, 300));
+    if (!res.ok) console.error("[meta-purchase]", res.status, body.slice(0, 300));
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    await heartbeat("meta-purchase", false, null, message);
+    console.error("[meta-purchase]", message);
+  }
+}
+
+export default async function handler() {
+  const base = (process.env.NEXT_PUBLIC_SUPABASE_URL || "").trim().replace(/^['"]|['"]$/g, "").replace(/\/$/, "");
+  const key = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim().replace(/^['"]|['"]$/g, "");
+
+  const purchase = metaPurchase();
+  if (!base || !key) {
+    console.error("[wa-automation-tick] Missing NEXT_PUBLIC_SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY");
+    await purchase;
+    return { statusCode: 500, body: JSON.stringify({ ok: false, error: "missing_config" }) };
+  }
+
+  const [tick] = await Promise.all([automationTick(base, key), purchase]);
+  return tick;
 }
 
 export const schedule = "* * * * *";

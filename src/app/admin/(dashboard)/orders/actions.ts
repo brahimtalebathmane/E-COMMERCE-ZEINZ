@@ -14,7 +14,6 @@ import { sanitizePhoneForMetaE164 } from "@/lib/meta-user-data";
 import { dayKey } from "@/lib/analytics/daily-profit";
 import { isValidOrderDateKey, resolveOrderedAtIso } from "@/lib/orders/ordered-at";
 import { isCtwaClickAttributable } from "@/lib/meta/ctwa-window";
-import { sendLeadSubmittedSafely } from "@/lib/meta/lead-submitted";
 import { resolveWhatsAppSaleMetaSignals } from "@/lib/whatsapp/sale-meta-signals";
 import { loadAvailableByProduct } from "@/lib/inventory/data";
 import type { OrderStatus } from "@/types";
@@ -244,8 +243,9 @@ export type BulkStatusActionResult =
 /**
  * Bulk status change for selected orders. Loops `updateOrderStatusWithEffects`
  * per order (not a raw bulk SQL UPDATE) so each order still gets state-machine
- * validation, `order_status_history` logging, and the Meta Purchase/
- * CancelledLead CAPI dispatch it would get from a single-order change —
+ * validation, `order_status_history` logging, and the Meta LeadSubmitted/
+ * CancelledLead dispatch it would get from a single-order change (Purchase is
+ * sent after delivery by the job queue, migration 139) —
  * skipping that per-order logic would silently break Meta tracking parity.
  * Returns per-order results (not just counts) so the client can patch exactly
  * the orders that actually changed rather than guessing.
@@ -771,11 +771,9 @@ export async function createWhatsAppSaleAction(
       status: row.status as OrderStatus,
     }));
 
-    // The customer placed an order in the chat: one LeadSubmitted for the whole
-    // sale (all lines resolve to the first one), whatever its initial status,
-    // and before any Purchase below. Never throws.
-    await sendLeadSubmittedSafely(supabase, results[0].id);
-
+    // No Meta event when the sale is recorded (migration 139): a sale recorded
+    // as confirmed sends LeadSubmitted through the "confirmed" change below;
+    // Purchase goes out only once it is delivered.
     if (input.initialStatus === "confirmed") {
       const requestHeaders = await headers();
       for (const result of results) {
@@ -787,7 +785,6 @@ export async function createWhatsAppSaleAction(
         );
         if (changeResult.ok) {
           result.status = changeResult.toStatus;
-          result.metaPurchase = changeResult.metaPurchase;
         }
       }
     }

@@ -14,6 +14,7 @@ export const ADMIN_ORDER_SELECT = `
   created_at,
   ordered_at,
   shipped_at,
+  updated_at,
   delivery_cost,
   note,
   quantity,

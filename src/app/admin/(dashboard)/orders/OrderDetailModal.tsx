@@ -25,6 +25,7 @@ import { OrderAutomationPanel } from "./OrderAutomationPanel";
 import { OrderInvoicePanel } from "./OrderInvoicePanel";
 import { OrderEditDialog } from "./OrderEditDialog";
 import { OrderHistoryPanel } from "./OrderHistoryPanel";
+import { META_DELIVERY_TIMING_SINCE } from "@/lib/meta/delivery-timing";
 import { canCollect, CollectButton } from "./CollectionDialog";
 import { AdminBadge, orderStatusHue } from "@/components/admin/ui";
 
@@ -240,24 +241,8 @@ export function OrderDetailModal({ order, open, onClose, onDeleted, onOrderUpdat
         setDraftStatus(json.order.status);
         onOrderUpdated(currentOrder.id, { status: json.order.status });
       }
-      const purchaseMeta = json.meta?.purchase;
-      if (purchaseMeta?.state === "sent") {
-        toast.success(a.orders.metaPurchaseCapiOk);
-        onOrderUpdated(currentOrder.id, { meta_purchase_sent: true });
-      } else if (purchaseMeta?.state === "failed") {
-        toast.error(a.orders.metaPurchaseCapiFailed);
-      } else if (
-        purchaseMeta?.state === "skipped" &&
-        purchaseMeta.reason === "missing_meta_data"
-      ) {
-        toast.warning(a.orders.metaPurchaseCapiMissingMeta);
-      } else if (
-        purchaseMeta?.state === "skipped" &&
-        purchaseMeta.reason === "already_sent"
-      ) {
-        onOrderUpdated(currentOrder.id, { meta_purchase_sent: true });
-      }
-
+      // No Purchase message on a status change: Purchase is sent after
+      // delivery by the job queue (migration 139).
       const cancelMeta = json.meta?.cancel;
       if (cancelMeta?.state === "sent") {
         toast.success(a.orders.metaCancelCapiOk);
@@ -432,6 +417,15 @@ function OrderDetailSections({
   const product = normalizeProduct(order?.products);
   const dateStr = formatDetailDate(order?.ordered_at);
   const [metaRetrying, setMetaRetrying] = useState<MetaRetryKind | null>(null);
+  // 139: a return before delivery (never shipped) owes a CancelledLead like a
+  // cancelled order — only for returns since the rule went live; a return
+  // after delivery keeps its Purchase and shows no CancelledLead at all.
+  const returnedAfterDelivery = order.status === "internal_return" && Boolean(order.shipped_at);
+  const returnedBeforeDelivery =
+    order.status === "internal_return" &&
+    !order.shipped_at &&
+    Date.parse(order.updated_at ?? "") >= Date.parse(META_DELIVERY_TIMING_SINCE);
+  const cancelLeadOwed = order.status === "cancelled" || returnedBeforeDelivery;
 
   async function onMetaRetry(kind: MetaRetryKind) {
     if (metaRetrying) return;
@@ -741,14 +735,20 @@ function OrderDetailSections({
               </button>
             ) : null}
           </li>
-          {order.status === "confirmed" || metaFlagSent(order.meta_purchase_sent) ? (
+          {/* 139: Purchase is owed once the order is delivered (shipped). */}
+          {order.status === "confirmed" && !metaFlagSent(order.meta_purchase_sent) ? (
+            <li className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-muted">{a.orders.metaPurchaseAfterDelivery}</span>
+            </li>
+          ) : null}
+          {order.status === "shipped" || metaFlagSent(order.meta_purchase_sent) ? (
             <li className="flex flex-wrap items-center justify-between gap-2">
               <span className={metaFlagSent(order.meta_purchase_sent) ? "text-success" : "text-warning"}>
                 {metaFlagSent(order.meta_purchase_sent)
                   ? a.orders.metaPurchaseSent
                   : a.orders.metaPurchaseNotSent}
               </span>
-              {order.status === "confirmed" && !metaFlagSent(order.meta_purchase_sent) ? (
+              {order.status === "shipped" && !metaFlagSent(order.meta_purchase_sent) ? (
                 <button
                   type="button"
                   disabled={Boolean(metaRetrying) || saving}
@@ -760,14 +760,15 @@ function OrderDetailSections({
               ) : null}
             </li>
           ) : null}
-          {order.status === "cancelled" || metaFlagSent(order.meta_cancel_sent) ? (
+          {/* CancelledLead: cancelled, or returned before delivery (since 139); never a return after delivery. */}
+          {cancelLeadOwed || (metaFlagSent(order.meta_cancel_sent) && !returnedAfterDelivery) ? (
             <li className="flex flex-wrap items-center justify-between gap-2">
               <span className={metaFlagSent(order.meta_cancel_sent) ? "text-success" : "text-warning"}>
                 {metaFlagSent(order.meta_cancel_sent)
                   ? a.orders.metaCancelSent
                   : a.orders.metaCancelNotSent}
               </span>
-              {order.status === "cancelled" && !metaFlagSent(order.meta_cancel_sent) ? (
+              {cancelLeadOwed && !metaFlagSent(order.meta_cancel_sent) ? (
                 <button
                   type="button"
                   disabled={Boolean(metaRetrying) || saving}

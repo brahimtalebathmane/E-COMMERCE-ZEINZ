@@ -712,7 +712,11 @@ with c(num, file, kind, obj, detail, extra) as (values
   -- 138
   ('138','138_agent_portal.sql','table','agent_portal_tokens',null,null),
   ('138','138_agent_portal.sql','function','agent_portal_view',null,null),
-  ('138','138_agent_portal.sql','anon_no_exec','public.agent_portal_view(text)',null,null)
+  ('138','138_agent_portal.sql','anon_no_exec','public.agent_portal_view(text)',null,null),
+  -- 139
+  ('139','139_meta_purchase_on_delivery.sql','function','orders_enqueue_meta_purchase',null,null),
+  ('139','139_meta_purchase_on_delivery.sql','trigger','trg_orders_zz_meta_purchase_on_delivery',null,null),
+  ('139','139_meta_purchase_on_delivery.sql','fn_body','orders_enqueue_meta_purchase',null,'%meta_purchase:%')
 ),
 notes(file, note) as (values
   ('004_product_whatsapp_e164.sql', 'Was deleted from the repo; restored from git 2026-10-06.'),

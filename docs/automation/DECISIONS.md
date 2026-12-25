@@ -60,7 +60,7 @@ behaviour the least), and why. Brief of 2026-12-02.
     (`/admin/whatsapp/orders`), the page the team already uses for these
     calls.
 13. **"تأكيد الطلب" = `confirmed` through `updateOrderStatusWithEffects`**
-    (Purchase, LeadSubmitted, stock, history) via the internal endpoint. A tap
+    (LeadSubmitted, stock, history; Purchase only after delivery since 139) via the internal endpoint. A tap
     on an order of another chat, a cancelled or already-confirmed order gets a
     polite text and changes nothing.
 14. **Customer taps "نعم، أكّد طلبي" / "عندي سؤال" and district rows run the
@@ -357,3 +357,27 @@ behaviour the least), and why. Brief of 2026-12-02.
     `automation_settings` row. That file is `backups/pre-102-106-backup.json`,
     which is kept out of git. Everything else the migrations do is additive
     (new columns, functions and keys), and `supabase/rollbacks/` reverses it.
+
+## Meta event timing (2026-12-25, migration 139)
+
+72. **Purchase on delivery, from the database.** Most deliveries are recorded
+    by `record_delivery_collection`, which changes the status inside SQL, so
+    the Purchase cannot start from one app path. An AFTER UPDATE OF status
+    trigger queues one `meta_purchase` job per order (dedupe key), and the
+    minute tick sends it through `/api/cron/meta-purchase`. The trigger
+    swallows every error: a delivery never fails because of Meta.
+73. **event_time = shipped_at**, never "now", on the pixel and the WhatsApp
+    dataset. Past Meta's 7-day limit (minus an hour) the job ends with
+    `event_too_old`. The CTWA click window is measured from the order, and a
+    click after the order is never credited to it.
+74. **LeadSubmitted only on confirmation**, event_time = the first change to
+    confirmed, still once per click id. The bot's area step and order creation
+    send nothing; `/api/internal/wa-bot` `lead_submitted` answers skipped so a
+    wa-bot build from before the change sends nothing either.
+75. **CancelledLead for a return before delivery** (confirmed →
+    internal_return), decided inside `dispatchMetaEvent` from
+    order_status_history so every path agrees. A return after delivery keeps
+    its Purchase and sends nothing. Returns before 139 never get one.
+76. **No double Purchase.** An order whose Purchase went out at confirmation
+    under the old rule has `meta_purchase_sent`: it is never queued, and a job
+    for it would end `already_sent`.
