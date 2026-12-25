@@ -661,7 +661,7 @@ html:has(.admin-root) body {
   }
 
   /* A figure inside a card sits on a soft fill, not as a card in a card. */
-  .admin-card .admin-kpi-tile {
+  [class~="admin-card"] .admin-kpi-tile {
     background: var(--fill);
     box-shadow: none;
   }
