@@ -144,21 +144,50 @@ async function routeOf(m: NewCustomerMessage): Promise<Route> {
   }
 }
 
+/**
+ * POSTs one action to wa-bot, tried again on a network error, a timeout or a 5xx/429
+ * (waits 1.5 s, then 4 s). Before this, a failed hand-off was only logged and the
+ * customer's message went unanswered. wa-bot's run/button/agent actions are safe to
+ * repeat: a run debounces and supersedes by sent_at, buttons and agent messages are
+ * claimed by message id.
+ */
+const HANDOFF_WAITS_MS = [1_500, 4_000];
+async function postToBot(body: Record<string, unknown>): Promise<Response | null> {
+  let last: Response | null = null;
+  for (let attempt = 0; attempt <= HANDOFF_WAITS_MS.length; attempt++) {
+    if (attempt > 0) await new Promise((r) => setTimeout(r, HANDOFF_WAITS_MS[attempt - 1]));
+    try {
+      const res = await fetch(`${supabaseUrl}/functions/v1/wa-bot`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${serviceKey}`, apikey: serviceKey },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (res.status < 500 && res.status !== 429) return res;
+      log("wa-bot hand-off failed, trying again", { action: body.action, conversationId: body.conversation_id, status: res.status, attempt });
+      await res.body?.cancel();
+      last = null;
+    } catch (error) {
+      log("wa-bot hand-off unreachable, trying again", { action: body.action, conversationId: body.conversation_id, attempt, error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+  return last;
+}
+
 async function startAutomation(m: NewCustomerMessage, route: Exclude<Route, "run">): Promise<void> {
   try {
-    const res = await fetch(`${supabaseUrl}/functions/v1/wa-bot`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${serviceKey}`, apikey: serviceKey },
-      body: JSON.stringify({
-        action: route === "agent" ? "agent_message" : "button",
-        conversation_id: m.conversationId,
-        message_id: m.messageId,
-        sent_at: m.sentAt,
-        wa_id: m.waId ?? null,
-        payload: m.buttonPayload ?? null,
-      }),
-      signal: AbortSignal.timeout(10_000),
+    const res = await postToBot({
+      action: route === "agent" ? "agent_message" : "button",
+      conversation_id: m.conversationId,
+      message_id: m.messageId,
+      sent_at: m.sentAt,
+      wa_id: m.waId ?? null,
+      payload: m.buttonPayload ?? null,
     });
+    if (!res) {
+      log("automation: wa-bot unreachable after retries", { route, conversationId: m.conversationId });
+      return;
+    }
     if (res.status !== 202) log("automation: wa-bot did not accept", { route, conversationId: m.conversationId, status: res.status });
     await res.body?.cancel();
   } catch (error) {
@@ -173,19 +202,18 @@ async function startBot(messages: NewCustomerMessage[]): Promise<void> {
       const route = await routeOf(m);
       if (route !== "run") return startAutomation(m, route);
       try {
-        const res = await fetch(`${supabaseUrl}/functions/v1/wa-bot`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${serviceKey}`, apikey: serviceKey },
-          body: JSON.stringify({
-            action: "run",
-            conversation_id: m.conversationId,
-            message_id: m.messageId,
-            sent_at: m.sentAt,
-            typing_sent: m.typingSent === true,
-            ...(m.unavailable ? { unavailable: true } : {}),
-          }),
-          signal: AbortSignal.timeout(10_000),
+        const res = await postToBot({
+          action: "run",
+          conversation_id: m.conversationId,
+          message_id: m.messageId,
+          sent_at: m.sentAt,
+          typing_sent: m.typingSent === true,
+          ...(m.unavailable ? { unavailable: true } : {}),
         });
+        if (!res) {
+          log("wa-bot unreachable after retries", { conversationId: m.conversationId });
+          return;
+        }
         if (res.status !== 202) log("wa-bot did not accept the run", { conversationId: m.conversationId, status: res.status });
         const body = (await res.json().catch(() => null)) as { gate?: { ok?: boolean; reason?: string; human_until?: string | null } } | null;
         // wa-bot tells whether the bot may answer this chat: the next message's indicator follows it.

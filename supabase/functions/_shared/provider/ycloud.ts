@@ -398,6 +398,9 @@ function failure(code: string | null, message: string, retryable: boolean): Send
 
 // ------------------------------------------------------------------ adapter
 
+/** How long one send may wait for YCloud before it is given up (ambiguous, never retried). */
+export const SEND_TIMEOUT_MS = 20_000;
+
 export function createYCloudProvider(config: YCloudConfig): WhatsAppProvider {
   const apiBase = (config.apiBase ?? YCLOUD_API_BASE).replace(/\/$/, "");
   const doFetch = config.fetch ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init));
@@ -432,9 +435,16 @@ export function createYCloudProvider(config: YCloudConfig): WhatsAppProvider {
         method: "POST",
         headers: { "X-API-Key": config.apiKey, "Content-Type": "application/json", Accept: "application/json" },
         body: JSON.stringify(payload),
+        // A send never hangs a run: after SEND_TIMEOUT_MS it is given up.
+        signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
       });
     } catch (error) {
-      return failure(null, `network: ${error instanceof Error ? error.message : String(error)}`, true);
+      // Ambiguous: YCloud may already have accepted the message. Not retried here
+      // (retryable=false) so the customer never gets it twice; a timeout is labelled
+      // "timeout:" so the minute tick does not resend it either.
+      const name = error instanceof Error ? error.name : "";
+      if (name === "TimeoutError" || name === "AbortError") return failure(null, `timeout: no answer from YCloud in ${SEND_TIMEOUT_MS / 1000}s`, false);
+      return failure(null, `network: ${error instanceof Error ? error.message : String(error)}`, false);
     }
 
     let json: unknown = null;

@@ -5,6 +5,7 @@ import { LanguageProvider } from "@/contexts/LanguageContext";
 import { StoreLayoutHeader } from "@/components/store/StoreLayoutHeader";
 import { StorefrontSerwistCleanup } from "@/components/store/StorefrontSerwistCleanup";
 import { STORE_DISPLAY_NAME, STORE_ORGANIZATION_JSON_LD } from "@/lib/store-identity";
+import { META_PIXEL_BOOTSTRAP_JS } from "@/lib/meta-pixel-bootstrap";
 
 const STORE_DESCRIPTION = `${STORE_DISPLAY_NAME} e-commerce storefront, product landings, and secure checkout.`;
 
@@ -103,6 +104,8 @@ export default function StoreLayout({
         shares it), so it sits at the top of <body>; both read it there.
       */}
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: ORGANIZATION_JSON_LD_HTML }} />
+      {/* Meta pixel bootstrap (fbq stub + fbevents.js), storefront only; moved here from the root layout so /admin skips it. */}
+      <script id="meta-pixel-base" dangerouslySetInnerHTML={{ __html: META_PIXEL_BOOTSTRAP_JS }} />
       <StorefrontSerwistCleanup />
       <div
         className={`${tajawal.variable} ${geistSans.variable} storefront-light flex min-h-screen min-w-0 flex-col overflow-x-clip font-sans`}

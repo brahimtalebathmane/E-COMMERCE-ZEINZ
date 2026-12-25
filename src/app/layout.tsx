@@ -1,5 +1,4 @@
 import type { Metadata, Viewport } from "next";
-import { META_PIXEL_BOOTSTRAP_JS } from "@/lib/meta-pixel-bootstrap";
 import { BRAND_COLOR, BRAND_NAME } from "@/lib/site-branding";
 import "./globals.css";
 
@@ -67,10 +66,7 @@ export default function RootLayout({
       <body
         className="min-h-screen antialiased"
       >
-        <script
-          id="meta-pixel-base"
-          dangerouslySetInnerHTML={{ __html: META_PIXEL_BOOTSTRAP_JS }}
-        />
+        {/* The Meta pixel loads in the storefront layout only: /admin never downloads fbevents.js. */}
         {children}
       </body>
     </html>
