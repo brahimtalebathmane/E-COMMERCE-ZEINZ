@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { AdminBadge, AdminButton, AdminCard, AdminInput, AdminTextarea } from "@/components/admin/ui";
+import { AdminActionMenu, AdminBadge, AdminButton, AdminCard, AdminInput, AdminTextarea } from "@/components/admin/ui";
 import { saveBotRuleAction, setBotRuleStateAction } from "../actions";
 
 export type RuleRow = {
@@ -71,6 +71,14 @@ export function RulesView({ rules, history }: { rules: RuleRow[]; history: RuleH
   const [editing, setEditing] = useState<string | "new" | null>(null);
   const [openHistory, setOpenHistory] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  const toggleExpanded = (id: string) =>
+    setExpanded((cur) => {
+      const next = new Set(cur);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
 
   const live = rules.filter((r) => !r.deleted_at);
   const deleted = rules.filter((r) => r.deleted_at);
@@ -108,7 +116,7 @@ export function RulesView({ rules, history }: { rules: RuleRow[]; history: RuleH
           />
         </AdminCard>
       ) : (
-        <AdminButton onClick={() => setEditing("new")}>+ قاعدة جديدة</AdminButton>
+        <AdminButton className="w-full md:w-auto" onClick={() => setEditing("new")}>+ قاعدة جديدة</AdminButton>
       )}
 
       {live.map((rule) => (
@@ -122,21 +130,37 @@ export function RulesView({ rules, history }: { rules: RuleRow[]; history: RuleH
             />
           ) : (
             <div className="space-y-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <h3 className="font-semibold">{rule.title}</h3>
-                {rule.category ? <AdminBadge size="sm" hue="sky">{rule.category}</AdminBadge> : null}
-                <AdminBadge size="sm" hue={rule.is_active ? "emerald" : "slate"}>{rule.is_active ? "مفعّلة" : "معطّلة"}</AdminBadge>
-                <span className="text-xs text-muted">ترتيب {rule.sort_order}</span>
+              <div className="flex items-start gap-2">
+                <div className="min-w-0 flex-1">
+                  <h3 className="text-[16px] font-semibold">{rule.title}</h3>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                    <AdminBadge size="sm" hue={rule.is_active ? "emerald" : "slate"}>{rule.is_active ? "مفعّلة" : "معطّلة"}</AdminBadge>
+                    {rule.category ? <AdminBadge size="sm" hue="sky" dot={false}>{rule.category}</AdminBadge> : null}
+                    <span className="text-[12px] text-muted">ترتيب <span dir="ltr">{rule.sort_order}</span></span>
+                  </div>
+                </div>
+                <AdminActionMenu
+                  title={rule.title}
+                  items={[
+                    { label: `السجل (${historyFor(rule.id).length})`, onSelect: () => setOpenHistory(openHistory === rule.id ? null : rule.id) },
+                    { label: "حذف", tone: "danger", disabled: pending, onSelect: () => state(rule.id, "delete") },
+                  ]}
+                />
               </div>
-              <p className={`whitespace-pre-wrap text-sm ${rule.is_active ? "" : "text-muted"}`}>{rule.content}</p>
-              <div className="flex flex-wrap gap-2">
-                <AdminButton variant="sm-ghost" onClick={() => setEditing(rule.id)} disabled={pending}>تعديل</AdminButton>
-                <AdminButton variant="sm-ghost" onClick={() => state(rule.id, rule.is_active ? "disable" : "enable")} disabled={pending}>
+              <div className="rounded-xl bg-fill p-3">
+                <p className={`whitespace-pre-wrap text-[14px] leading-relaxed ${rule.is_active ? "" : "text-muted"} ${expanded.has(rule.id) ? "" : "line-clamp-4"}`}>
+                  {rule.content}
+                </p>
+                {rule.content.split("\n").length > 4 || rule.content.length > 260 ? (
+                  <button type="button" onClick={() => toggleExpanded(rule.id)} className="mt-1.5 text-[13px] font-semibold text-brand">
+                    {expanded.has(rule.id) ? "عرض أقل" : "عرض النص كاملاً"}
+                  </button>
+                ) : null}
+              </div>
+              <div className="flex gap-2">
+                <AdminButton variant="sm-ghost" className="flex-1 md:flex-none" onClick={() => setEditing(rule.id)} disabled={pending}>تعديل</AdminButton>
+                <AdminButton variant="sm-ghost" className="flex-1 md:flex-none" onClick={() => state(rule.id, rule.is_active ? "disable" : "enable")} disabled={pending}>
                   {rule.is_active ? "تعطيل" : "تفعيل"}
-                </AdminButton>
-                <AdminButton variant="sm-ghost" onClick={() => state(rule.id, "delete")} disabled={pending}>حذف</AdminButton>
-                <AdminButton variant="sm-ghost" onClick={() => setOpenHistory(openHistory === rule.id ? null : rule.id)}>
-                  السجل ({historyFor(rule.id).length})
                 </AdminButton>
               </div>
               {openHistory === rule.id ? <History rows={historyFor(rule.id)} /> : null}

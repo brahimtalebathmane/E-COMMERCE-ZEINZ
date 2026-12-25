@@ -87,13 +87,14 @@ export default async function AgentsPage({ searchParams }: { searchParams: Promi
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-semibold">معدل الإلغاء:</span>
+            <span className="text-[13px] font-semibold text-muted">معدل الإلغاء</span>
             {CANCEL_PERIODS.map((p) => (
               <Link
                 key={p.key}
                 href={linkFor({ f: filter, period: p.key })}
                 aria-current={period === p.key ? "page" : undefined}
-                className={`rounded-xl px-3 py-1.5 text-xs font-semibold ${period === p.key ? "bg-[var(--foreground)] text-[var(--background)]" : "bg-fill"}`}
+                className="admin-chip"
+                data-active={period === p.key}
               >
                 {p.label}
               </Link>
@@ -108,13 +109,14 @@ export default async function AgentsPage({ searchParams }: { searchParams: Promi
 
       <AdminCard>
         <div className="mb-3 flex flex-wrap items-center gap-2">
-          <h2 className="font-semibold">الطلبات عند المندوبين</h2>
+          <h2 className="admin-section-title w-full md:w-auto">الطلبات عند المندوبين</h2>
           {FILTERS.map((f) => (
             <Link
               key={f.key}
               href={linkFor({ f: f.key, period })}
               aria-current={filter === f.key ? "page" : undefined}
-              className={`rounded-xl px-3 py-1.5 text-xs font-semibold ${filter === f.key ? "bg-[var(--foreground)] text-[var(--background)]" : "bg-fill"}`}
+              className="admin-chip"
+              data-active={filter === f.key}
             >
               {f.label}
             </Link>
@@ -123,9 +125,32 @@ export default async function AgentsPage({ searchParams }: { searchParams: Promi
         {rows.length === 0 ? (
           <p className="text-sm text-muted">لا توجد طلبات.</p>
         ) : (
-          <div className="overflow-x-auto">
+          <>
+          <ul className="-mx-4 divide-y divide-line md:hidden">
+            {rows.map((o) => (
+              <li key={o.id} className="px-4 py-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="truncate text-[15px] font-semibold">{o.customer_name ?? "—"}</p>
+                    <p className="mt-0.5 truncate text-[13px] text-muted">{o.products?.name_ar ?? "—"} · {o.delivery_area ?? "—"}</p>
+                  </div>
+                  <span className="shrink-0 text-[15px] font-bold tabular-nums" dir="ltr">{Number(o.total_price)}</span>
+                </div>
+                <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[12px]">
+                  <span className="rounded-full bg-[var(--hue-sky-bg)] px-2 py-0.5 font-medium text-[var(--hue-sky-fg)]">
+                    {o.delivery_state === "offered" && !o.treasury_parties ? "غير مقبول" : (DELIVERY_STATE_LABEL[o.delivery_state] ?? o.delivery_state)}
+                    {o.delivery_state === "postponed" && o.postponed_until ? ` — ${o.postponed_until.slice(0, 16).replace("T", " ")}` : ""}
+                  </span>
+                  <span className="text-muted">🛵 {o.treasury_parties?.name ?? "—"}</span>
+                  {o.call_attempts ? <span className="text-muted">· {o.call_attempts} محاولة</span> : null}
+                </div>
+                {o.automation_alert ? <p className="mt-1.5 text-[12px] text-danger">⚠️ {o.automation_alert}</p> : null}
+              </li>
+            ))}
+          </ul>
+          <div className="hidden overflow-x-auto md:block">
             <table className="w-full text-sm">
-              <thead className="text-xs text-muted">
+              <thead className="border-b border-line text-[12px] text-muted">
                 <tr>
                   <th className="p-2 text-start">المنتج</th>
                   <th className="p-2 text-start">الزبون / المنطقة</th>
@@ -154,6 +179,7 @@ export default async function AgentsPage({ searchParams }: { searchParams: Promi
               </tbody>
             </table>
           </div>
+          </>
         )}
       </AdminCard>
     </div>

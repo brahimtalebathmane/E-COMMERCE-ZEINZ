@@ -57,7 +57,7 @@ function AgentCard({ agent, stats }: { agent: AgentRow; stats: AgentCancelStats 
       }
     });
 
-  const input = "min-h-[40px] w-full rounded-xl border border-line bg-canvas px-3 py-2 text-sm";
+  const input = "admin-input !min-h-[40px]";
   return (
     <AdminCard>
       <div className="mb-3 flex flex-wrap items-center gap-2">

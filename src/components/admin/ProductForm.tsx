@@ -785,7 +785,7 @@ export function ProductForm({ mode, initial, countries }: Props) {
 
         {showLandingFields ? (
         <>
-        <section className="sm:col-span-2 space-y-4 rounded-xl border border-line bg-surface p-4">
+        <section className="sm:col-span-2 space-y-4 admin-card p-4 md:p-5">
           <div>
             <h3 className="text-sm font-semibold text-ink">{a.productForm.sectionBrand}</h3>
             <p className="mt-1 text-xs text-muted">{a.productForm.sectionBrandHint}</p>
@@ -825,7 +825,7 @@ export function ProductForm({ mode, initial, countries }: Props) {
           </div>
         </section>
 
-        <section className="sm:col-span-2 space-y-3 rounded-xl border border-line bg-surface p-4">
+        <section className="sm:col-span-2 space-y-3 admin-card p-4 md:p-5">
           <div>
             <h3 className="text-sm font-semibold text-ink">{a.productForm.sectionHeader}</h3>
             <p className="mt-1 text-xs text-muted">{a.productForm.sectionHeaderHint}</p>
@@ -1050,7 +1050,7 @@ export function ProductForm({ mode, initial, countries }: Props) {
         </div>
         </>
         ) : null}
-        <div className="sm:col-span-2 rounded-xl border border-line bg-surface p-4">
+        <div className="sm:col-span-2 admin-card p-4 md:p-5">
           <h3 className="text-sm font-semibold">{a.productForm.sectionPipeline}</h3>
           <p className="mt-1 text-xs text-muted">{a.productForm.sectionPipelineHint}</p>
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
@@ -1127,7 +1127,7 @@ export function ProductForm({ mode, initial, countries }: Props) {
             </div>
           </div>
         </div>
-        <div className="sm:col-span-2 rounded-xl border border-line bg-surface p-4">
+        <div className="sm:col-span-2 admin-card p-4 md:p-5">
           <h3 className="text-sm font-semibold">{a.productForm.sectionFulfillment}</h3>
           <p className="mt-1 text-xs text-muted">{a.productForm.sectionFulfillmentHint}</p>
           <div className="mt-4 grid gap-4 sm:grid-cols-2">

@@ -172,7 +172,7 @@ export function OrderAutomationPanel({
   }
 
   const inputClass =
-    "min-h-[40px] w-full max-w-[10rem] rounded-xl border border-line bg-canvas px-3 py-2 text-sm tabular-nums disabled:opacity-60";
+    "admin-input max-w-[10rem] !min-h-[40px] tabular-nums disabled:opacity-60";
   const buttonClass =
     "min-h-[40px] shrink-0 rounded-xl border border-[var(--accent)] bg-brand px-3 py-2 text-xs font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60";
 
@@ -247,7 +247,7 @@ export function OrderAutomationPanel({
                 value={account}
                 onChange={(e) => setAccount(e.target.value)}
                 disabled={busy}
-                className="min-h-[40px] rounded-xl border border-line bg-canvas px-3 py-2 text-sm"
+                className="admin-input !w-auto !min-h-[40px]"
               >
                 <option value="">الحساب…</option>
                 {info.accounts.map((a) => (
@@ -322,7 +322,7 @@ export function OrderAutomationPanel({
               value={when}
               disabled={busy}
               onChange={(e) => setWhen(e.target.value)}
-              className="admin-input min-h-[40px] rounded-xl border border-line bg-canvas px-3 py-2"
+              className="admin-input !min-h-[40px]"
             />
             <button type="button" disabled={busy} onClick={() => void postpone()} className={buttonClass}>
               تأجيل

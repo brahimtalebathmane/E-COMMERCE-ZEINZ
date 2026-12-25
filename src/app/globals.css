@@ -660,6 +660,12 @@ html:has(.admin-root) body {
     @apply admin-card relative overflow-hidden p-3.5 md:p-5;
   }
 
+  /* A figure inside a card sits on a soft fill, not as a card in a card. */
+  .admin-card .admin-kpi-tile {
+    background: var(--fill);
+    box-shadow: none;
+  }
+
   .admin-kpi-tile-accent {
     @apply absolute inset-y-0 start-0 w-1 rounded-full;
   }
@@ -777,6 +783,10 @@ html:has(.admin-root) body {
   from { transform: scale(0.97) translateY(6px); opacity: 0; }
   to { transform: none; opacity: 1; }
 }
+@keyframes admin-drawer-in {
+  from { transform: translateX(-28px); opacity: 0.3; }
+  to { transform: none; opacity: 1; }
+}
 @keyframes admin-overlay-in {
   from { opacity: 0; }
   to { opacity: 1; }
@@ -787,6 +797,7 @@ html:has(.admin-root) body {
   .admin-pop { animation: admin-pop-in 180ms cubic-bezier(0.2, 0.9, 0.25, 1) both; }
   @media (min-width: 768px) {
     .admin-sheet-panel { animation-name: admin-pop-in; animation-duration: 200ms; }
+    .admin-drawer { animation-name: admin-drawer-in; animation-duration: 240ms; }
   }
 }
 

@@ -287,7 +287,7 @@ export function OrderDetailModal({ order, open, onClose, onDeleted, onOrderUpdat
 
   return createPortal(
     <div
-      className="admin-shell fixed inset-0 z-[100] flex items-end justify-center p-0 md:items-center md:p-4"
+      className="admin-shell fixed inset-0 z-[100] flex items-end justify-center p-0 md:items-stretch md:justify-end"
       dir="rtl"
       lang="ar"
     >
@@ -301,7 +301,7 @@ export function OrderDetailModal({ order, open, onClose, onDeleted, onOrderUpdat
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="admin-sheet-panel relative z-10 flex max-h-[min(92dvh,900px)] w-full flex-col overflow-hidden rounded-t-[24px] bg-canvas shadow-[var(--admin-shadow-lg)] md:max-h-[90vh] md:max-w-xl md:rounded-2xl"
+        className="admin-sheet-panel admin-drawer relative z-10 flex max-h-[min(92dvh,900px)] w-full flex-col overflow-hidden rounded-t-[24px] bg-canvas shadow-[var(--admin-shadow-lg)] md:h-dvh md:max-h-none md:max-w-[540px] md:rounded-none md:rounded-e-none md:rounded-s-[20px]"
       >
         <div className="mx-auto mt-2 h-1 w-9 shrink-0 rounded-full bg-[var(--admin-border-strong)] md:hidden" aria-hidden />
         <div className="flex shrink-0 items-start justify-between gap-3 border-b border-line px-4 pb-3 pt-2 md:px-5 md:pt-4">
@@ -847,7 +847,7 @@ function QuantityEditor({
             void onSave();
           }
         }}
-        className="min-h-[40px] w-full max-w-[10rem] rounded-xl border border-line bg-canvas px-3 py-2 text-sm tabular-nums disabled:opacity-60"
+        className="admin-input max-w-[10rem] !min-h-[40px] tabular-nums disabled:opacity-60"
       />
       <button
         type="button"
@@ -903,7 +903,7 @@ function OrderDateEditor({
         disabled={saving}
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
-        className="min-h-[40px] w-full max-w-[10rem] rounded-xl border border-line bg-canvas px-3 py-2 text-sm tabular-nums disabled:opacity-60"
+        className="admin-input max-w-[10rem] !min-h-[40px] tabular-nums disabled:opacity-60"
       />
       <button
         type="button"
@@ -974,7 +974,7 @@ function DeliveryCostEditor({
             void onSave();
           }
         }}
-        className="min-h-[40px] w-full max-w-[10rem] rounded-xl border border-line bg-canvas px-3 py-2 text-sm tabular-nums disabled:opacity-60"
+        className="admin-input max-w-[10rem] !min-h-[40px] tabular-nums disabled:opacity-60"
       />
       <button
         type="button"

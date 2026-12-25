@@ -38,7 +38,7 @@ type Form = {
 };
 
 const input =
-  "min-h-[44px] w-full rounded-xl border border-line bg-canvas px-3 py-2 text-sm disabled:opacity-60";
+  "admin-input disabled:opacity-60";
 const label = "block space-y-1 text-xs font-semibold text-muted";
 
 function toForm(v: OrderEditValues): Form {
