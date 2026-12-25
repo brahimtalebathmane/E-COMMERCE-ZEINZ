@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { ConfirmDialog } from "@/components/admin/ConfirmDialog";
 import { AdminSheet, useIsDesktop } from "./AdminSheet";
 
@@ -57,26 +58,51 @@ export function AdminActionMenu({
   const [pending, setPending] = useState<AdminMenuItem | null>(null);
   const desktop = useIsDesktop();
   const wrapRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const popRef = useRef<HTMLDivElement>(null);
+  const [popStyle, setPopStyle] = useState<CSSProperties | null>(null);
   const menuId = useId();
   const visible = items.filter((i) => !i.hidden);
   const normal = visible.filter((i) => i.tone !== "danger");
   const danger = visible.filter((i) => i.tone === "danger");
 
+  // Computer: the popover is drawn in <body> at the button's place, so a card
+  // with overflow hidden (tables) never clips it. It opens upwards near the bottom.
   useEffect(() => {
     if (!open || !desktop) return;
+    const place = () => {
+      const r = buttonRef.current?.getBoundingClientRect();
+      if (!r) return;
+      const rtl = getComputedStyle(buttonRef.current as Element).direction === "rtl";
+      const style: CSSProperties = { position: "fixed", zIndex: 120 };
+      const alignLeft = (align === "end") === rtl;
+      if (alignLeft) style.left = Math.max(8, r.left);
+      else style.right = Math.max(8, window.innerWidth - r.right);
+      if (r.bottom + 260 > window.innerHeight && r.top > 260) style.bottom = window.innerHeight - r.top + 6;
+      else style.top = r.bottom + 6;
+      setPopStyle(style);
+    };
+    place();
     const onDown = (e: PointerEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
+      const t = e.target as Node;
+      if (wrapRef.current?.contains(t) || popRef.current?.contains(t)) return;
+      setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setOpen(false);
     };
+    const onScroll = () => setOpen(false);
     document.addEventListener("pointerdown", onDown);
     window.addEventListener("keydown", onKey);
+    window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("resize", onScroll);
     return () => {
       document.removeEventListener("pointerdown", onDown);
       window.removeEventListener("keydown", onKey);
+      window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("resize", onScroll);
     };
-  }, [open, desktop]);
+  }, [open, desktop, align]);
 
   if (visible.length === 0) return null;
 
@@ -141,6 +167,7 @@ export function AdminActionMenu({
       onKeyDown={(e) => e.stopPropagation()}
     >
       <button
+        ref={buttonRef}
         type="button"
         aria-label={label}
         title={label}
@@ -153,17 +180,23 @@ export function AdminActionMenu({
         {trigger ?? <DotsIcon />}
       </button>
 
-      {open && desktop ? (
-        <div
-          id={menuId}
-          role="menu"
-          className={`absolute top-full z-40 mt-1.5 min-w-[13rem] rounded-xl border border-line bg-[var(--admin-elevated)] p-1.5 shadow-[var(--admin-shadow-lg)] ${
-            align === "end" ? "end-0" : "start-0"
-          }`}
-        >
-          {list}
-        </div>
-      ) : null}
+      {open && desktop && popStyle
+        ? createPortal(
+            <div className="admin-shell" dir="rtl" lang="ar">
+              <div
+                ref={popRef}
+                id={menuId}
+                role="menu"
+                style={popStyle}
+                className="min-w-[13rem] max-w-[18rem] rounded-xl border border-line bg-[var(--admin-elevated)] p-1.5 shadow-[var(--admin-shadow-lg)]"
+                onClick={(e) => e.stopPropagation()}
+              >
+                {list}
+              </div>
+            </div>,
+            document.body,
+          )
+        : null}
 
       {open && !desktop ? (
         <AdminSheet title={title ?? label} onClose={() => setOpen(false)}>

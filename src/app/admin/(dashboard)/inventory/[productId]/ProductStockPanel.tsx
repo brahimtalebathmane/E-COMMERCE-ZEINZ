@@ -7,6 +7,7 @@ import { adminAr as a } from "@/locales/admin-ar";
 import { formatMoney } from "@/lib/currency";
 import { formatDateTimeAr } from "@/lib/format-date";
 import {
+  AdminActionMenu,
   AdminButton,
   AdminCard,
   AdminInput,
@@ -195,6 +196,53 @@ export function ProductStockPanel({
         {newestFirst.length === 0 ? (
           <p className="p-4 text-sm text-muted">{a.inventory.historyEmpty}</p>
         ) : (
+          <>
+          {/* Phone: one line per movement */}
+          <ul className="divide-y divide-line md:hidden">
+            {newestFirst.map((m) => (
+              <li key={m.id} className={`flex items-start gap-3 px-4 py-3 ${m.deletedAt ? "opacity-60" : ""}`}>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[15px] font-semibold">
+                    {a.inventory.movementTypes[m.type]}
+                    {m.isCorrection ? <span className="font-normal text-muted"> · {a.inventory.correction}</span> : null}
+                  </p>
+                  <p className="mt-0.5 text-[12px] text-muted">
+                    {formatDateTimeAr(m.createdAt)} · {m.createdByName ?? "—"}
+                  </p>
+                  {m.reason || m.orderId ? (
+                    <p className="mt-1 break-words text-[13px] text-muted">
+                      {m.orderId ? <span dir="ltr" className="font-mono">{a.inventory.orderRef.replace("{id}", m.orderId.slice(0, 8))}</span> : null}
+                      {m.orderId && m.reason ? " · " : null}
+                      {m.reason}
+                    </p>
+                  ) : null}
+                </div>
+                <div className="shrink-0 text-end">
+                  <p className={`font-mono text-[16px] font-bold tabular-nums ${m.quantity < 0 ? "text-danger" : "text-success"}`} dir="ltr">
+                    {m.quantity > 0 ? `+${m.quantity}` : m.quantity}
+                  </p>
+                  <p className="text-[11px] text-muted">
+                    {a.inventory.colBalance} <span className="font-mono tabular-nums" dir="ltr">{m.balanceAfter}</span>
+                  </p>
+                </div>
+                {owner ? (
+                  <AdminActionMenu
+                    className="-me-2"
+                    title={a.inventory.movementTypes[m.type]}
+                    items={[
+                      { label: m.deletedAt ? a.owner.restore : a.owner.edit, onSelect: () => setEditing(m) },
+                      {
+                        label: a.owner.resetManual,
+                        onSelect: () => setResetOrderId(m.orderId),
+                        hidden: !(m.orderStockManual && m.orderId),
+                      },
+                    ]}
+                  />
+                ) : null}
+              </li>
+            ))}
+          </ul>
+          <div className="hidden md:block">
           <AdminTable>
             <AdminTableHead>
               <tr>
@@ -269,6 +317,8 @@ export function ProductStockPanel({
               ))}
             </AdminTableBody>
           </AdminTable>
+          </div>
+          </>
         )}
       </AdminCard>
 
