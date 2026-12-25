@@ -429,7 +429,7 @@ export function WhatsAppSaleForm({ open, onClose, initialPhone = null }: Props) 
     >
       <button
         type="button"
-        className="absolute inset-0 bg-[var(--overlay)] md:backdrop-blur-[2px]"
+        className="admin-overlay absolute inset-0 bg-[var(--overlay)] md:backdrop-blur-[2px]"
         aria-label={a.manualSale.close}
         onClick={onClose}
       />
@@ -437,7 +437,7 @@ export function WhatsAppSaleForm({ open, onClose, initialPhone = null }: Props) 
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="relative z-10 flex max-h-[min(92dvh,900px)] w-full max-w-lg flex-col rounded-t-2xl border border-line-strong bg-[var(--admin-elevated)] shadow-[0_24px_60px_-24px_rgba(0,0,0,0.85)] sm:max-h-[90vh] sm:rounded-2xl"
+        className="relative z-10 flex max-h-[min(92dvh,900px)] w-full max-w-lg flex-col admin-sheet-panel rounded-t-[24px] bg-[var(--admin-elevated)] shadow-[var(--admin-shadow-lg)] sm:max-h-[90vh] sm:rounded-2xl"
       >
         <div className="flex shrink-0 items-start justify-between gap-3 border-b border-line px-4 py-4 sm:px-5">
           <div className="min-w-0">

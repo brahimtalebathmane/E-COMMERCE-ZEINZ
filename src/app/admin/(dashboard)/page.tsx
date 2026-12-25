@@ -13,6 +13,82 @@ import { parseProductTestStatus } from "@/lib/product-test-status";
 import { DashboardHome, type DashboardData, type DashboardVisibility } from "./DashboardHome";
 import { enforceAdminRoute } from "@/lib/auth/route-guard";
 import { SystemHealthCard } from "@/components/admin/SystemHealthCard";
+import { isOverdue, loadDeliveryQueues } from "@/lib/orders/delivery-queues";
+import { getTreasuryGoLive, loadAccounts, loadAgentBalances } from "@/lib/treasury/data";
+
+const DAY_MS = 86_400_000;
+/** Nouakchott is UTC+0 all year, so a UTC date is the business day. */
+const dayKeyOf = (iso: string) => iso.slice(0, 10);
+
+/** The home page's extra read-only figures: last 14 days, queues, treasury. */
+async function loadHomeExtras(opts: {
+  supabase: Awaited<ReturnType<typeof createClient>>;
+  countryId: string;
+  orders: boolean;
+  treasury: boolean;
+}): Promise<Pick<DashboardData, "daily" | "queues" | "treasury">> {
+  const now = Date.now();
+  const since = new Date(now - 13 * DAY_MS);
+  since.setUTCHours(0, 0, 0, 0);
+  const [ordersRes, queues, treasury] = await Promise.all([
+    opts.orders
+      ? opts.supabase
+          .from("orders")
+          .select("ordered_at, status, products!inner(country_id)")
+          .eq("products.country_id", opts.countryId)
+          .gte("ordered_at", since.toISOString())
+          .is("deleted_at", null)
+          .limit(5000)
+      : Promise.resolve({ data: null, error: null }),
+    opts.orders ? loadDeliveryQueues(createServiceClient(), opts.countryId).catch(() => null) : Promise.resolve(null),
+    opts.treasury
+      ? (async () => {
+          const service = createServiceClient();
+          const live = await getTreasuryGoLive(service, opts.countryId);
+          if (!live) return null;
+          const [accounts, balances] = await Promise.all([
+            loadAccounts(service, opts.countryId),
+            loadAgentBalances(service, opts.countryId),
+          ]);
+          return {
+            total: accounts.reduce((sum, acc) => sum + acc.balance, 0),
+            cashHeld: balances.reduce((sum, b) => sum + (b.cashHeld > 0 ? b.cashHeld : 0), 0),
+            agentsHolding: balances.filter((b) => b.cashHeld > 0).length,
+          };
+        })().catch(() => null)
+      : Promise.resolve(null),
+  ]);
+
+  let daily: DashboardData["daily"] = null;
+  if (opts.orders && !ordersRes.error && ordersRes.data) {
+    const days = new Map<string, { shipped: number; confirmed: number; pending: number; cancelled: number; other: number }>();
+    for (let i = 0; i < 14; i++) {
+      days.set(dayKeyOf(new Date(since.getTime() + i * DAY_MS).toISOString()), { shipped: 0, confirmed: 0, pending: 0, cancelled: 0, other: 0 });
+    }
+    for (const row of ordersRes.data as Array<{ ordered_at: string; status: string }>) {
+      const d = days.get(dayKeyOf(String(row.ordered_at)));
+      if (!d) continue;
+      if (row.status === "shipped") d.shipped += 1;
+      else if (row.status === "confirmed") d.confirmed += 1;
+      else if (row.status === "pending") d.pending += 1;
+      else if (row.status === "cancelled") d.cancelled += 1;
+      else d.other += 1;
+    }
+    daily = [...days.entries()].map(([key, d]) => ({ key, ...d, total: d.shipped + d.confirmed + d.pending + d.cancelled + d.other }));
+  }
+
+  return {
+    daily,
+    queues: queues
+      ? {
+          confirmed: queues.confirmed.length,
+          postponed: queues.postponed.length,
+          overdue: queues.postponed.filter((o) => isOverdue(o, now)).length,
+        }
+      : null,
+    treasury,
+  };
+}
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +104,16 @@ export default async function AdminHomePage() {
   const currency = selectedCountry?.currency ?? "MRU";
 
   const supabase = await createClient();
+  const canViewTreasury = access
+    ? hasPermission(access, PERMISSIONS.view_treasury) || hasPermission(access, PERMISSIONS.manage_treasury)
+    : false;
+  // Started now, read alongside the summary below.
+  const extrasPromise = loadHomeExtras({
+    supabase,
+    countryId: selectedCountryId,
+    orders: canViewOrders,
+    treasury: canViewTreasury && hasLocalOperations(selectedCountry),
+  });
   const loadsProducts = canViewAnalytics || canManageProducts;
   // The old page read every order and every ad-spend row of the country to
   // compute a few figures. admin_home_summary (121, SECURITY INVOKER: same
@@ -141,7 +227,11 @@ export default async function AdminHomePage() {
         }))
       : [];
 
+  const extras = await extrasPromise;
+
   const data: DashboardData = {
+    ...extras,
+    userName: access?.displayName?.trim() || null,
     grossRevenue,
     netProfit,
     totalOrders: canViewOrders && counts ? num(counts.totalOrders) : 0,

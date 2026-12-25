@@ -21,8 +21,8 @@ export const viewport: Viewport = {
   // 122: the keyboard resizes the page, so the chat composer stays above it (Android and iOS).
   interactiveWidget: "resizes-content",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f9f9f9" },
-    { media: "(prefers-color-scheme: dark)", color: "#161618" },
+    { media: "(prefers-color-scheme: light)", color: "#f6f7f8" },
+    { media: "(prefers-color-scheme: dark)", color: "#0e0e11" },
   ],
 };
 

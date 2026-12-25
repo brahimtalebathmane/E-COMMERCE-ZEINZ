@@ -478,3 +478,59 @@ export function StopIcon(props: IconProps) {
     </Base>
   );
 }
+
+export function TruckIcon(props: IconProps) {
+  return (
+    <Base {...props}>
+      <path d="M3 6.5h11v9H3z" />
+      <path d="M14 9.5h4l3 3v3h-7" />
+      <circle cx="7" cy="17.5" r="1.8" />
+      <circle cx="17.5" cy="17.5" r="1.8" />
+    </Base>
+  );
+}
+
+export function TrendUpIcon(props: IconProps) {
+  return (
+    <Base {...props}>
+      <path d="m3 17 6-6 4 4 8-8" />
+      <path d="M15 7h6v6" />
+    </Base>
+  );
+}
+
+export function CashIcon(props: IconProps) {
+  return (
+    <Base {...props}>
+      <rect x="2.5" y="6" width="19" height="12" rx="2.5" />
+      <circle cx="12" cy="12" r="2.6" />
+      <path d="M6 9.5v.01M18 14.5v.01" />
+    </Base>
+  );
+}
+
+export function BoltIcon(props: IconProps) {
+  return (
+    <Base {...props}>
+      <path d="M13 2.5 4.5 13.5H11l-1 8 8.5-11H12z" />
+    </Base>
+  );
+}
+
+export function CalendarIcon(props: IconProps) {
+  return (
+    <Base {...props}>
+      <rect x="3.5" y="5" width="17" height="15.5" rx="2.5" />
+      <path d="M3.5 10h17M8 3v4M16 3v4" />
+    </Base>
+  );
+}
+
+export function CheckCircleIcon(props: IconProps) {
+  return (
+    <Base {...props}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="m8 12.3 2.7 2.7L16.2 9.5" />
+    </Base>
+  );
+}

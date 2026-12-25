@@ -268,12 +268,12 @@ export function OrderEditDialog({
 
   return createPortal(
     <div className="admin-shell fixed inset-0 z-[120] flex items-end justify-center sm:items-center sm:p-4" dir="rtl" lang="ar">
-      <button type="button" className="absolute inset-0 bg-[var(--overlay)]" aria-label="إغلاق" disabled={saving} onClick={onClose} />
+      <button type="button" className="admin-overlay absolute inset-0 bg-[var(--overlay)]" aria-label="إغلاق" disabled={saving} onClick={onClose} />
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="relative z-10 flex max-h-[94dvh] w-full max-w-lg flex-col rounded-t-2xl border border-line-strong bg-[var(--admin-elevated)] shadow-[0_24px_60px_-24px_rgba(0,0,0,0.85)] sm:rounded-2xl"
+        className="relative z-10 flex max-h-[94dvh] w-full max-w-lg flex-col admin-sheet-panel rounded-t-[24px] bg-[var(--admin-elevated)] shadow-[var(--admin-shadow-lg)] sm:rounded-2xl"
       >
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-line px-4 py-3">
           <h2 id={titleId} className="text-base font-semibold">

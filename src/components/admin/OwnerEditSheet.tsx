@@ -109,14 +109,14 @@ export function OwnerEditSheet({
       <button
         type="button"
         aria-label={t.cancel}
-        className="absolute inset-0 bg-[var(--overlay)]"
+        className="admin-overlay absolute inset-0 bg-[var(--overlay)]"
         onClick={() => (busy ? null : onClose())}
       />
       <div
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="relative flex max-h-[92dvh] w-full flex-col rounded-t-[22px] bg-canvas shadow-[var(--admin-shadow-lg)] sm:max-w-lg sm:rounded-[22px]"
+        className="admin-sheet-panel relative flex max-h-[92dvh] w-full flex-col rounded-t-[24px] bg-canvas shadow-[var(--admin-shadow-lg)] sm:max-w-lg sm:rounded-[22px]"
       >
         <div className="flex shrink-0 items-center justify-between gap-2 px-4 pb-2 pt-3">
           <button

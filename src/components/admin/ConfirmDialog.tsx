@@ -57,7 +57,7 @@ export function ConfirmDialog({
     >
       <button
         type="button"
-        className="absolute inset-0 bg-[var(--overlay)] md:backdrop-blur-[2px]"
+        className="admin-overlay absolute inset-0 bg-[var(--overlay)] md:backdrop-blur-[3px]"
         aria-label={cancelLabel}
         onClick={onCancel}
       />
@@ -65,7 +65,7 @@ export function ConfirmDialog({
         role="alertdialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="relative z-10 w-full max-w-sm rounded-2xl border border-line-strong bg-[var(--admin-elevated)] p-5 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.85)]"
+        className="admin-pop relative z-10 w-full max-w-sm rounded-[20px] bg-[var(--admin-elevated)] p-5 shadow-[var(--admin-shadow-lg)]"
       >
         <h2 id={titleId} className="text-base font-semibold text-ink">
           {title}

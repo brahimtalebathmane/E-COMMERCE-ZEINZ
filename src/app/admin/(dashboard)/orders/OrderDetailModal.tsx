@@ -294,7 +294,7 @@ export function OrderDetailModal({ order, open, onClose, onDeleted, onOrderUpdat
     >
       <button
         type="button"
-        className="absolute inset-0 bg-[var(--overlay)] md:backdrop-blur-[2px]"
+        className="admin-overlay absolute inset-0 bg-[var(--overlay)] md:backdrop-blur-[3px]"
         aria-label={a.orders.closeDetail}
         onClick={onClose}
       />
@@ -302,7 +302,7 @@ export function OrderDetailModal({ order, open, onClose, onDeleted, onOrderUpdat
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="relative z-10 flex max-h-[min(92dvh,900px)] w-full flex-col overflow-hidden rounded-t-[22px] bg-canvas shadow-[var(--admin-shadow-lg)] md:max-h-[90vh] md:max-w-xl md:rounded-2xl"
+        className="admin-sheet-panel relative z-10 flex max-h-[min(92dvh,900px)] w-full flex-col overflow-hidden rounded-t-[24px] bg-canvas shadow-[var(--admin-shadow-lg)] md:max-h-[90vh] md:max-w-xl md:rounded-2xl"
       >
         <div className="mx-auto mt-2 h-1 w-9 shrink-0 rounded-full bg-[var(--admin-border-strong)] md:hidden" aria-hidden />
         <div className="flex shrink-0 items-start justify-between gap-3 border-b border-line px-4 pb-3 pt-2 md:px-5 md:pt-4">

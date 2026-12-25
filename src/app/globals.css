@@ -230,52 +230,62 @@ body {
    so overriding those here re-skins the whole dashboard with zero churn.
    ========================================================================== */
 .admin-shell {
-  /* Light (default) — follows the phone: dark values below under prefers-color-scheme. */
+  /* Zeina admin identity v2 (2026-12-25). Brand: black, white and the logo
+     green. Light follows the phone; dark values below. Every admin component
+     reads these tokens, so a change here re-skins the whole dashboard. */
   color-scheme: light;
   font-family: system-ui, -apple-system, "SF Arabic", "SF Pro Text", "Segoe UI", Tahoma, sans-serif;
+  font-feature-settings: "tnum" 0;
 
-  --background: #f2f2f7;
-  --foreground: #1c1c1e;
-  --accent: #17804a;
+  --background: #f3f4f6;
+  --foreground: #111214;
+  --accent: #0d8a43;
+  --accent-strong: #0a7538;
+  --accent-bright: #12b357;
   --accent-foreground: #ffffff;
-  --accent-muted: #e2f3e8;
+  --accent-muted: #dff3e7;
   --card: #ffffff;
-  --muted: #6b6b72;
+  --muted: #676b72;
+  --subtle: #9a9ea6;
 
   --admin-surface: #ffffff;
   --admin-elevated: #ffffff;
-  --admin-glass: rgba(249, 249, 249, 0.86);
-  --admin-border: rgba(60, 60, 67, 0.12);
-  --admin-border-strong: rgba(60, 60, 67, 0.22);
-  --admin-accent-soft: #e7f6ec;
-  --admin-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
-  --admin-shadow-lg: 0 12px 40px -12px rgba(0, 0, 0, 0.22);
+  --admin-sunken: #eceef1;
+  --admin-glass: rgba(246, 247, 248, 0.84);
+  --admin-border: rgba(17, 24, 39, 0.08);
+  --admin-border-strong: rgba(17, 24, 39, 0.16);
+  --admin-accent-soft: #e4f5ea;
+  --admin-shadow: 0 1px 2px rgba(17, 24, 39, 0.04), 0 1px 3px rgba(17, 24, 39, 0.05);
+  --admin-shadow-md: 0 4px 14px -4px rgba(17, 24, 39, 0.1), 0 2px 4px rgba(17, 24, 39, 0.04);
+  --admin-shadow-lg: 0 24px 56px -16px rgba(17, 24, 39, 0.28), 0 4px 12px rgba(17, 24, 39, 0.06);
+  --admin-ring: rgba(13, 138, 67, 0.35);
+  --admin-hero: linear-gradient(135deg, #0b1f14 0%, #0f3a22 55%, #0d8a43 140%);
 
   /* Semantic colours (text-safe on --card and --background) */
-  --danger: #c1121f;
-  --success: #17804a;
-  --warning: #a04100;
-  --info: #0a5bbf;
-  --purple: #7a3a9c;
-  --fill: rgba(118, 118, 128, 0.08);
-  --fill-strong: rgba(118, 118, 128, 0.16);
-  --input-bg: rgba(118, 118, 128, 0.12);
-  --overlay: rgba(0, 0, 0, 0.35);
+  --danger: #c8102e;
+  --success: #0d8a43;
+  --warning: #a24a00;
+  --info: #0b5cc4;
+  --purple: #7b3aa0;
+  --fill: rgba(17, 24, 39, 0.045);
+  --fill-strong: rgba(17, 24, 39, 0.09);
+  --input-bg: rgba(17, 24, 39, 0.055);
+  --overlay: rgba(10, 12, 16, 0.42);
 
   /* Status hues: soft background + readable text + dot */
-  --hue-amber-bg: #fff4e5; --hue-amber-fg: #a04100; --hue-amber-dot: #ff9500;
-  --hue-emerald-bg: #e5f4ea; --hue-emerald-fg: #17804a; --hue-emerald-dot: #22a85a;
-  --hue-sky-bg: #e8f1fd; --hue-sky-fg: #0a5bbf; --hue-sky-dot: #007aff;
-  --hue-red-bg: #fdebec; --hue-red-fg: #c1121f; --hue-red-dot: #ff3b30;
-  --hue-violet-bg: #f3eaf8; --hue-violet-fg: #7a3a9c; --hue-violet-dot: #af52de;
-  --hue-slate-bg: #efeff4; --hue-slate-fg: #55555a; --hue-slate-dot: #8e8e93;
+  --hue-amber-bg: #fff3e0; --hue-amber-fg: #9a4700; --hue-amber-dot: #f59e0b;
+  --hue-emerald-bg: #e2f5e9; --hue-emerald-fg: #0b7a3b; --hue-emerald-dot: #16a34a;
+  --hue-sky-bg: #e6f0fd; --hue-sky-fg: #0b5cc4; --hue-sky-dot: #2f80ed;
+  --hue-red-bg: #fde8ea; --hue-red-fg: #c8102e; --hue-red-dot: #ef4444;
+  --hue-violet-bg: #f2e9fa; --hue-violet-fg: #7b3aa0; --hue-violet-dot: #a855f7;
+  --hue-slate-bg: #eef0f3; --hue-slate-fg: #545861; --hue-slate-dot: #9aa0a8;
 
-  --status-emerald: #34c759;
-  --status-sky: #007aff;
-  --status-violet: #af52de;
-  --status-amber: #ff9500;
-  --status-pink: #ff2d55;
-  --status-red: #ff3b30;
+  --status-emerald: #16a34a;
+  --status-sky: #2f80ed;
+  --status-violet: #a855f7;
+  --status-amber: #f59e0b;
+  --status-pink: #ec4899;
+  --status-red: #ef4444;
   --primary: var(--accent);
 
   color: var(--foreground);
@@ -285,46 +295,53 @@ body {
 @media (prefers-color-scheme: dark) {
   .admin-shell {
     color-scheme: dark;
-    --background: #000000;
-    --foreground: #f5f5f7;
-    --accent: #23a55a;
+    --background: #09090b;
+    --foreground: #f4f4f5;
+    --accent: #22b45c;
+    --accent-strong: #1a9a4d;
+    --accent-bright: #3ddc78;
     --accent-foreground: #ffffff;
-    --accent-muted: rgba(46, 196, 104, 0.16);
-    --card: #1a1a1c;
-    --muted: #9a9aa1;
+    --accent-muted: rgba(34, 180, 92, 0.16);
+    --card: #141417;
+    --muted: #9b9ba3;
+    --subtle: #6b6b73;
 
-    --admin-surface: #1a1a1c;
-    --admin-elevated: #262628;
-    --admin-glass: rgba(22, 22, 24, 0.86);
-    --admin-border: rgba(84, 84, 88, 0.45);
-    --admin-border-strong: rgba(84, 84, 88, 0.7);
-    --admin-accent-soft: rgba(46, 196, 104, 0.15);
-    --admin-shadow: none;
-    --admin-shadow-lg: 0 12px 40px -12px rgba(0, 0, 0, 0.8);
+    --admin-surface: #141417;
+    --admin-elevated: #1c1c20;
+    --admin-sunken: #0f0f12;
+    --admin-glass: rgba(14, 14, 17, 0.84);
+    --admin-border: rgba(255, 255, 255, 0.07);
+    --admin-border-strong: rgba(255, 255, 255, 0.13);
+    --admin-accent-soft: rgba(34, 180, 92, 0.14);
+    --admin-shadow: 0 0 0 1px rgba(255, 255, 255, 0.04);
+    --admin-shadow-md: 0 0 0 1px rgba(255, 255, 255, 0.05), 0 8px 24px -8px rgba(0, 0, 0, 0.6);
+    --admin-shadow-lg: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 24px 56px -12px rgba(0, 0, 0, 0.85);
+    --admin-ring: rgba(61, 220, 120, 0.4);
+    --admin-hero: linear-gradient(135deg, #0c1a12 0%, #0f2d1c 55%, #167a3e 140%);
 
-    --danger: #ff6961;
-    --success: #3dcc72;
-    --warning: #ffb340;
-    --info: #64a8ff;
-    --purple: #d08cf0;
-    --fill: rgba(118, 118, 128, 0.18);
-    --fill-strong: rgba(118, 118, 128, 0.28);
-    --input-bg: rgba(118, 118, 128, 0.24);
-    --overlay: rgba(0, 0, 0, 0.55);
+    --danger: #ff6b6b;
+    --success: #3ddc78;
+    --warning: #fbb24c;
+    --info: #6aa8ff;
+    --purple: #cf8cf5;
+    --fill: rgba(255, 255, 255, 0.055);
+    --fill-strong: rgba(255, 255, 255, 0.1);
+    --input-bg: rgba(255, 255, 255, 0.07);
+    --overlay: rgba(0, 0, 0, 0.6);
 
-    --hue-amber-bg: rgba(255, 159, 10, 0.18); --hue-amber-fg: #ffb340; --hue-amber-dot: #ff9f0a;
-    --hue-emerald-bg: rgba(46, 196, 104, 0.17); --hue-emerald-fg: #3dcc72; --hue-emerald-dot: #2ec468;
-    --hue-sky-bg: rgba(10, 132, 255, 0.2); --hue-sky-fg: #64a8ff; --hue-sky-dot: #0a84ff;
-    --hue-red-bg: rgba(255, 69, 58, 0.2); --hue-red-fg: #ff6961; --hue-red-dot: #ff453a;
-    --hue-violet-bg: rgba(191, 90, 242, 0.2); --hue-violet-fg: #d08cf0; --hue-violet-dot: #bf5af2;
-    --hue-slate-bg: rgba(142, 142, 147, 0.22); --hue-slate-fg: #c7c7cc; --hue-slate-dot: #98989d;
+    --hue-amber-bg: rgba(245, 158, 11, 0.16); --hue-amber-fg: #fbb24c; --hue-amber-dot: #f59e0b;
+    --hue-emerald-bg: rgba(34, 180, 92, 0.16); --hue-emerald-fg: #3ddc78; --hue-emerald-dot: #22c55e;
+    --hue-sky-bg: rgba(47, 128, 237, 0.18); --hue-sky-fg: #6aa8ff; --hue-sky-dot: #3b8bff;
+    --hue-red-bg: rgba(239, 68, 68, 0.17); --hue-red-fg: #ff6b6b; --hue-red-dot: #ef4444;
+    --hue-violet-bg: rgba(168, 85, 247, 0.18); --hue-violet-fg: #cf8cf5; --hue-violet-dot: #b56cf7;
+    --hue-slate-bg: rgba(255, 255, 255, 0.08); --hue-slate-fg: #c9c9cf; --hue-slate-dot: #8b8b93;
 
-    --status-emerald: #2ec468;
-    --status-sky: #0a84ff;
-    --status-violet: #bf5af2;
-    --status-amber: #ff9f0a;
-    --status-pink: #ff375f;
-    --status-red: #ff453a;
+    --status-emerald: #22c55e;
+    --status-sky: #3b8bff;
+    --status-violet: #b56cf7;
+    --status-amber: #f59e0b;
+    --status-pink: #f472b6;
+    --status-red: #ef4444;
   }
 }
 
@@ -340,12 +357,12 @@ body {
    green band (it showed as a blank light block above the orders page). */
 html:has(.admin-root),
 html:has(.admin-root) body {
-  background: #f2f2f7;
+  background: #f3f4f6;
 }
 @media (prefers-color-scheme: dark) {
   html:has(.admin-root),
   html:has(.admin-root) body {
-    background: #000000;
+    background: #09090b;
   }
 }
 
@@ -404,10 +421,19 @@ html:has(.admin-root) body {
     background: var(--card);
     box-shadow: var(--admin-shadow);
   }
-  @media (prefers-color-scheme: dark) {
-    .admin-card {
-      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+
+  /* A card that opens something: lifts on hover, gives under the finger. */
+  .admin-pressable {
+    transition: transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 160ms ease, background-color 160ms ease;
+    -webkit-tap-highlight-color: transparent;
+  }
+  @media (hover: hover) {
+    .admin-pressable:hover {
+      box-shadow: var(--admin-shadow-md);
     }
+  }
+  .admin-pressable:active {
+    transform: scale(0.985);
   }
 
   /* Phones: no backdrop blur (costly on weak GPUs) — the same glass tint
@@ -453,21 +479,43 @@ html:has(.admin-root) body {
   }
 
   .admin-btn-primary {
-    @apply inline-flex min-h-[44px] touch-manipulation items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-4 py-2.5 text-[15px] font-semibold text-[var(--accent-foreground)] transition hover:brightness-110 active:brightness-95 disabled:cursor-not-allowed disabled:opacity-60;
+    @apply inline-flex min-h-[44px] touch-manipulation select-none items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-[15px] font-semibold text-[var(--accent-foreground)] disabled:cursor-not-allowed disabled:opacity-50;
+    background: linear-gradient(180deg, color-mix(in srgb, var(--accent-bright) 35%, var(--accent)) 0%, var(--accent) 100%);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 1px 2px rgba(0, 0, 0, 0.12), 0 4px 12px -4px color-mix(in srgb, var(--accent) 55%, transparent);
+    transition: transform 140ms ease, filter 140ms ease, box-shadow 140ms ease;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .admin-btn-primary:hover:not(:disabled) {
+    filter: brightness(1.06);
+  }
+  .admin-btn-primary:active:not(:disabled) {
+    transform: scale(0.98);
+    filter: brightness(0.96);
+  }
+  .admin-btn-ghost,
+  .admin-btn-secondary,
+  .admin-btn-danger {
+    -webkit-tap-highlight-color: transparent;
+    transition: transform 140ms ease, background-color 140ms ease, filter 140ms ease;
+  }
+  .admin-btn-ghost:active:not(:disabled),
+  .admin-btn-secondary:active:not(:disabled),
+  .admin-btn-danger:active:not(:disabled) {
+    transform: scale(0.98);
   }
   .admin-btn-ghost {
-    @apply inline-flex min-h-[44px] touch-manipulation items-center justify-center gap-2 rounded-xl bg-[var(--fill)] px-4 py-2.5 text-[15px] font-semibold text-[var(--accent)] transition hover:bg-[var(--fill-strong)] disabled:cursor-not-allowed disabled:opacity-60;
+    @apply inline-flex min-h-[44px] touch-manipulation select-none items-center justify-center gap-2 rounded-xl bg-[var(--fill)] px-4 py-2.5 text-[15px] font-semibold text-[var(--accent)] hover:bg-[var(--fill-strong)] disabled:cursor-not-allowed disabled:opacity-50;
   }
   .admin-btn-secondary {
-    @apply inline-flex min-h-[44px] touch-manipulation items-center justify-center gap-2 rounded-xl bg-[var(--fill)] px-4 py-2.5 text-[15px] font-semibold text-[var(--foreground)] transition hover:bg-[var(--fill-strong)] disabled:cursor-not-allowed disabled:opacity-60;
+    @apply inline-flex min-h-[44px] touch-manipulation select-none items-center justify-center gap-2 rounded-xl bg-[var(--fill)] px-4 py-2.5 text-[15px] font-semibold text-[var(--foreground)] hover:bg-[var(--fill-strong)] disabled:cursor-not-allowed disabled:opacity-50;
   }
   .admin-btn-danger {
-    @apply inline-flex min-h-[44px] touch-manipulation items-center justify-center gap-2 rounded-xl bg-[var(--hue-red-bg)] px-4 py-2.5 text-[15px] font-semibold text-[var(--danger)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60;
+    @apply inline-flex min-h-[44px] touch-manipulation select-none items-center justify-center gap-2 rounded-xl bg-[var(--hue-red-bg)] px-4 py-2.5 text-[15px] font-semibold text-[var(--danger)] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50;
   }
 
   .admin-input {
     /* 16px minimum: iOS Safari zooms into any smaller field on focus. */
-    @apply w-full min-h-[44px] rounded-[10px] border border-transparent bg-[var(--input-bg)] px-3.5 py-2.5 text-base text-start text-[var(--foreground)] outline-none transition placeholder:text-[var(--muted)] focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--admin-accent-soft)];
+    @apply w-full min-h-[44px] rounded-xl border border-transparent bg-[var(--input-bg)] px-3.5 py-2.5 text-base text-start text-[var(--foreground)] outline-none transition placeholder:text-[var(--subtle)] hover:bg-[var(--fill-strong)] focus:border-[var(--accent)] focus:bg-[var(--card)] focus:ring-4 focus:ring-[var(--admin-ring)] disabled:cursor-not-allowed disabled:opacity-60;
   }
 
   /* Type scale (redesign 2026-12-25): page 22/28, section 16/17, body 15,
@@ -682,8 +730,61 @@ html:has(.admin-root) body {
   }
 
   .admin-skeleton {
-    @apply animate-pulse rounded-lg bg-[var(--fill-strong)];
+    @apply relative overflow-hidden rounded-lg bg-[var(--fill-strong)];
   }
+  .admin-skeleton::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    transform: translateX(-100%);
+    background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--card) 55%, transparent), transparent);
+    animation: admin-shimmer 1.4s ease-in-out infinite;
+  }
+}
+
+@keyframes admin-shimmer {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+/* Keyboard focus: one clear ring everywhere in the admin. */
+.admin-shell :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.admin-shell input:focus-visible,
+.admin-shell textarea:focus-visible,
+.admin-shell select:focus-visible {
+  outline: none;
+}
+
+/* Sheets and dialogs arrive instead of appearing. */
+@keyframes admin-sheet-up {
+  from { transform: translateY(32px); opacity: 0.4; }
+  to { transform: none; opacity: 1; }
+}
+@keyframes admin-pop-in {
+  from { transform: scale(0.97) translateY(6px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@keyframes admin-overlay-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .admin-sheet-panel { animation: admin-sheet-up 260ms cubic-bezier(0.2, 0.9, 0.25, 1) both; }
+  .admin-overlay { animation: admin-overlay-in 200ms ease-out both; }
+  .admin-pop { animation: admin-pop-in 180ms cubic-bezier(0.2, 0.9, 0.25, 1) both; }
+  @media (min-width: 768px) {
+    .admin-sheet-panel { animation-name: admin-pop-in; animation-duration: 200ms; }
+  }
+}
+
+/* Numbers line up in every table and figure. */
+.admin-shell .tabular-nums,
+.admin-shell [dir="ltr"].font-mono {
+  font-variant-numeric: tabular-nums;
 }
 
 @keyframes admin-fade-in {

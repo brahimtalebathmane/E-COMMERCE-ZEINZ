@@ -428,13 +428,13 @@ export function StaffAdminView({ initialStaff }: Props) {
           <button
             type="button"
             aria-label={a.staff.closeForm}
-            className="absolute inset-0 bg-[var(--overlay)] md:backdrop-blur-[2px]"
+            className="admin-overlay absolute inset-0 bg-[var(--overlay)] md:backdrop-blur-[2px]"
             onClick={closeForm}
           />
           <div
             role="dialog"
             aria-modal="true"
-            className="relative z-10 flex max-h-[min(92dvh,900px)] w-full max-w-2xl flex-col rounded-t-2xl border border-line-strong bg-[var(--admin-elevated)] shadow-[0_24px_60px_-24px_rgba(0,0,0,0.85)] sm:max-h-[90vh] sm:rounded-2xl"
+            className="relative z-10 flex max-h-[min(92dvh,900px)] w-full max-w-2xl flex-col admin-sheet-panel rounded-t-[24px] bg-[var(--admin-elevated)] shadow-[var(--admin-shadow-lg)] sm:max-h-[90vh] sm:rounded-2xl"
           >
             <div className="border-b border-line px-4 py-4 sm:px-6">
               <h2 className="text-lg font-bold">
