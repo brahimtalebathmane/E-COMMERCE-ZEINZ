@@ -9,6 +9,7 @@ import { adminAr as a } from "@/locales/admin-ar";
 import { PlusIcon } from "@/components/admin/AdminIcons";
 import { formatMoney } from "@/lib/currency";
 import {
+  AdminActionMenu,
   AdminBadge,
   AdminButton,
   AdminLinkButton,
@@ -119,40 +120,6 @@ const ProductThumb = memo(function ProductThumb({
   );
 });
 
-function EditDeleteActions({
-  row,
-  busy,
-  deletingId,
-  onDelete,
-}: {
-  row: AdminProductPipelineRow;
-  busy: boolean;
-  deletingId: string | null;
-  onDelete: (id: string) => void;
-}) {
-  const isDeleting = deletingId === row.id;
-  return (
-    <>
-      <AdminLinkButton
-        href={`/admin/products/${row.id}/edit`}
-        variant="sm-ghost"
-        className="flex-1 sm:flex-none"
-      >
-        {a.products.edit}
-      </AdminLinkButton>
-      <AdminButton
-        type="button"
-        variant="danger"
-        disabled={busy || isDeleting}
-        onClick={() => onDelete(row.id)}
-        className="flex-1 sm:flex-none"
-      >
-        {isDeleting ? a.pipeline.deleting : a.pipeline.delete}
-      </AdminButton>
-    </>
-  );
-}
-
 /** Sales channel badge (migration 094), plus a warning when the landing page is incomplete. */
 function SalesChannelBadges({ row }: { row: AdminProductPipelineRow }) {
   if (row.sales_channel === "whatsapp") {
@@ -194,76 +161,60 @@ function PipelineActions({
   const canViewLanding = Boolean(row.slug) && row.page_published;
   const isWhatsAppOnly = row.sales_channel === "whatsapp";
 
+  const isDeleting = deletingId === row.id;
+  const nexts = nextProductTestStatuses(row.test_status);
+
   return (
-    <div className="flex w-full flex-wrap items-stretch gap-2 sm:items-center sm:justify-end">
+    <div className="flex w-full flex-wrap items-center gap-2 md:w-auto md:flex-nowrap md:justify-end">
       {!isWhatsAppOnly && tab !== "failed" && (tab === "research" || !row.landing_complete) ? (
         <AdminLinkButton
           href={`/admin/products/${row.id}/landing-setup`}
           variant="primary"
-          className="w-full !px-3 !text-xs sm:w-auto"
+          className="!min-h-[40px] w-full !px-3 !text-[13px] md:w-auto"
         >
           {a.pipeline.setupLanding}
         </AdminLinkButton>
       ) : null}
-      {nextProductTestStatuses(row.test_status).map((next) =>
-        next === "winner" ? (
-          <AdminButton
-            key={next}
-            type="button"
-            variant="sm-ghost"
-            disabled={busy}
-            onClick={() => onStatus(row.id, next)}
-            className="flex-1 !border-emerald-400/40 !bg-emerald-400/10 !text-[var(--success)] hover:!bg-emerald-400/20 sm:flex-none"
-          >
-            {a.pipeline.markWinner}
-          </AdminButton>
-        ) : next === "failed" ? (
-          <AdminButton
-            key={next}
-            type="button"
-            variant="danger"
-            disabled={busy}
-            onClick={() => onStatus(row.id, next)}
-            className="flex-1 sm:flex-none"
-          >
-            {a.pipeline.markFailed}
-          </AdminButton>
-        ) : (
-          <AdminButton
-            key={next}
-            type="button"
-            variant="sm-ghost"
-            disabled={busy}
-            onClick={() => onStatus(row.id, next)}
-            className="flex-1 sm:flex-none"
-          >
-            {a.pipeline.backToResearch}
-          </AdminButton>
-        ),
-      )}
-      {canViewLanding ? (
-        <AdminLinkButton
-          href={`/${row.slug}`}
+      {nexts.map((next) => (
+        <AdminButton
+          key={next}
+          type="button"
           variant="sm-ghost"
-          className="flex-1 sm:flex-none"
-          target="_blank"
-          rel="noopener noreferrer"
+          disabled={busy}
+          onClick={() => onStatus(row.id, next)}
+          className={`flex-1 md:flex-none ${
+            next === "winner" ? "!text-[var(--success)]" : next === "failed" ? "!text-[var(--danger)]" : ""
+          }`}
         >
-          {a.products.view}
-        </AdminLinkButton>
-      ) : null}
-      {isWhatsAppOnly && isLandingVisible(row.test_status) ? (
-        <AdminLinkButton
-          href={productWhatsAppUrl(row.name_ar)}
-          variant="sm-ghost"
-          className="flex-1 sm:flex-none"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          {a.pipeline.whatsappLink}
-        </AdminLinkButton>
-      ) : null}
-      <EditDeleteActions row={row} busy={busy} deletingId={deletingId} onDelete={onDelete} />
+          {next === "winner" ? a.pipeline.markWinner : next === "failed" ? a.pipeline.markFailed : a.pipeline.backToResearch}
+        </AdminButton>
+      ))}
+      <AdminLinkButton href={`/admin/products/${row.id}/edit`} variant="sm-ghost" className="flex-1 md:flex-none">
+        {a.products.edit}
+      </AdminLinkButton>
+      <AdminActionMenu
+        title={row.name_ar}
+        items={[
+          {
+            label: a.products.view,
+            href: `/${row.slug}`,
+            external: true,
+            hidden: !canViewLanding,
+          },
+          {
+            label: a.pipeline.whatsappLink,
+            href: productWhatsAppUrl(row.name_ar),
+            external: true,
+            hidden: !(isWhatsAppOnly && isLandingVisible(row.test_status)),
+          },
+          {
+            label: isDeleting ? a.pipeline.deleting : a.pipeline.delete,
+            tone: "danger",
+            disabled: busy || isDeleting,
+            onSelect: () => onDelete(row.id),
+          },
+        ]}
+      />
     </div>
   );
 }
@@ -355,41 +306,23 @@ export function ProductsAdminView({ products, currency }: Props) {
         }
       />
 
-      <div className="relative -mx-1">
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-y-0 start-0 z-10 w-6 bg-gradient-to-r from-[var(--admin-surface)] to-transparent sm:w-8"
-        />
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-y-0 end-0 z-10 w-6 bg-gradient-to-l from-[var(--admin-surface)] to-transparent sm:w-8"
-        />
-        <div
-          className="flex gap-2 overflow-x-auto scroll-smooth px-1 pb-2 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-          role="tablist"
-        >
-          {PIPELINE_TABS.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              role="tab"
-              aria-selected={tab === t.id}
-              onClick={() => setTab(t.id)}
-              className="admin-tab-pill"
-              data-active={tab === t.id}
-            >
-              {t.label}
-              <span
-                className={`inline-flex min-w-5 items-center justify-center rounded-full px-1.5 text-xs tabular-nums ${
-                  tab === t.id ? "bg-[var(--accent)]/25 text-ink" : "bg-fill-strong text-muted"
-                }`}
-                dir="ltr"
-              >
-                {counts[t.id]}
-              </span>
-            </button>
-          ))}
-        </div>
+      <div className="admin-chip-strip" role="tablist">
+        {PIPELINE_TABS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            aria-selected={tab === t.id}
+            onClick={() => setTab(t.id)}
+            className="admin-chip"
+            data-active={tab === t.id}
+          >
+            {t.label}
+            <span className="admin-chip-count" dir="ltr">
+              {counts[t.id]}
+            </span>
+          </button>
+        ))}
       </div>
 
       {error ? (
@@ -405,12 +338,17 @@ export function ProductsAdminView({ products, currency }: Props) {
           {/* Mobile cards */}
           <div className="mt-5 grid gap-3 md:hidden">
             {visible.map((p) => (
-              <div key={p.id} className="admin-card cv-row p-4">
+              <div key={p.id} className="admin-card cv-row p-3.5">
                 <div className="flex gap-3">
                   <ProductThumb row={p} />
                   <div className="min-w-0 flex-1">
-                    <p className="truncate font-semibold text-ink">{p.name_ar}</p>
-                    <div className="mt-0.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="min-w-0 truncate text-[16px] font-semibold text-ink">{p.name_ar}</p>
+                      <span className="shrink-0 text-[15px] font-bold tabular-nums text-ink" dir="ltr">
+                        {price(p)}
+                      </span>
+                    </div>
+                    <div className="mt-1">
                       <SalesChannelBadges row={p} />
                     </div>
                     {tab === "research" ? (
@@ -423,9 +361,6 @@ export function ProductsAdminView({ products, currency }: Props) {
                       </p>
                     )}
                     <div className="mt-2 flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-bold tabular-nums text-ink" dir="ltr">
-                        {price(p)}
-                      </span>
                       {tab === "research" ? (
                         <MarginBadge row={p} />
                       ) : (
@@ -436,7 +371,7 @@ export function ProductsAdminView({ products, currency }: Props) {
                     </div>
                   </div>
                 </div>
-                <div className="mt-3 border-t border-line pt-3">
+                <div className="mt-3 border-t border-line pt-2.5">
                   <PipelineActions
                     row={p}
                     tab={tab}
@@ -454,7 +389,7 @@ export function ProductsAdminView({ products, currency }: Props) {
           <div className="admin-card mt-5 hidden overflow-hidden md:block">
             <div className="overflow-x-auto">
               <table className="min-w-full divide-y divide-line text-sm">
-                <thead className="bg-fill text-start text-[11px] font-semibold uppercase tracking-wide text-muted">
+                <thead className="border-b border-line text-start text-[12px] font-medium text-muted">
                   <tr>
                     {tab === "research" ? (
                       <>

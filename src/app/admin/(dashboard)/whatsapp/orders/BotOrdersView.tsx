@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { AdminBadge, AdminButton, AdminCard, AdminEmptyState } from "@/components/admin/ui";
+import { AdminActionMenu, AdminBadge, AdminButton, AdminCard, AdminEmptyState } from "@/components/admin/ui";
+import { ChatIcon, PhoneIcon } from "@/components/admin/AdminIcons";
+import { buildTelLink, buildWaMeLink } from "@/lib/whatsapp-inbox/wa-me";
 import { markBotOrderNoAnswerAction, setBotOrderStatusAction } from "./actions";
-import { WaLinkButtons } from "../WaLinkButtons";
 
 export type BotOrderRow = {
   id: string;
@@ -58,62 +59,98 @@ function OrderCard({ row, canConfirm, canCancel }: { row: BotOrderRow; canConfir
       if (r.ok) router.refresh();
     });
 
+  const waMe = buildWaMeLink({ wa_id: row.wa_conversations?.wa_id });
+  const waTel = buildTelLink({ wa_id: row.wa_conversations?.wa_id });
+  const price = `${Number(row.total_price)} ${row.currency}`;
+
   return (
-    <AdminCard>
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <h3 className="font-semibold">{row.customer_name || "عميل"}</h3>
-          <span className="text-sm">
-            {row.products?.name_ar ?? "منتج"} × {row.quantity}{upsellLabel(row)} — {Number(row.total_price)} {row.currency}
-          </span>
-          <AdminBadge size="sm" hue="sky">التوصيل مجاني</AdminBadge>
-          {row.call_outcome === "no_answer" ? (
-            <AdminBadge size="sm" hue="amber">
-              لم يرد ({row.call_attempts}){row.last_call_attempt_at ? ` — ${when(row.last_call_attempt_at)}` : ""}
-            </AdminBadge>
-          ) : null}
+    <article className="admin-card p-3.5 md:p-4">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="truncate text-[16px] font-semibold text-ink">{row.customer_name || "عميل"}</h3>
+          <p className="mt-0.5 text-[13px] text-muted">
+            {row.products?.name_ar ?? "منتج"} <span dir="ltr">× {row.quantity}</span>
+            {upsellLabel(row)}
+          </p>
         </div>
-        <p className="text-sm text-muted">
-          {row.delivery_area ?? "—"}
-          {row.delivery_address ? ` — ${row.delivery_address}` : ""} · <span dir="ltr">{when(row.created_at)}</span>
-        </p>
-        <div className="flex flex-wrap items-center gap-2">
-          {row.phone ? (
-            <a href={`tel:${row.phone}`} className="admin-btn-primary" dir="ltr">
-              📞 {row.phone}
-            </a>
-          ) : null}
-          <Link href={`/admin/whatsapp/${row.wa_conversation_id}`} className="admin-btn-ghost">
-            المحادثة
-          </Link>
-          <WaLinkButtons waId={row.wa_conversations?.wa_id} call />
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {canConfirm ? (
-            <AdminButton onClick={() => run(() => setBotOrderStatusAction(row.id, "confirmed"))} disabled={pending}>
-              مؤكد
-            </AdminButton>
-          ) : null}
-          {canCancel ? (
-            <AdminButton variant="danger" onClick={() => run(() => setBotOrderStatusAction(row.id, "cancelled"), "إلغاء هذا الطلب؟")} disabled={pending}>
-              ملغى
-            </AdminButton>
-          ) : null}
-          {canConfirm ? (
-            <>
-              <AdminButton variant="ghost" onClick={() => run(() => markBotOrderNoAnswerAction(row.id, notify))} disabled={pending}>
+        <p className="shrink-0 text-[16px] font-bold tabular-nums" dir="ltr">{price}</p>
+      </div>
+
+      <p className="mt-2 line-clamp-2 text-[13px] text-muted">
+        {row.delivery_area ?? "—"}
+        {row.delivery_address ? ` — ${row.delivery_address}` : ""}
+      </p>
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        <AdminBadge size="sm" hue="sky">التوصيل مجاني</AdminBadge>
+        {row.call_outcome === "no_answer" ? (
+          <AdminBadge size="sm" hue="amber">
+            لم يرد ({row.call_attempts}){row.last_call_attempt_at ? ` — ${when(row.last_call_attempt_at)}` : ""}
+          </AdminBadge>
+        ) : null}
+        <span className="ms-auto font-mono text-[12px] text-muted" dir="ltr">{when(row.created_at)}</span>
+      </div>
+
+      <div className="mt-3 flex items-center gap-2">
+        {row.phone ? (
+          <a
+            href={`tel:${row.phone}`}
+            className="inline-flex min-h-[44px] min-w-0 flex-1 touch-manipulation items-center justify-center gap-2 rounded-xl bg-brand-soft px-3 text-[15px] font-semibold text-brand transition hover:brightness-105"
+          >
+            <PhoneIcon size={17} />
+            <span className="truncate font-mono" dir="ltr">{row.phone}</span>
+          </a>
+        ) : (
+          <span className="flex-1" />
+        )}
+        <Link
+          href={`/admin/whatsapp/${row.wa_conversation_id}`}
+          className="admin-icon-btn !h-11 !w-11 !rounded-xl text-brand"
+          aria-label="المحادثة"
+          title="المحادثة"
+        >
+          <ChatIcon size={19} />
+        </Link>
+        <AdminActionMenu
+          label="خيارات الاتصال"
+          title={row.customer_name || "عميل"}
+          className="[&>button]:!h-11 [&>button]:!w-11 [&>button]:!rounded-xl"
+          items={[
+            { label: "فتح المحادثة", href: `/admin/whatsapp/${row.wa_conversation_id}` },
+            { label: "فتح في واتساب", href: waMe ?? "#", external: true, hidden: !waMe },
+            { label: "اتصال برقم المحادثة", href: waTel ?? "#", hidden: !waTel },
+          ]}
+        />
+      </div>
+
+      {canConfirm || canCancel ? (
+        <div className="mt-3 border-t border-line pt-3">
+          <div className="grid grid-cols-3 gap-2">
+            {canConfirm ? (
+              <AdminButton className="!min-h-[42px] !px-2" onClick={() => run(() => setBotOrderStatusAction(row.id, "confirmed"))} disabled={pending}>
+                مؤكد
+              </AdminButton>
+            ) : null}
+            {canConfirm ? (
+              <AdminButton variant="secondary" className="!min-h-[42px] !px-2" onClick={() => run(() => markBotOrderNoAnswerAction(row.id, notify))} disabled={pending}>
                 لم يرد
               </AdminButton>
-              <label className="flex items-center gap-1.5 text-xs text-muted">
-                <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} />
-                أرسل له رسالة واتساب
-              </label>
-            </>
+            ) : null}
+            {canCancel ? (
+              <AdminButton variant="danger" className="!min-h-[42px] !px-2" onClick={() => run(() => setBotOrderStatusAction(row.id, "cancelled"), "إلغاء هذا الطلب؟")} disabled={pending}>
+                ملغى
+              </AdminButton>
+            ) : null}
+          </div>
+          {canConfirm ? (
+            <label className="mt-2 flex min-h-[32px] items-center gap-2 text-[13px] text-muted">
+              <input type="checkbox" className="h-4 w-4 accent-[var(--accent)]" checked={notify} onChange={(e) => setNotify(e.target.checked)} />
+              عند «لم يرد»: أرسل له رسالة واتساب
+            </label>
           ) : null}
         </div>
-        {msg ? <p className={`text-sm ${msg.ok ? "text-muted" : "text-danger"}`}>{msg.text}</p> : null}
-      </div>
-    </AdminCard>
+      ) : null}
+      {msg ? <p className={`mt-2 text-[13px] ${msg.ok ? "text-muted" : "text-danger"}`}>{msg.text}</p> : null}
+    </article>
   );
 }
 
@@ -133,13 +170,15 @@ export function BotOrdersView({
       {pending.length === 0 ? (
         <AdminEmptyState title="لا توجد طلبات تنتظر التأكيد" description="تظهر هنا الطلبات التي يسجّلها البوت." />
       ) : (
-        pending.map((row) => <OrderCard key={row.id} row={row} canConfirm={canConfirm} canCancel={canCancel} />)
+        <div className="grid gap-3 lg:grid-cols-2">
+          {pending.map((row) => <OrderCard key={row.id} row={row} canConfirm={canConfirm} canCancel={canCancel} />)}
+        </div>
       )}
       {recent.length ? (
         <AdminCard title="آخر الطلبات المعالجة">
           <ul className="divide-y divide-line text-sm">
             {recent.map((row) => (
-              <li key={row.id} className="flex flex-wrap items-center gap-2 py-2">
+              <li key={row.id} className="flex flex-wrap items-center gap-2 py-2.5">
                 <AdminBadge size="sm" hue={row.status === "cancelled" ? "red" : "emerald"}>
                   {STATUS_LABEL[row.status] ?? row.status}
                 </AdminBadge>

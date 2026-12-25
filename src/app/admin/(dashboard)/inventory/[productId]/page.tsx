@@ -37,7 +37,7 @@ export default async function InventoryProductPage({
 
   return (
     <div className="space-y-5">
-      <Link href="/admin/inventory" className="text-xs font-semibold text-brand">
+      <Link href="/admin/inventory" className="inline-flex min-h-[36px] items-center text-[14px] font-medium text-brand">
         {a.inventory.backToInventory}
       </Link>
       <ProductStockPanel

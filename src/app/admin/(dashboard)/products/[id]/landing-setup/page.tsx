@@ -75,7 +75,7 @@ export default async function LandingSetupPage({ params }: PageProps) {
             href="/admin/products"
             className="admin-btn-ghost !min-h-[44px] text-sm"
           >
-            ← {a.landingSetup.backToPipeline}
+            → {a.landingSetup.backToPipeline}
           </Link>
         }
       />

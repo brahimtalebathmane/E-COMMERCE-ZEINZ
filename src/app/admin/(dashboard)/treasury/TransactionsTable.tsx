@@ -7,6 +7,7 @@ import { adminAr as a } from "@/locales/admin-ar";
 import { formatMoney } from "@/lib/currency";
 import { formatDateAr } from "@/lib/format-date";
 import {
+  AdminActionMenu,
   AdminButton,
   AdminInput,
   AdminSheet,
@@ -74,32 +75,16 @@ export function TransactionsTable({
   const reversibleOf = (t: TreasuryTransaction) =>
     !t.deletedAt && canReverse && t.kind !== "reversal" && !t.isReversed && !t.settlementId && !t.stockPurchaseId;
 
-  const actionsOf = (t: TreasuryTransaction, phone: boolean) => {
-    const cls = phone
-      ? "inline-flex min-h-[44px] items-center rounded-xl bg-fill px-3 text-xs font-semibold"
-      : "me-3 min-h-[44px] text-xs font-semibold underline-offset-2 hover:underline";
-    return (
-      <>
-        <button type="button" onClick={() => setOpenId(t.id)} className={`${cls} text-brand`}>
-          {a.treasury.details.open}
-        </button>
-        {owner ? (
-          <button type="button" onClick={() => setEditing(t)} className={`${cls} text-brand`}>
-            {t.deletedAt ? a.owner.restore : a.owner.edit}
-          </button>
-        ) : null}
-        {reversibleOf(t) ? (
-          <button
-            type="button"
-            onClick={() => setReversing(t)}
-            className={phone ? `${cls} text-danger` : "text-xs font-semibold text-danger underline-offset-2 hover:underline"}
-          >
-            {a.treasury.reverse}
-          </button>
-        ) : null}
-      </>
-    );
-  };
+  const actionsOf = (t: TreasuryTransaction) => (
+    <AdminActionMenu
+      title={t.categoryName}
+      items={[
+        { label: a.treasury.details.open, onSelect: () => setOpenId(t.id) },
+        { label: t.deletedAt ? a.owner.restore : a.owner.edit, onSelect: () => setEditing(t), hidden: !owner },
+        { label: a.treasury.reverse, tone: "danger", onSelect: () => setReversing(t), hidden: !reversibleOf(t) },
+      ]}
+    />
+  );
 
   return (
     <>
@@ -110,14 +95,14 @@ export function TransactionsTable({
           return (
             <li
               key={t.id}
-              className={`cursor-pointer px-4 py-3 ${t.isReversed || t.deletedAt ? "opacity-60" : ""}`}
+              className={`cursor-pointer px-4 py-3 transition-colors active:bg-fill ${t.isReversed || t.deletedAt ? "opacity-60" : ""}`}
               onClick={(e) => {
                 if (!(e.target as HTMLElement).closest("a, button")) setOpenId(t.id);
               }}
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
-                  <p className="break-words text-sm font-semibold">
+                  <p className="break-words text-[15px] font-semibold">
                     {t.categoryName}
                     {kindLabel ? <span className="font-normal text-muted"> · {kindLabel}</span> : null}
                   </p>
@@ -126,16 +111,16 @@ export function TransactionsTable({
                   </p>
                 </div>
                 <span
-                  className={`shrink-0 text-sm font-bold tabular-nums ${t.amount < 0 ? "text-danger" : "text-success"}`}
+                  className={`shrink-0 pt-0.5 text-[15px] font-bold tabular-nums ${t.amount < 0 ? "text-danger" : "text-success"}`}
                   dir="ltr"
                 >
                   {formatMoney(t.amount, "MRU")}
                 </span>
+                <span className="-me-2 -mt-1 shrink-0">{actionsOf(t)}</span>
               </div>
               <div className="mt-1 break-words text-xs">
                 <TxDetails t={t} />
               </div>
-              <div className="mt-2 flex flex-wrap gap-2">{actionsOf(t, true)}</div>
             </li>
           );
         })}
@@ -182,7 +167,7 @@ export function TransactionsTable({
                   <TxDetails t={t} />
                 </AdminTd>
                 <AdminTd align="end">
-                  {actionsOf(t, false)}
+                  {actionsOf(t)}
                 </AdminTd>
               </tr>
             );

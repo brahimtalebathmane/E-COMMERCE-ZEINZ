@@ -83,35 +83,48 @@ export function AgentAccountView({
           </div>
         </div>
 
-        <form method="get" action={base} className="mt-4 flex flex-wrap items-end gap-2">
-          <label className="block min-w-0 basis-full space-y-1.5 sm:basis-auto">
-            <span className="text-xs font-semibold">{t.month}</span>
-            <input type="month" name="month" defaultValue={month} dir="ltr" className="admin-input" />
-          </label>
-          <button type="submit" className="admin-btn-primary flex-1 sm:flex-none">
-            {t.apply}
-          </button>
-          <Link href={base} aria-current={month ? undefined : "page"} className={`flex-1 sm:flex-none ${month ? "admin-btn-ghost" : "admin-btn-ghost font-bold text-brand"}`}>
+        <form method="get" action={base} className="mt-4 rounded-xl bg-fill p-2.5">
+          <span className="mb-1.5 block px-1 text-[12px] font-semibold text-muted">{t.month}</span>
+          <div className="flex items-center gap-2">
+            <input
+              type="month"
+              name="month"
+              defaultValue={month}
+              dir="ltr"
+              aria-label={t.month}
+              className="admin-input min-w-0 flex-1 !bg-surface"
+            />
+            <button type="submit" className="admin-btn-primary shrink-0 !px-4">
+              {t.apply}
+            </button>
+          </div>
+          <Link
+            href={base}
+            aria-current={month ? undefined : "page"}
+            className={`mt-2 inline-flex min-h-[34px] items-center rounded-full px-3 text-[13px] font-semibold ${
+              month ? "text-brand hover:bg-fill-strong" : "bg-[var(--foreground)] text-[var(--background)]"
+            }`}
+          >
             {t.periodAll}
           </Link>
         </form>
 
-        <dl className="mt-4 grid grid-cols-2 gap-2 text-center sm:grid-cols-3">
-          <div className="rounded-xl border border-line p-2.5">
-            <dt className="text-xs text-muted">{t.colFor}</dt>
-            <dd className="break-words font-bold tabular-nums text-success" dir="ltr">
+        <dl className="mt-3 grid grid-cols-3 gap-2 text-center">
+          <div className="rounded-xl bg-fill px-2 py-2.5">
+            <dt className="text-[12px] text-muted">{t.colFor}</dt>
+            <dd className="mt-0.5 break-words text-[15px] font-bold tabular-nums text-success" dir="ltr">
               {mru(periodCredit)}
             </dd>
           </div>
-          <div className="rounded-xl border border-line p-2.5">
-            <dt className="text-xs text-muted">{t.colOn}</dt>
-            <dd className="break-words font-bold tabular-nums text-danger" dir="ltr">
+          <div className="rounded-xl bg-fill px-2 py-2.5">
+            <dt className="text-[12px] text-muted">{t.colOn}</dt>
+            <dd className="mt-0.5 break-words text-[15px] font-bold tabular-nums text-danger" dir="ltr">
               {mru(periodDebit)}
             </dd>
           </div>
-          <div className="col-span-2 rounded-xl border border-line p-2.5 sm:col-span-1">
-            <dt className="text-xs text-muted">{t.remaining}</dt>
-            <dd className={`break-words font-bold tabular-nums ${balanceLabel(periodCredit - periodDebit).tone}`} dir="ltr">
+          <div className="rounded-xl bg-fill px-2 py-2.5">
+            <dt className="text-[12px] text-muted">{t.remaining}</dt>
+            <dd className={`mt-0.5 break-words text-[15px] font-bold tabular-nums ${balanceLabel(periodCredit - periodDebit).tone}`} dir="ltr">
               {mru(periodCredit - periodDebit)}
             </dd>
           </div>
@@ -122,11 +135,11 @@ export function AgentAccountView({
             <AdminButton disabled={accounts.length === 0} onClick={() => setDialog("pay")}>
               {t.pay}
             </AdminButton>
-            <AdminButton variant="ghost" disabled={accounts.length === 0} onClick={() => setDialog("charge")}>
+            <AdminButton variant="secondary" disabled={accounts.length === 0} onClick={() => setDialog("charge")}>
               {t.charge}
             </AdminButton>
             {b.cashHeld > 0 ? (
-              <AdminLinkButton variant="ghost" href={`/admin/treasury/settle?agent=${b.partyId}`}>
+              <AdminLinkButton variant="secondary" className="col-span-2" href={`/admin/treasury/settle?agent=${b.partyId}`}>
                 {t.collectCash}
               </AdminLinkButton>
             ) : null}

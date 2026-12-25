@@ -7,17 +7,25 @@ import { toast } from "sonner";
 import { adminAr as a } from "@/locales/admin-ar";
 import { formatMoney } from "@/lib/currency";
 import {
+  AdminActionMenu,
   AdminBadge,
   AdminButton,
   AdminCard,
+  AdminFilePicker,
   AdminInput,
   AdminSelect,
   AdminSheet,
   AdminSheetActions,
+  useIsDesktop,
 } from "@/components/admin/ui";
 import type { AgentBalance, AgentHolding, TreasuryAccount, TreasuryCategory, TreasuryParty } from "@/lib/treasury/data";
 import { addTransactionAction, cashCountAction, transferAction } from "./actions";
 import { balanceLabel } from "./AgentBalanceSummary";
+
+/** A probe / dry-run account left by a test, empty: hidden from the screens (never deleted). */
+function isTestAccount(acc: TreasuryAccount): boolean {
+  return /dry.?run|probe|^test\b/i.test(acc.name) && Math.abs(acc.balance) < 0.005;
+}
 
 /** Categories that have their own screen and never appear in the quick add. */
 const DEDICATED_KEYS = new Set(["transfer", "opening_balance", "cash_difference", "settlement_difference"]);
@@ -42,8 +50,10 @@ export function TreasuryDashboard({
   isOwner: boolean;
   today: string;
 }) {
-  const active = accounts.filter((acc) => acc.isActive);
+  const active = accounts.filter((acc) => acc.isActive && !isTestAccount(acc));
   const total = accounts.reduce((s, acc) => s + acc.balance, 0);
+  // Test accounts (e.g. «DRYRUN-probe») with nothing in them stay out of the list; the data is untouched.
+  const shownAccounts = accounts.filter((acc) => !isTestAccount(acc));
   // 127: every agent's running balance; orders delivered without an agent keep their own line.
   const agentRows = balances.filter((b) => b.isActive || Math.abs(b.balance) >= 0.005 || b.cashHeld > 0);
   const unassigned = holdings.find((h) => !h.partyId && (h.unsettledOrders > 0 || h.cashHeld > 0)) ?? null;
@@ -52,58 +62,55 @@ export function TreasuryDashboard({
   return (
     <div className="space-y-5">
       <div className="grid gap-5 lg:grid-cols-2">
-        <AdminCard
-          title={a.treasury.accountsTitle}
-          action={
-            canManage && active.length > 1 ? (
-              <AdminButton variant="sm-ghost" onClick={() => setDialog({ kind: "transfer" })}>
+        <section className="admin-card overflow-hidden">
+          <div className="flex items-start justify-between gap-3 px-4 pb-3 pt-4 md:px-5">
+            <div className="min-w-0">
+              <p className="admin-caption">{a.treasury.accountsTitle} · {a.treasury.total}</p>
+              <p className={`mt-1 text-[28px] font-bold leading-tight tabular-nums md:text-[32px] ${total < 0 ? "text-danger" : "text-ink"}`} dir="ltr">
+                {formatMoney(total, "MRU")}
+              </p>
+            </div>
+            {canManage && active.length > 1 ? (
+              <AdminButton variant="sm-ghost" className="!text-brand" onClick={() => setDialog({ kind: "transfer" })}>
                 {a.treasury.transfer}
               </AdminButton>
-            ) : null
-          }
-        >
-          {accounts.length === 0 ? (
-            <p className="text-sm text-muted">{a.treasury.noAccounts}</p>
+            ) : null}
+          </div>
+          {shownAccounts.length === 0 ? (
+            <p className="px-4 pb-4 text-sm text-muted md:px-5">{a.treasury.noAccounts}</p>
           ) : (
-            <ul className="divide-y divide-line">
-              {accounts.map((acc) => (
-                <li key={acc.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-                  <span className="min-w-0 break-words">
-                    <span className="font-semibold">{acc.name}</span>{" "}
-                    <span className="text-xs text-muted">{a.treasury.accountTypes[acc.type]}</span>
-                    {!acc.isActive ? (
-                      <span className="ms-2">
-                        <AdminBadge hue="neutral" size="sm">
+            <ul className="divide-y divide-line border-t border-line">
+              {shownAccounts.map((acc) => (
+                <li key={acc.id} className="flex min-h-[56px] items-center gap-3 px-4 py-2.5 md:px-5">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-fill text-[13px] font-bold text-muted" aria-hidden>
+                    {acc.name.trim().charAt(0).toUpperCase()}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-2">
+                      <span className="truncate text-[15px] font-semibold">{acc.name}</span>
+                      {!acc.isActive ? (
+                        <AdminBadge hue="neutral" size="sm" dot={false}>
                           {a.treasury.archived}
                         </AdminBadge>
-                      </span>
-                    ) : null}
-                  </span>
-                  <span className="flex items-center gap-3">
-                    <span className={`font-bold tabular-nums ${acc.balance < 0 ? "text-danger" : ""}`} dir="ltr">
-                      {formatMoney(acc.balance, "MRU")}
+                      ) : null}
                     </span>
-                    {isOwner && acc.isActive ? (
-                      <button
-                        type="button"
-                        onClick={() => setDialog({ kind: "count", account: acc })}
-                        className="inline-flex min-h-[44px] items-center text-xs font-semibold text-brand underline-offset-2 hover:underline md:min-h-0"
-                      >
-                        {a.treasury.cashCount}
-                      </button>
-                    ) : null}
+                    <span className="block text-[12px] text-muted">{a.treasury.accountTypes[acc.type]}</span>
                   </span>
+                  <span className={`shrink-0 text-[15px] font-bold tabular-nums ${acc.balance < 0 ? "text-danger" : ""}`} dir="ltr">
+                    {formatMoney(acc.balance, "MRU")}
+                  </span>
+                  {isOwner && acc.isActive ? (
+                    <AdminActionMenu
+                      title={acc.name}
+                      className="-me-2"
+                      items={[{ label: a.treasury.cashCount, onSelect: () => setDialog({ kind: "count", account: acc }) }]}
+                    />
+                  ) : null}
                 </li>
               ))}
-              <li className="flex items-center justify-between py-2.5 text-sm">
-                <span className="font-semibold">{a.treasury.total}</span>
-                <span className="font-bold tabular-nums" dir="ltr">
-                  {formatMoney(total, "MRU")}
-                </span>
-              </li>
             </ul>
           )}
-        </AdminCard>
+        </section>
 
         <AdminCard
           title={a.treasury.agentAccount.title}
@@ -120,7 +127,7 @@ export function TreasuryDashboard({
               {agentRows.map((b) => {
                 const tone = balanceLabel(b.balance);
                 return (
-                  <li key={b.partyId} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                  <li key={b.partyId} className="flex flex-wrap items-center justify-between gap-2 py-3">
                     <Link href={`/admin/treasury/agents/${b.partyId}`} className="min-w-0 break-words">
                       <span className="block font-semibold">{b.name}</span>
                       <span className="block text-xs text-muted">
@@ -224,6 +231,8 @@ function QuickAddForm({
   const [receiptPath, setReceiptPath] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const desktop = useIsDesktop();
   const category = categories.find((c) => c.id === categoryId);
   // 127: only these count on an agent's account: delivery fees (and subcategories), salaries, «مسحوبات».
   const rootOf = (c: TreasuryCategory) => (c.parentId ? categories.find((x) => x.id === c.parentId) ?? c : c);
@@ -271,6 +280,7 @@ function QuickAddForm({
       });
       if (!res.ok) throw new Error(res.error);
       toast.success(a.treasury.saved);
+      setSheetOpen(false);
       setAmount("");
       setNote("");
       setReceiptPath(null);
@@ -282,9 +292,9 @@ function QuickAddForm({
     }
   }
 
-  return (
-    <AdminCard title={a.treasury.quickAddTitle}>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+  const fields = (
+    <>
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         <AdminSelect label={a.treasury.category} value={categoryId} disabled={saving} onChange={(e) => pick(e.target.value, partyId)}>
           <option value="">—</option>
           {options.map((c) => (
@@ -331,21 +341,19 @@ function QuickAddForm({
           onChange={(e) => setOccurredOn(e.target.value)}
         />
         <AdminInput label={a.treasury.note} value={note} disabled={saving} onChange={(e) => setNote(e.target.value)} />
-        <label className="block space-y-1.5 sm:col-span-2 lg:col-span-3">
-          <span className="text-xs font-semibold">{a.treasury.receipt}</span>
-          <input
-            type="file"
-            accept="image/jpeg,image/png,image/webp,application/pdf"
-            disabled={saving || uploading}
-            onChange={(e) => void upload(e.target.files?.[0])}
-            className="block w-full min-w-0 text-xs max-md:file:me-3 max-md:file:min-h-[44px] max-md:file:rounded-xl max-md:file:border-0 max-md:file:bg-fill max-md:file:px-4 max-md:file:text-sm max-md:file:font-semibold max-md:file:text-brand"
-          />
-          {uploading ? <span className="text-xs text-muted">{a.treasury.receiptUploading}</span> : null}
-          {receiptPath ? <span className="text-xs text-success">✓</span> : null}
-        </label>
+        <AdminFilePicker
+          key={receiptPath ? "receipt" : "none"}
+          className="md:col-span-2 xl:col-span-3"
+          label={a.treasury.receipt}
+          accept="image/jpeg,image/png,image/webp,application/pdf"
+          disabled={saving || uploading}
+          onChange={(e) => void upload(e.target.files?.[0])}
+          buttonLabel="إرفاق إيصال"
+          status={uploading ? a.treasury.receiptUploading : receiptPath ? "✓ تم رفع الإيصال" : undefined}
+        />
       </div>
       {agentBalance && category && affectsAgent ? (
-        <p className="mt-3 rounded-xl border border-line p-3 text-sm font-semibold">
+        <p className="mt-3 rounded-xl bg-fill p-3 text-sm font-semibold">
           {a.treasury.agentAccount.deductLine
             .replace("{name}", agentBalance.name)
             .replace("{now}", formatMoney(agentBalance.balance, "MRU"))
@@ -355,12 +363,46 @@ function QuickAddForm({
       {category?.agentKind && !partyIsAgent ? (
         <p className="mt-3 text-xs text-warning">{a.treasury.agentAccount.generalHint}</p>
       ) : null}
-      <div className="mt-4 flex justify-end">
-        <AdminButton className="w-full sm:w-auto" disabled={saving || uploading || !category || !Number(amount) || !accountId || Boolean(category?.agentKind && !partyIsAgent)} onClick={() => void submit()}>
-          {saving ? a.treasury.saving : a.treasury.save}
-        </AdminButton>
-      </div>
-    </AdminCard>
+    </>
+  );
+
+  const saveButton = (
+    <AdminButton className="w-full md:w-auto md:min-w-[10rem]" disabled={saving || uploading || !category || !Number(amount) || !accountId || Boolean(category?.agentKind && !partyIsAgent)} onClick={() => void submit()}>
+      {saving ? a.treasury.saving : a.treasury.save}
+    </AdminButton>
+  );
+
+  if (desktop) {
+    return (
+      <AdminCard title={a.treasury.quickAddTitle}>
+        {fields}
+        <div className="mt-4 flex justify-end">{saveButton}</div>
+      </AdminCard>
+    );
+  }
+
+  // Phone: one button; the form opens as a sheet with the save button pinned.
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setSheetOpen(true)}
+        className="admin-card flex w-full items-center gap-3 p-4 text-start transition active:scale-[0.99]"
+      >
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand text-on-brand" aria-hidden>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[16px] font-semibold">{a.treasury.quickAddTitle}</span>
+          <span className="block text-[13px] text-muted">مصروف، دخل، أو دفعة لطرف</span>
+        </span>
+      </button>
+      {sheetOpen ? (
+        <AdminSheet title={a.treasury.quickAddTitle} busy={saving} onClose={() => setSheetOpen(false)} footer={saveButton}>
+          {fields}
+        </AdminSheet>
+      ) : null}
+    </>
   );
 }
 

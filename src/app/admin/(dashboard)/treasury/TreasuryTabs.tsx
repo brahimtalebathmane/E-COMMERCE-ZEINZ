@@ -23,29 +23,25 @@ export function TreasuryTabs() {
     active?.scrollIntoView({ block: "nearest", inline: "center" });
   }, [pathname]);
   return (
-    <nav
-      ref={navRef}
-      className="-mx-4 mb-5 flex gap-2 overflow-x-auto overscroll-x-contain px-4 pb-1 [scrollbar-width:none] md:mx-0 md:flex-wrap md:overflow-visible md:px-0 md:pb-0 [&::-webkit-scrollbar]:hidden"
-      aria-label={a.treasury.title}
-    >
-      {TABS.map((tab) => {
-        const active = tab.exact ? pathname === tab.href : pathname.startsWith(tab.href);
-        return (
-          <Link
-            key={tab.href}
-            href={tab.href}
-            prefetch
-            aria-current={active ? "page" : undefined}
-            className={`inline-flex min-h-[44px] shrink-0 items-center whitespace-nowrap rounded-xl border px-3 py-2 text-sm font-semibold transition md:min-h-[40px] ${
-              active
-                ? "border-[var(--accent)] bg-[var(--accent-muted)]/30 text-ink"
-                : "border-line text-muted hover:text-ink"
-            }`}
-          >
-            {tab.label}
-          </Link>
-        );
-      })}
+    <nav ref={navRef} className="mb-5" aria-label={a.treasury.title}>
+      <div className="admin-segmented">
+        {TABS.map((tab) => {
+          const active = tab.exact ? pathname === tab.href : pathname.startsWith(tab.href);
+          return (
+            <Link
+              key={tab.href}
+              href={tab.href}
+              prefetch
+              scroll={false}
+              aria-current={active ? "page" : undefined}
+              className="admin-segment"
+              data-active={active ? "true" : "false"}
+            >
+              {tab.label}
+            </Link>
+          );
+        })}
+      </div>
     </nav>
   );
 }

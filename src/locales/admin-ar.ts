@@ -394,7 +394,7 @@ export const adminAr = {
   },
   deletedOrders: {
     title: "الطلبات المحذوفة",
-    backToOrders: "← رجوع إلى الطلبات",
+    backToOrders: "→ رجوع إلى الطلبات",
     forbidden: "ليس لديك صلاحية الوصول إلى هذه الصفحة.",
     loadError: "تعذر تحميل الطلبات المحذوفة:",
     empty: "لا توجد طلبات محذوفة في {country}",
@@ -607,7 +607,7 @@ export const adminAr = {
     unattributedGoToLinks: "إدارة الحملات",
 
     viewProductDetail: "عرض التفاصيل",
-    backToAnalytics: "← رجوع إلى تحليلات الأرباح",
+    backToAnalytics: "→ رجوع إلى تحليلات الأرباح",
     productDetailDayByDay: "الأرباح اليومية",
     productAvgDailyProfit: "متوسط الربح اليومي لهذا المنتج",
     overallAvgDailyProfit: "متوسط الربح اليومي لكل المنتجات",
@@ -1594,7 +1594,7 @@ export const adminAr = {
     colReason: "السبب / الطلب",
     colBy: "بواسطة",
     orderRef: "طلب {id}",
-    backToInventory: "← المخزون",
+    backToInventory: "→ المخزون",
     thresholdTitle: "تنبيه المخزون المنخفض",
     thresholdHint: "نبّهني عندما يصبح المتاح عند هذا الرقم أو أقل. اتركه فارغاً لإلغاء التنبيه.",
     save: "حفظ",

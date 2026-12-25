@@ -62,7 +62,11 @@ export default async function BotOrdersPage() {
         <>
           {callList.length ? (
             <section className="space-y-2">
-              <h2 className="font-semibold">📞 قائمة الاتصال ({callList.length}) — لم يضغط الزبون زر التأكيد بعد التذكيرين</h2>
+              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                <h2 className="admin-section-title">قائمة الاتصال</h2>
+                <span className="rounded-full bg-[var(--hue-amber-bg)] px-2 py-0.5 text-[12px] font-semibold text-[var(--hue-amber-fg)]">{callList.length}</span>
+                <p className="w-full text-[13px] text-muted">لم يضغط الزبون زر التأكيد بعد التذكيرين، اتصل به.</p>
+              </div>
               <BotOrdersView
                 pending={callList}
                 recent={[]}
@@ -71,6 +75,7 @@ export default async function BotOrdersPage() {
               />
             </section>
           ) : null}
+          {callList.length ? <h2 className="admin-section-title">تنتظر التأكيد</h2> : null}
           <BotOrdersView
             pending={others}
             recent={(recent.data ?? []) as unknown as BotOrderRow[]}

@@ -64,6 +64,7 @@ export default async function TreasuryAgentPage({
   return (
     <div className="space-y-5">
       <AdminPageHeader
+        back={{ href: "/admin/treasury/agents", label: a.treasury.nav.agents }}
         title={party.name}
         subtitle={`${a.treasury.partyTypes[party.type]}${party.phone ? ` · ${party.phone}` : ""}`}
       />

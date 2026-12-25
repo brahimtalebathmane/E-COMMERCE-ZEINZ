@@ -85,7 +85,7 @@ export function InventoryView({
         </p>
       ) : null}
 
-      <div className="flex flex-wrap gap-2" role="tablist">
+      <div className="admin-chip-strip" role="tablist">
         {(
           [
             ["all", a.inventory.filterAll, rows.length],
@@ -99,13 +99,11 @@ export function InventoryView({
             role="tab"
             aria-selected={filter === id}
             onClick={() => setFilter(id)}
-            className={`min-h-[40px] rounded-xl border px-3 text-sm font-semibold transition ${
-              filter === id
-                ? "border-[var(--accent)] bg-[var(--accent-muted)]/30 text-ink"
-                : "border-line text-muted hover:text-ink"
-            }`}
+            className="admin-chip"
+            data-active={filter === id}
           >
-            {label} ({count})
+            {label}
+            <span className="admin-chip-count" dir="ltr">{count}</span>
           </button>
         ))}
       </div>
@@ -115,54 +113,97 @@ export function InventoryView({
       ) : visible.length === 0 ? (
         <p className="text-sm text-muted">{a.inventory.noneInFilter}</p>
       ) : (
-        <AdminTable>
-          <AdminTableHead>
-            <tr>
-              <AdminTh>{a.inventory.colProduct}</AdminTh>
-              <AdminTh align="end">{a.inventory.colOnHand}</AdminTh>
-              <AdminTh align="end">{a.inventory.colReserved}</AdminTh>
-              <AdminTh align="end">{a.inventory.colAvailable}</AdminTh>
-              <AdminTh align="end">{a.inventory.colThreshold}</AdminTh>
-              <AdminTh align="end">{a.inventory.colHistory}</AdminTh>
-            </tr>
-          </AdminTableHead>
-          <AdminTableBody>
+        <>
+          {/* Phone: one row per product, the available stock large */}
+          <div className="admin-list md:hidden">
             {visible.map((row) => (
-              <AdminTableRow key={row.productId}>
-                <AdminTd>
-                  <span className="font-semibold">{row.name}</span>
-                  {row.archived ? (
-                    <span className="ms-2">
-                      <AdminBadge hue="neutral" size="sm">
+              <Link key={row.productId} href={`/admin/inventory/${row.productId}`} className="admin-list-row">
+                <div className="min-w-0 flex-1">
+                  <p className="flex items-center gap-2 text-[15px] font-semibold text-ink">
+                    <span className="min-w-0 truncate">{row.name}</span>
+                    {row.archived ? (
+                      <AdminBadge hue="neutral" size="sm" dot={false}>
                         {a.inventory.archived}
                       </AdminBadge>
-                    </span>
-                  ) : null}
-                </AdminTd>
-                <AdminTd align="end" mono>
-                  {row.onHand}
-                </AdminTd>
-                <AdminTd align="end" mono>
-                  {row.reserved}
-                </AdminTd>
-                <AdminTd align="end" mono>
-                  <span className={availableClass(row.level)}>{row.available}</span>
-                </AdminTd>
-                <AdminTd align="end" mono>
-                  {row.threshold ?? "—"}
-                </AdminTd>
-                <AdminTd align="end">
-                  <Link
-                    href={`/admin/inventory/${row.productId}`}
-                    className="text-xs font-semibold text-brand underline-offset-2 hover:underline"
-                  >
-                    {a.inventory.viewHistory}
-                  </Link>
-                </AdminTd>
-              </AdminTableRow>
+                    ) : null}
+                  </p>
+                  <p className="mt-0.5 text-[12px] text-muted">
+                    {a.inventory.colOnHand} <span className="font-mono tabular-nums" dir="ltr">{row.onHand}</span>
+                    {" · "}
+                    {a.inventory.colReserved} <span className="font-mono tabular-nums" dir="ltr">{row.reserved}</span>
+                    {row.threshold != null ? (
+                      <>
+                        {" · "}
+                        {a.inventory.colThreshold} <span className="font-mono tabular-nums" dir="ltr">{row.threshold}</span>
+                      </>
+                    ) : null}
+                  </p>
+                </div>
+                <div className="shrink-0 text-end">
+                  <p className={`font-mono text-[20px] leading-tight tabular-nums ${availableClass(row.level)}`} dir="ltr">
+                    {row.available}
+                  </p>
+                  <p className="text-[11px] text-muted">{a.inventory.colAvailable}</p>
+                </div>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-muted opacity-60" aria-hidden>
+                  <path d="m15 18-6-6 6-6" />
+                </svg>
+              </Link>
             ))}
-          </AdminTableBody>
-        </AdminTable>
+          </div>
+
+          {/* Computer: full table */}
+          <div className="admin-card hidden overflow-hidden md:block">
+            <AdminTable>
+              <AdminTableHead>
+                <tr>
+                  <AdminTh>{a.inventory.colProduct}</AdminTh>
+                  <AdminTh align="end">{a.inventory.colOnHand}</AdminTh>
+                  <AdminTh align="end">{a.inventory.colReserved}</AdminTh>
+                  <AdminTh align="end">{a.inventory.colAvailable}</AdminTh>
+                  <AdminTh align="end">{a.inventory.colThreshold}</AdminTh>
+                  <AdminTh align="end">{a.inventory.colHistory}</AdminTh>
+                </tr>
+              </AdminTableHead>
+              <AdminTableBody>
+                {visible.map((row) => (
+                  <AdminTableRow key={row.productId}>
+                    <AdminTd>
+                      <span className="font-semibold">{row.name}</span>
+                      {row.archived ? (
+                        <span className="ms-2">
+                          <AdminBadge hue="neutral" size="sm">
+                            {a.inventory.archived}
+                          </AdminBadge>
+                        </span>
+                      ) : null}
+                    </AdminTd>
+                    <AdminTd align="end" mono>
+                      {row.onHand}
+                    </AdminTd>
+                    <AdminTd align="end" mono>
+                      {row.reserved}
+                    </AdminTd>
+                    <AdminTd align="end" mono>
+                      <span className={availableClass(row.level)}>{row.available}</span>
+                    </AdminTd>
+                    <AdminTd align="end" mono>
+                      {row.threshold ?? "—"}
+                    </AdminTd>
+                    <AdminTd align="end">
+                      <Link
+                        href={`/admin/inventory/${row.productId}`}
+                        className="text-[13px] font-semibold text-brand underline-offset-2 hover:underline"
+                      >
+                        {a.inventory.viewHistory}
+                      </Link>
+                    </AdminTd>
+                  </AdminTableRow>
+                ))}
+              </AdminTableBody>
+            </AdminTable>
+          </div>
+        </>
       )}
       <p className="text-xs text-muted">{a.inventory.reservedHint}</p>
 
@@ -185,7 +226,7 @@ export function InventoryView({
           ) : (
             <ul className="space-y-3">
               {purchases.map((p) => (
-                <li key={p.id} className="rounded-xl border border-line p-3 text-sm">
+                <li key={p.id} className="rounded-xl bg-fill p-3 text-sm">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-semibold">{p.supplier || "—"}</span>
                     <span className="text-xs text-muted">{formatDateAr(p.purchasedOn)}</span>
