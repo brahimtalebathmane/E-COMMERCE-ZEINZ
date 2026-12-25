@@ -4,10 +4,12 @@ import assert from "node:assert/strict";
 import { freshDb, insertProduct } from "./pglite/harness.mjs";
 import { pgliteSupabase } from "./support/pglite-supabase.mts";
 import { createBotStore, type BotDb } from "../supabase/functions/_shared/bot/store.ts";
-import { runBot, SEND_FAILED_REASON, type BotDeps } from "../supabase/functions/_shared/bot/engine.ts";
+import { ownWords, runBot, SEND_FAILED_REASON, type BotDeps } from "../supabase/functions/_shared/bot/engine.ts";
 import { resendFailedReplies } from "../supabase/functions/_shared/bot/resend-failed.ts";
 import { isTransientSendError, withSendRetry } from "../supabase/functions/_shared/provider/retry.ts";
-import { AUTOMATION_OFF } from "../supabase/functions/_shared/automation/logic.ts";
+import { detectLanguage } from "../supabase/functions/_shared/bot/prompt.ts";
+import { transportListSpec } from "../supabase/functions/_shared/bot/transport.ts";
+import { AUTOMATION_OFF, placeNameFor } from "../supabase/functions/_shared/automation/logic.ts";
 import type { SendResult } from "../supabase/functions/_shared/provider/types.ts";
 
 const WA = "22236000001";
@@ -21,7 +23,10 @@ let sent: string[] = [];
 let confirmed: string[] = [];
 let pushes: string[] = [];
 let modelCalls = 0;
+let steps: unknown[][] = [];
 let productId = "";
+let createdOrder = "";
+let orderConv = "";
 
 before(async () => {
   db = await freshDb();
@@ -37,11 +42,13 @@ before(async () => {
     model: {
       async create() {
         modelCalls += 1;
+        const step = steps.shift();
+        if (step) return { id: "m", type: "message", role: "assistant", model: "x", content: step, stop_reason: (step[0] as { type: string }).type === "tool_use" ? "tool_use" : "end_turn", stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } } as never;
         return { id: "m", type: "message", role: "assistant", model: "x", content: [{ type: "text", text: "السعر 1500 أوقية" }], stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } } as never;
       },
     },
     provider: { sendText: send, sendImage: async (to, url) => send(to, url) },
-    app: { async notifyHandoff(i: { reason: string }) { pushes.push(i.reason); } } as never,
+    app: { async createOrder() { createdOrder = await order(orderConv); return { ok: true, orderId: createdOrder, unitPrice: 1500, total: 1500, currency: "MRU" }; }, async leadSubmitted() { return { state: "sent" }; }, async notifyHandoff(i: { reason: string }) { pushes.push(i.reason); } } as never,
     sleep: async () => {},
     now: () => clock,
     newId: () => crypto.randomUUID(),
@@ -59,15 +66,15 @@ before(async () => {
 });
 after(async () => { await db.close(); });
 beforeEach(async () => {
-  down = false; sent = []; confirmed = []; pushes = []; modelCalls = 0; clock = Date.now();
+  down = false; sent = []; confirmed = []; pushes = []; modelCalls = 0; steps = []; clock = Date.now();
   for (const t of ["wa_messages", "bot_runs", "orders", "wa_conversations"]) await db.query(`delete from public.${t}`);
   await db.query(`update public.bot_settings set enabled = true, whitelist_mode = false, debounce_seconds = 0`);
 });
 
-async function inbound(body: string) {
+async function inbound(body: string, type = "text") {
   const at = new Date(clock - 1000).toISOString();
   const r = await db.query<{ r: { conversation_id: string; message_id: string } }>(`select public.wa_ingest_message($1::jsonb) as r`, [
-    JSON.stringify({ kind: "inbound", wa_id: WA, wamid: `wamid.in-${++seq}`, type: "text", text: body, sent_at: at }),
+    JSON.stringify({ kind: "inbound", wa_id: WA, wamid: `wamid.in-${++seq}`, type, text: body, sent_at: at }),
   ]);
   return { conversationId: r.rows[0].r.conversation_id, messageId: r.rows[0].r.message_id, sentAt: at };
 }
@@ -157,4 +164,38 @@ test("a plain reply refused is written and sent again; overlapping ticks answer 
   await resendFailedReplies(deps, (x) => p.push(x));
   await Promise.all(p);
   assert.deepEqual(sent, ["السعر 1500 أوقية"]);
+});
+
+const FR_REPLY = "Merci, votre commande est confirmée\nLe livreur vous appelle à la gare et vous envoie le reçu de la compagnie";
+
+test("a French customer taps an Arabic row: the reply stays French and is sent", async () => {
+  const m = await inbound("سونف", "interactive");
+  await db.query(`update public.wa_conversations set language = 'fr'`);
+  steps = [[{ type: "text", text: FR_REPLY }]];
+  assert.equal((await runBot(m, deps)).outcome, "replied");
+  assert.deepEqual(sent, [FR_REPLY]);
+  assert.equal(detectLanguage([ownWords({ type: "interactive", text: "سونف" })], "ar"), "ar");
+  assert.equal(detectLanguage([ownWords({ type: "text", text: "سلام" })], "fr"), "ar", "typed Arabic still switches");
+});
+
+test("an unusable reply after an order: the summary goes, never the sorry text", async () => {
+  const m = await inbound("عرفات");
+  orderConv = m.conversationId;
+  steps = [
+    [{ type: "tool_use", id: "t1", name: "create_order", input: { product_id: productId, quantity: 1, area: "عرفات", address: "عرفات", phone: "36000001", customer_name: "x", summary_confirmed: true } }],
+    [{ type: "text", text: "Thank you so much for your order" }],
+    [{ type: "text", text: "Thank you so much for your order" }],
+  ];
+  const r = await runBot(m, deps);
+  assert.equal(r.outcome, "replied");
+  assert.deepEqual([confirmed, sent], [[createdOrder], []]);
+});
+
+test("the transport list and the summary use the French company names in a French chat", () => {
+  const rows = (l: "ar" | "fr") => (transportListSpec([{ wilaya: "w", name_ar: "سونف", name_fr: "SONEF", sort_order: 1 }], l) as { rows: Array<{ title: string }> }).rows.map((r) => r.title);
+  assert.deepEqual(rows("fr"), ["SONEF", "Autre compagnie"]);
+  assert.deepEqual(rows("ar"), ["سونف", "شركة نقل مختلفة"]);
+  for (const n of ["سونف", "الفلاح للنقل", "طيبة للنقل", "قرطبة للنقل", "الهجرة للنقل", "الأمانة للنقل", "التيسير للنقل", "بريمير كلاس", "ساليمة فوياج", "السلامة للنقل", "الموريتانية للنقل", "المسافر للنقل", "28 نوفمبر"]) {
+    assert.doesNotMatch(placeNameFor(n, "fr"), /[\u0600-\u06FF]/, n);
+  }
 });

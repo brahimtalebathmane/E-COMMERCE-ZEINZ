@@ -18,7 +18,7 @@
  */
 import type Anthropic from "npm:@anthropic-ai/sdk@1.14.0";
 import type { InteractiveMessage, InteractiveSpec, WhatsAppProvider } from "../provider/types.ts";
-import { TRANSIENT_SEND_CODES } from "../provider/retry.ts";
+import { isTransientSendError, TRANSIENT_SEND_CODES } from "../provider/retry.ts";
 import { matchWilaya, TRANSPORT_TOOL, transportListSpec } from "./transport.ts";
 import {
   applyRulePatches,
@@ -210,6 +210,16 @@ export function unanswered(messages: BotMessage[], ignoreOut?: ReadonlySet<strin
     if (m.direction === "out" && !ignoreOut?.has(m.id)) lastOut = i;
   });
   return messages.slice(lastOut + 1).filter((m) => m.direction === "in");
+}
+
+/**
+ * The words the customer wrote, for the language of the reply. A tapped list
+ * row or button carries OUR title: on 2026-12-24 a French customer tapped
+ * «سونف», the chat turned Arabic, the French confirmation was refused twice
+ * and the "sorry" text went out instead. A tap keeps the chat's language.
+ */
+export function ownWords(m: Pick<BotMessage, "type" | "text">): string | null {
+  return m.type === "interactive" || m.type === "button" ? null : m.text;
 }
 
 const later = (a: string | null | undefined, b: string | null | undefined) =>
@@ -716,7 +726,7 @@ async function lockedRun(
 
   const background: Promise<unknown>[] = [];
   if (g.reactivate) background.push(deps.store.updateConversation(convId, { mode: "bot", human_until: null }));
-  const language = detectLanguage(pending.map((m) => m.text), conv.language);
+  const language = detectLanguage(pending.map(ownWords), conv.language);
   const base = { id: runId, conversation_id: convId, trigger_message_id: input.messageId, model: settings.model, effort: settings.effort };
   const finish = async (record: BotRunRecord, messageIds: string[], patch: Parameters<BotStore["updateConversation"]>[1]) => {
     mark("total_ms");
@@ -957,6 +967,27 @@ async function lockedRun(
     );
     await tellTeam();
     return { outcome: "no_reply", reason: fx.noReplyReason, runId };
+  }
+
+  if ((result.failed || !result.reply) && fx.orderId && auto.confirm_buttons_enabled && autoHere && deps.automation) {
+    // The order is recorded and only the model's own wording was unusable: the
+    // customer gets the shop's order summary, never the "sorry" text.
+    const error = result.error ?? "empty reply";
+    const c = await deps.automation
+      .confirmOrder(fx.orderId)
+      .catch((e) => ({ ok: false, messageId: null, reason: errorText(e), error: errorText(e) }));
+    stopTyping();
+    deps.log("bot: reply unusable after an order, summary sent instead", { conversationId: convId, ok: c.ok, error });
+    const sendError = c.ok ? null : (c.error ?? c.reason ?? "send_failed");
+    if (c.ok || isTransientSendError(sendError)) {
+      await finish(
+        runRecord({ ...base, ...usageFields(result), outcome: c.ok ? "replied" : "failed", tool_calls: toolCalls, error: sendError ?? error }),
+        c.messageId ? [c.messageId] : [],
+        c.ok ? voiceFlag : { needs_attention: true, attention_reason: SEND_FAILED_REASON },
+      );
+      await tellTeam();
+      return { outcome: c.ok ? "replied" : "failed", runId, ...(sendError ? { reason: sendError } : {}) };
+    }
   }
 
   if (result.failed || !result.reply) {
