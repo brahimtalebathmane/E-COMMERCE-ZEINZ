@@ -186,7 +186,7 @@ export function AnalyticsPageClient({
               key={item.key}
               className={
                 item.tone === "red"
-                  ? "rounded-xl border border-red-400/30 bg-red-400/5 px-4 py-3 text-xs font-semibold text-danger"
+                  ? "rounded-xl border border-transparent bg-[var(--hue-red-bg)] px-4 py-3 text-xs font-semibold text-danger"
                   : "rounded-xl border border-amber-400/30 bg-amber-400/5 px-4 py-3 text-xs text-warning"
               }
             >

@@ -967,7 +967,7 @@ function TrendArrow({
 function LossStreakBadge({ streak }: { streak: number }) {
   return (
     <span
-      className="inline-flex items-center gap-1 rounded-full border border-red-400/40 bg-red-400/10 px-2 py-0.5 text-[10px] font-semibold text-danger"
+      className="inline-flex items-center gap-1 rounded-full border border-transparent bg-[var(--hue-red-bg)] px-2 py-0.5 text-[10px] font-semibold text-danger"
       title={a.analytics.lossStreakWarning.replace("{count}", String(streak))}
     >
       <svg viewBox="0 0 16 16" className="h-3 w-3" aria-hidden>

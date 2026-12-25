@@ -1,5 +1,6 @@
 "use client";
 
+import { AdminFilePicker } from "@/components/admin/ui/AdminFilePicker";
 import type {
   ProductAdminRow,
   Testimonial,
@@ -715,7 +716,7 @@ export function ProductForm({ mode, initial, countries }: Props) {
       ) : null}
 
       {!showLandingFields ? (
-        <div className="rounded-xl border border-emerald-400/40 bg-emerald-400/10 p-4 text-sm" role="note">
+        <div className="rounded-xl border border-transparent bg-[var(--hue-emerald-bg)] p-4 text-sm" role="note">
           {a.productForm.whatsappOnlyBanner}
         </div>
       ) : null}
@@ -809,10 +810,10 @@ export function ProductForm({ mode, initial, countries }: Props) {
                 placeholder="https://"
                 dir="ltr"
               />
-              <input
-                type="file"
+              <AdminFilePicker
                 accept="image/*"
-                className="mt-2 block w-full text-sm file:mr-2 file:rounded-lg file:border file:border-[var(--accent-muted)] file:bg-surface file:px-3 file:py-2"
+                className="mt-2"
+                buttonLabel="رفع صورة"
                 onChange={(e) => {
                   const f = e.target.files?.[0];
                   if (f) void uploadLogoImage(f);
@@ -1330,10 +1331,10 @@ export function ProductForm({ mode, initial, countries }: Props) {
         </div>
         <div className="sm:col-span-2">
           <label className="text-sm font-medium">{a.productForm.mediaUrl}</label>
-          <input
-            type="file"
+          <AdminFilePicker
             accept="image/*"
-            className="mt-1 block w-full text-sm file:mr-2 file:rounded-lg file:border file:border-[var(--accent-muted)] file:bg-surface file:px-3 file:py-2"
+            className="mt-1"
+            buttonLabel="رفع صورة"
             onChange={(e) => {
               const f = e.target.files?.[0];
               if (f) void uploadMainMedia(f);
@@ -1376,10 +1377,10 @@ export function ProductForm({ mode, initial, countries }: Props) {
         </div>
         <div>
           <label className="text-sm font-medium">{a.productForm.secondaryMediaUrl}</label>
-          <input
-            type="file"
+          <AdminFilePicker
             accept="image/*"
-            className="mt-1 block w-full text-sm file:mr-2 file:rounded-lg file:border file:border-[var(--accent-muted)] file:bg-surface file:px-3 file:py-2"
+            className="mt-1"
+            buttonLabel="رفع صورة"
             onChange={(e) => {
               const f = e.target.files?.[0];
               if (f) void uploadSecondaryMedia(f);
@@ -1419,10 +1420,10 @@ export function ProductForm({ mode, initial, countries }: Props) {
         </div>
         <div>
           <label className="text-sm font-medium">{a.productForm.tertiaryMediaUrl}</label>
-          <input
-            type="file"
+          <AdminFilePicker
             accept="image/*"
-            className="mt-1 block w-full text-sm file:mr-2 file:rounded-lg file:border file:border-[var(--accent-muted)] file:bg-surface file:px-3 file:py-2"
+            className="mt-1"
+            buttonLabel="رفع صورة"
             onChange={(e) => {
               const f = e.target.files?.[0];
               if (f) void uploadTertiaryMedia(f);
@@ -1687,7 +1688,7 @@ export function ProductForm({ mode, initial, countries }: Props) {
             type="button"
             disabled={busy}
             onClick={() => void onDelete()}
-            className="admin-btn-ghost w-full !border-red-500/30 !text-[var(--danger)] hover:!bg-red-500/10 sm:w-auto"
+            className="admin-btn-ghost w-full !bg-[var(--hue-red-bg)] !text-[var(--danger)] hover:brightness-110 sm:w-auto"
           >
             {a.productForm.delete}
           </button>

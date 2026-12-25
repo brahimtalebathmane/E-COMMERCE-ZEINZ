@@ -1,5 +1,6 @@
 "use client";
 
+import { AdminFilePicker } from "@/components/admin/ui/AdminFilePicker";
 import type { Dispatch, SetStateAction } from "react";
 import { memo } from "react";
 import { adminAr as a } from "@/locales/admin-ar";
@@ -47,10 +48,9 @@ export const ProductFormGallerySection = memo(function ProductFormGallerySection
             className="flex flex-wrap items-start gap-2 rounded-lg border border-[var(--accent-muted)] bg-canvas p-2"
           >
             <div className="min-w-0 flex-1 space-y-1.5">
-              <input
-                type="file"
+              <AdminFilePicker
                 accept="image/*"
-                className="store-file-input"
+                buttonLabel="رفع صورة"
                 onChange={(e) => {
                   const file = e.target.files?.[0];
                   if (file) void uploadGalleryImage(gi, file);
@@ -195,10 +195,10 @@ export const ProductFormCtaStickySection = memo(function ProductFormCtaStickySec
             <p className="mt-1 text-xs text-muted">
               تُعرض داخل البطاقة. دون صورة تُستخدم ألوان القالب الافتراضية.
             </p>
-            <input
-              type="file"
+            <AdminFilePicker
               accept="image/*"
-              className="mt-1 block w-full text-sm file:mr-2 file:rounded-lg file:border file:border-[var(--accent-muted)] file:bg-surface file:px-3 file:py-2"
+              className="mt-1"
+              buttonLabel="رفع صورة"
               onChange={(e) => {
                 const f = e.target.files?.[0];
                 if (f) void uploadCtaBannerImage(f);
@@ -459,7 +459,7 @@ export const ProductFormFeaturesSection = memo(function ProductFormFeaturesSecti
               </button>
               <button
                 type="button"
-                className="admin-btn-ghost !min-h-[44px] !border-red-500/30 !px-3 !text-xs !text-[var(--danger)]"
+                className="admin-btn-ghost !min-h-[44px] !bg-[var(--hue-red-bg)] !px-3 !text-xs !text-[var(--danger)]"
                 onClick={() => setFeatureRows((prev) => prev.filter((_, j) => j !== i))}
               >
                 {a.productForm.removeItem}
@@ -545,10 +545,10 @@ export const ProductFormTestimonialsSection = memo(function ProductFormTestimoni
               </div>
               <div>
                 <label className="text-xs text-muted">أو رفع صورة</label>
-                <input
-                  type="file"
+                <AdminFilePicker
                   accept="image/*"
-                  className="store-file-input mt-1"
+                  className="mt-1"
+                  buttonLabel="رفع صورة"
                   onChange={(e) => {
                     const file = e.target.files?.[0];
                     if (!file) return;

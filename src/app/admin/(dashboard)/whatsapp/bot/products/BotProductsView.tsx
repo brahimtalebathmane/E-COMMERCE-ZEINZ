@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { AdminBadge, AdminButton, AdminCard, AdminEmptyState, AdminInput, AdminTextarea } from "@/components/admin/ui";
+import { AdminBadge, AdminButton, AdminCard, AdminEmptyState, AdminFilePicker, AdminInput, AdminTextarea } from "@/components/admin/ui";
 import { createClient } from "@/lib/supabase/client";
 import { checkUsageVideoCodec, checkUsageVideoFile } from "@/lib/automation/usage-video";
 import { createUsageVideoUploadAction, removeUsageVideoAction, saveBotLastPriceAction, saveBotProductAction, saveUsageVideoAction } from "../actions";
@@ -80,16 +80,15 @@ function UsageVideo({ row }: { row: BotProductRow }) {
           </button>
         </div>
       ) : null}
-      <input
-        type="file"
+      <AdminFilePicker
         accept="video/mp4,video/3gpp"
         disabled={busy}
+        buttonLabel="رفع فيديو"
         onChange={(e) => {
           const f = e.target.files?.[0];
           e.target.value = "";
           if (f) void upload(f);
         }}
-        className="block text-xs"
       />
       {msg ? <p className={`text-xs ${msg.ok ? "text-muted" : "text-danger"}`}>{msg.text}</p> : null}
     </div>

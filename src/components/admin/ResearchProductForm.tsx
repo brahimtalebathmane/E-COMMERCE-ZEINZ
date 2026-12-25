@@ -1,5 +1,6 @@
 "use client";
 
+import { AdminFilePicker } from "@/components/admin/ui/AdminFilePicker";
 import { useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
 import {
@@ -168,10 +169,10 @@ export function ResearchProductForm({ mode, initial }: Props) {
           placeholder="https://"
           dir="ltr"
         />
-        <input
-          type="file"
+        <AdminFilePicker
           accept="image/*"
-          className="mt-2 block w-full text-sm file:rounded-lg file:border file:border-[var(--accent-muted)] file:bg-surface file:px-3 file:py-2"
+          className="mt-2"
+          buttonLabel="رفع صورة"
           onChange={(e) => {
             const f = e.target.files?.[0];
             if (f) void uploadMainImage(f);
@@ -293,7 +294,7 @@ export function ResearchProductForm({ mode, initial }: Props) {
             type="button"
             disabled={busy}
             onClick={() => void onDelete()}
-            className="admin-btn-ghost w-full !border-red-500/30 !text-[var(--danger)] hover:!bg-red-500/10 sm:w-auto"
+            className="admin-btn-ghost w-full !bg-[var(--hue-red-bg)] !text-[var(--danger)] hover:brightness-110 sm:w-auto"
           >
             {a.researchForm.delete}
           </button>

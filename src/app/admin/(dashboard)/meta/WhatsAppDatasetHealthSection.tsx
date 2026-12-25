@@ -148,7 +148,7 @@ export function DatasetGapSection({ status }: { status: DatasetGapStatus }) {
 
       <div
         className={`mt-4 rounded-xl border p-4 ${
-          healthy ? "border-emerald-400/30 bg-emerald-400/5" : "border-red-400/40 bg-red-400/10"
+          healthy ? "border-transparent bg-[var(--hue-emerald-bg)]" : "border-transparent bg-[var(--hue-red-bg)]"
         }`}
       >
         <p className="text-sm text-[var(--admin-muted)]">{a.meta.gapEligible}</p>

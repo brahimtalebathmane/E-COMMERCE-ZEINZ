@@ -116,7 +116,7 @@ function PermissionMatrix({ permissions }: { permissions: PermissionKey[] }) {
             aria-label={`${perm.labelAr}: ${granted ? a.staff.permissionGranted : a.staff.permissionDenied}`}
             className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-semibold ${
               granted
-                ? "border-emerald-400/30 bg-emerald-400/10 text-success"
+                ? "border-transparent bg-[var(--hue-emerald-bg)] text-success"
                 : "border-line bg-fill text-[var(--muted)]/50"
             }`}
           >
@@ -319,7 +319,7 @@ export function StaffAdminView({ initialStaff }: Props) {
                             aria-label={`${perm.labelAr}: ${granted ? a.staff.permissionGranted : a.staff.permissionDenied}`}
                             className={`inline-flex h-7 w-7 items-center justify-center rounded-lg border ${
                               granted
-                                ? "border-emerald-400/30 bg-emerald-400/10 text-success"
+                                ? "border-transparent bg-[var(--hue-emerald-bg)] text-success"
                                 : "border-line bg-fill text-[var(--muted)]/40"
                             }`}
                           >
@@ -369,8 +369,8 @@ export function StaffAdminView({ initialStaff }: Props) {
                   <span
                     className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                       row.isActive
-                        ? "border border-emerald-400/30 bg-emerald-400/10 text-success"
-                        : "border border-red-400/30 bg-red-400/10 text-danger"
+                        ? "border border-transparent bg-[var(--hue-emerald-bg)] text-success"
+                        : "border border-transparent bg-[var(--hue-red-bg)] text-danger"
                     }`}
                   >
                     {row.isActive ? a.staff.active : a.staff.suspended}

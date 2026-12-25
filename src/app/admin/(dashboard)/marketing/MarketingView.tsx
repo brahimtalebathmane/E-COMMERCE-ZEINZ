@@ -18,6 +18,7 @@ import {
   AdminTd,
   AdminTh,
   type StatusHue,
+  AdminFilePicker,
 } from "@/components/admin/ui";
 import { ConfirmDialog } from "@/components/admin/ConfirmDialog";
 import {
@@ -439,12 +440,11 @@ export function MarketingView({ data }: { data: MarketingData }) {
                     </AdminButton>
                   </div>
                 ) : (
-                  <input
-                    type="file"
+                  <AdminFilePicker
                     accept="image/jpeg,image/png"
                     disabled={imageUploading}
                     onChange={(e) => void onImageChange(e.target.files?.[0] ?? null)}
-                    className="admin-input"
+                    buttonLabel="اختيار صورة"
                   />
                 )}
                 {imageUploading ? <p className="text-xs text-muted">{a.marketing.uploadingImage}</p> : null}

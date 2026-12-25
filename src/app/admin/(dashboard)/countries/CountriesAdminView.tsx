@@ -126,7 +126,7 @@ export function CountriesAdminView({ initialCountries }: Props) {
       />
 
       {error && editingId === null ? (
-        <p className="mb-4 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-danger">
+        <p className="mb-4 rounded-xl border border-transparent bg-[var(--hue-red-bg)] px-4 py-3 text-sm text-danger">
           {error}
         </p>
       ) : null}
@@ -195,7 +195,7 @@ export function CountriesAdminView({ initialCountries }: Props) {
             </h2>
 
             {error ? (
-              <p className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-danger">
+              <p className="rounded-xl border border-transparent bg-[var(--hue-red-bg)] px-4 py-3 text-sm text-danger">
                 {error}
               </p>
             ) : null}

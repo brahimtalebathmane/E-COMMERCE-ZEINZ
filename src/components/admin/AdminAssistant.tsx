@@ -203,7 +203,7 @@ export function AdminAssistant() {
                   m.role === "user"
                     ? "ms-auto max-w-[85%] rounded-2xl rounded-se-sm bg-brand px-4 py-2.5 text-sm text-white shadow-[0_6px_16px_-8px_rgba(34,197,94,0.6)]"
                     : m.role === "error"
-                      ? "me-auto max-w-[90%] rounded-2xl border border-red-400/35 bg-red-400/10 px-4 py-2.5 text-sm text-danger"
+                      ? "me-auto max-w-[90%] rounded-2xl border border-transparent bg-[var(--hue-red-bg)] px-4 py-2.5 text-sm text-danger"
                       : "me-auto max-w-[90%] rounded-2xl rounded-ss-sm border border-line-strong bg-[var(--admin-surface)] px-4 py-2.5 text-sm"
                 }
               >

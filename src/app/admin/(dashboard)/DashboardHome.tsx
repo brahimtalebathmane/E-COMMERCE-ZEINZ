@@ -56,7 +56,7 @@ const TIME_FORMATTER = new Intl.DateTimeFormat("ar", {
 
 function PipelineStat({ label, value, tone }: { label: string; value: number; tone: string }) {
   return (
-    <div className="flex items-center justify-between rounded-xl border border-line bg-fill px-4 py-3">
+    <div className="flex items-center justify-between rounded-xl bg-fill px-4 py-3">
       <span className="flex items-center gap-2 text-sm text-ink">
         <span className={`h-2.5 w-2.5 rounded-full ${tone}`} aria-hidden />
         {label}
@@ -79,7 +79,10 @@ export function DashboardHome({
   visibility,
   currency,
   countryAutofills = 0,
+  health = null,
 }: {
+  /** Owner only: the system health card, under the title. */
+  health?: React.ReactNode;
   data: DashboardData;
   visibility: DashboardVisibility;
   /** Currency of the admin's currently-selected country — all figures here are scoped to that one country. */
@@ -90,6 +93,7 @@ export function DashboardHome({
   return (
     <div className="space-y-6">
       <AdminPageHeader title={a.dashboard.title} subtitle={a.dashboard.subtitle} />
+      {health}
 
       {countryAutofills > 0 ? (
         <p className="admin-alert-error" role="alert">
@@ -98,7 +102,7 @@ export function DashboardHome({
       ) : null}
 
       {(visibility.analytics || visibility.orders) && (
-        <section className="grid grid-cols-1 gap-3 min-[380px]:grid-cols-2 sm:gap-4 lg:grid-cols-3">
+        <section className="grid grid-cols-2 gap-2.5 md:gap-4 lg:grid-cols-3">
           {visibility.analytics ? (
             <>
               <AdminKpiTile
@@ -106,7 +110,7 @@ export function DashboardHome({
                 value={formatMoney(data.grossRevenue, currency)}
                 accent={KPI_ACCENT.revenue}
               />
-              <div>
+              <div className="min-w-0">
                 <AdminKpiTile
                   label={a.dashboard.kpiNetProfit}
                   value={formatMoney(data.netProfit, currency)}
@@ -184,9 +188,10 @@ export function DashboardHome({
             ) : (
               <ul className="divide-y divide-line">
                 {data.recentOrders.map((o) => (
-                  <li
-                    key={o.id}
-                    className="flex flex-col gap-2 px-4 py-3 transition hover:bg-fill sm:flex-row sm:items-center sm:gap-3 sm:px-5"
+                  <li key={o.id}>
+                  <Link
+                    href={`/admin/orders?open=${o.id}`}
+                    className="flex items-center gap-3 px-4 py-3 transition hover:bg-fill md:px-5"
                   >
                     <div className="min-w-0 flex-1">
                       <p className="break-words text-sm font-medium text-ink">
@@ -196,17 +201,18 @@ export function DashboardHome({
                         {o.phone ?? "—"} · {TIME_FORMATTER.format(new Date(o.orderedAt))}
                       </p>
                     </div>
-                    <div className="flex items-center justify-between gap-3 sm:justify-end">
+                    <div className="flex shrink-0 flex-col items-end gap-1">
                       <span
-                        className="shrink-0 text-sm font-bold tabular-nums text-ink"
+                        className="text-sm font-bold tabular-nums text-ink"
                         dir="ltr"
                       >
                         {formatMoney(o.total, currency)}
                       </span>
-                      <AdminBadge hue={orderStatusHue(o.status)} size="sm" className="shrink-0">
+                      <AdminBadge hue={orderStatusHue(o.status)} size="sm">
                         {a.orderStatus[o.status]}
                       </AdminBadge>
                     </div>
+                  </Link>
                   </li>
                 ))}
               </ul>
@@ -222,17 +228,17 @@ export function DashboardHome({
                   <PipelineStat
                     label={a.productStatus.research}
                     value={data.pipeline.research}
-                    tone="bg-slate-400"
+                    tone="bg-[var(--hue-slate-dot)]"
                   />
                   <PipelineStat
                     label={a.productStatus.winner}
                     value={data.pipeline.winner}
-                    tone="bg-emerald-400"
+                    tone="bg-[var(--hue-emerald-dot)]"
                   />
                   <PipelineStat
                     label={a.productStatus.failed}
                     value={data.pipeline.failed}
-                    tone="bg-red-400"
+                    tone="bg-[var(--hue-red-dot)]"
                   />
                 </div>
               </AdminCard>
@@ -241,19 +247,19 @@ export function DashboardHome({
             <AdminCard title={a.dashboard.quickActions}>
               <div className="grid gap-2">
                 {visibility.products ? (
-                  <AdminLinkButton href="/admin/products/new" className="w-full">
+                  <AdminLinkButton href="/admin/products/new" className="w-full !justify-start">
                     <PlusIcon size={18} />
                     {a.dashboard.quickNewProduct}
                   </AdminLinkButton>
                 ) : null}
                 {visibility.orders ? (
-                  <AdminLinkButton href="/admin/orders" variant="ghost" className="w-full">
+                  <AdminLinkButton href="/admin/orders" variant="secondary" className="w-full !justify-start">
                     <OrdersIcon size={18} />
                     {a.dashboard.quickOrders}
                   </AdminLinkButton>
                 ) : null}
                 {visibility.analytics ? (
-                  <AdminLinkButton href="/admin/analytics" variant="ghost" className="w-full">
+                  <AdminLinkButton href="/admin/analytics" variant="secondary" className="w-full !justify-start">
                     <AnalyticsIcon size={18} />
                     {a.dashboard.quickAnalytics}
                   </AdminLinkButton>

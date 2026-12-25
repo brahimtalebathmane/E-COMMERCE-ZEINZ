@@ -763,7 +763,7 @@ export function WhatsAppSaleForm({ open, onClose, initialPhone = null }: Props) 
                   type="button"
                   disabled={submitting || lines.length <= 1}
                   onClick={() => removeLine(line.key)}
-                  className="min-h-[44px] shrink-0 rounded-xl border border-red-400/30 px-3 text-xs font-semibold text-danger transition hover:bg-red-400/10 disabled:cursor-not-allowed disabled:opacity-40"
+                  className="min-h-[44px] shrink-0 rounded-xl bg-[var(--hue-red-bg)] px-3 text-xs font-semibold text-danger transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   {a.manualSale.removeLine}
                 </button>

@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { SiteLogo } from "@/components/SiteLogo";
 import { createClient } from "@/lib/supabase/client";
 import { adminAr as a } from "@/locales/admin-ar";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -46,8 +45,10 @@ function LoginForm() {
   return (
     <div className="flex min-h-screen items-center justify-center px-4 py-10 text-start">
       <div className="admin-card admin-fade-in w-full max-w-md p-7 sm:p-8">
-        <Link href="/" className="mb-6 inline-flex">
-          <SiteLogo priority objectAlign="start" />
+        <Link href="/" className="mb-6 inline-flex items-center gap-3">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/icons/icon-192.png" alt="" width={48} height={48} className="h-12 w-12 rounded-[14px]" />
+          <span className="text-[20px] font-bold">زينة</span>
         </Link>
         <h1 className="admin-page-title">{a.login.title}</h1>
         <p className="mt-2 text-sm text-muted">{a.login.subtitle}</p>

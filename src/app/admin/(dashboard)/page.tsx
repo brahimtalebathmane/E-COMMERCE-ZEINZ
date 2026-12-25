@@ -162,8 +162,8 @@ export default async function AdminHomePage() {
 
   return (
     <div>
-      {access?.isOwner ? <SystemHealthCard /> : null}
       <DashboardHome
+        health={access?.isOwner ? <SystemHealthCard /> : null}
         data={data}
         visibility={visibility}
         currency={currency}

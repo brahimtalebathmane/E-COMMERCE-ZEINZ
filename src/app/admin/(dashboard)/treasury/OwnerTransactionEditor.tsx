@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { adminAr as a } from "@/locales/admin-ar";
 import { formatMoney } from "@/lib/currency";
-import { AdminInput, AdminSelect } from "@/components/admin/ui";
+import { AdminFilePicker, AdminInput, AdminSelect } from "@/components/admin/ui";
 import { OwnerEditSheet } from "@/components/admin/OwnerEditSheet";
 import { describeChanges, diffFields, TRANSACTION_KINDS, type TransactionPatch } from "@/lib/owner-edits/patch";
 import type { TreasuryAccount, TreasuryCategory, TreasuryParty, TreasuryTransaction } from "@/lib/treasury/data";
@@ -283,18 +283,14 @@ export function OwnerTransactionEditor({
               <option value="delivery_fee">{t.orderRoles.delivery_fee}</option>
             </AdminSelect>
           </div>
-          <label className="block space-y-1.5">
-            <span className="text-xs font-semibold">{txn.receiptPath ? t.replaceReceipt : f.receipt}</span>
-            <input
-              type="file"
-              accept="image/jpeg,image/png,image/webp,application/pdf"
-              disabled={uploading}
-              onChange={(e) => void upload(e.target.files?.[0])}
-              className="block w-full text-sm"
-            />
-            {uploading ? <span className="text-xs text-muted">{a.treasury.receiptUploading}</span> : null}
-            {newReceipt ? <span className="text-xs text-success">✓</span> : null}
-          </label>
+          <AdminFilePicker
+            label={txn.receiptPath ? t.replaceReceipt : f.receipt}
+            accept="image/jpeg,image/png,image/webp,application/pdf"
+            disabled={uploading}
+            onChange={(e) => void upload(e.target.files?.[0])}
+            buttonLabel="إرفاق إيصال"
+            status={uploading ? a.treasury.receiptUploading : newReceipt ? "✓ تم رفع الإيصال" : undefined}
+          />
           {txn.receiptPath && !newReceipt ? (
             <label className="flex min-h-[44px] items-center gap-3 text-[15px]">
               <input type="checkbox" className="h-5 w-5" checked={form.removeReceipt} onChange={(e) => set({ removeReceipt: e.target.checked })} />

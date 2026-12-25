@@ -335,7 +335,7 @@ export function OrderDetailModal({ order, open, onClose, onDeleted, onOrderUpdat
             fallback={({ reset }) => (
               <div
                 role="alert"
-                className="flex flex-col items-center gap-3 rounded-xl border border-red-400/30 bg-red-400/5 px-4 py-8 text-center"
+                className="flex flex-col items-center gap-3 rounded-xl border border-transparent bg-[var(--hue-red-bg)] px-4 py-8 text-center"
               >
                 <p className="text-sm font-semibold text-ink">
                   {a.common.errorTitle}
@@ -750,7 +750,7 @@ function OrderDetailSections({
           <button
             type="button"
             disabled={saving}
-            className="min-h-[44px] w-full rounded-xl border border-red-400/40 bg-red-400/5 px-4 py-2 text-sm font-semibold text-danger transition hover:bg-red-400/15"
+            className="min-h-[44px] w-full rounded-xl border border-transparent bg-[var(--hue-red-bg)] px-4 py-2 text-sm font-semibold text-danger transition hover:brightness-110"
             onClick={() => onDeleted(order.id)}
           >
             {a.orders.delete}
