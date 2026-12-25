@@ -380,7 +380,7 @@ function EntryDialog({
         </div>
       }
     >
-      <div className="rounded-xl border border-line p-3">
+      <div className="rounded-xl bg-fill p-3">
         <p className="break-words text-sm font-semibold">{b.name}</p>
         <p className="mt-2 text-xs font-semibold text-muted">{t.dueNow}</p>
         <BalanceFigure balance={b.balance} size="xl" />
@@ -414,7 +414,7 @@ function EntryDialog({
       </AdminSelect>
       <AdminInput label={t.date} type="date" dir="ltr" max={today} value={occurredOn} disabled={busy} onChange={(e) => setOccurredOn(e.target.value)} />
       <AdminInput label={t.note} value={note} disabled={busy} onChange={(e) => setNote(e.target.value)} />
-      <p className="break-words rounded-xl border border-line p-3 text-sm">
+      <p className="break-words rounded-xl bg-fill p-3 text-sm">
         {t.nowAfter.replace("{now}", mru(b.balance)).replace("{after}", mru(after))}{" "}
         <span className={`text-xs font-semibold ${balanceLabel(after).tone}`}>({balanceLabel(after).label})</span>
       </p>

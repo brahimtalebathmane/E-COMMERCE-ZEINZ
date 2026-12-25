@@ -26,7 +26,7 @@ export function SalesChannelToggle({
   lockedNote?: string;
 }) {
   return (
-    <fieldset className="rounded-xl border border-[var(--accent-muted)] bg-surface p-4">
+    <fieldset className="rounded-xl border border-line bg-surface p-4">
       <legend className="px-1 text-sm font-semibold text-ink">{a.productForm.salesChannel}</legend>
       <div role="radiogroup" aria-label={a.productForm.salesChannel} className="mt-1 grid grid-cols-2 gap-2">
         {OPTIONS.map((o) => {

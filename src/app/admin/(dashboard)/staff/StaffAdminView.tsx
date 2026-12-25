@@ -63,7 +63,7 @@ function PermissionToggles({
             key={perm.key}
             className={`flex min-h-[56px] cursor-pointer items-start gap-3 rounded-xl border px-3 py-3 transition ${
               checked
-                ? "border-[var(--accent-muted)] bg-[var(--accent)]/10"
+                ? "border-line bg-[var(--accent)]/10"
                 : "border-line-strong bg-fill hover:bg-fill-strong"
             } ${disabled ? "pointer-events-none opacity-60" : ""}`}
           >

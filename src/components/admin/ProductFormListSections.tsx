@@ -27,7 +27,7 @@ export const ProductFormGallerySection = memo(function ProductFormGallerySection
   uploadGalleryImage,
 }: GallerySectionProps) {
   return (
-    <section className="sm:col-span-2 space-y-3 rounded-xl border border-[var(--accent-muted)] bg-surface p-4">
+    <section className="sm:col-span-2 space-y-3 rounded-xl border border-line bg-surface p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="text-sm font-semibold">{a.productForm.gallery}</h3>
@@ -45,7 +45,7 @@ export const ProductFormGallerySection = memo(function ProductFormGallerySection
         {galleryUrls.map((url, gi) => (
           <div
             key={`gal-${gi}`}
-            className="flex flex-wrap items-start gap-2 rounded-lg border border-[var(--accent-muted)] bg-canvas p-2"
+            className="flex flex-wrap items-start gap-2 rounded-lg border border-line bg-canvas p-2"
           >
             <div className="min-w-0 flex-1 space-y-1.5">
               <AdminFilePicker
@@ -61,7 +61,7 @@ export const ProductFormGallerySection = memo(function ProductFormGallerySection
                 <p className="text-xs text-muted">{a.productForm.mediaUploadInProgress}</p>
               ) : null}
               <input
-                className="min-w-0 w-full rounded-lg border border-[var(--accent-muted)] px-3 py-2 text-sm"
+                className="min-w-0 w-full rounded-lg border border-line px-3 py-2 text-sm"
                 value={url}
                 onChange={(e) => {
                   const v = e.target.value;
@@ -77,7 +77,7 @@ export const ProductFormGallerySection = memo(function ProductFormGallerySection
             </div>
             <button
               type="button"
-              className="rounded-lg border border-[var(--accent-muted)] px-2 py-2 text-xs text-danger"
+              className="rounded-lg border border-line px-2 py-2 text-xs text-danger"
               onClick={() => setGalleryUrls((prev) => prev.filter((_, j) => j !== gi))}
             >
               {a.productForm.removeItem}
@@ -87,7 +87,7 @@ export const ProductFormGallerySection = memo(function ProductFormGallerySection
               <img
                 src={url.trim()}
                 alt=""
-                className="h-14 w-14 rounded-md border border-[var(--accent-muted)] object-cover"
+                className="h-14 w-14 rounded-md border border-line object-cover"
               />
             ) : null}
           </div>
@@ -168,7 +168,7 @@ export const ProductFormCtaStickySection = memo(function ProductFormCtaStickySec
 }: CtaStickyProps) {
   return (
     <>
-      <section className="sm:col-span-2 space-y-4 rounded-xl border border-[var(--accent-muted)] bg-canvas p-4">
+      <section className="sm:col-span-2 space-y-4 rounded-xl border border-line bg-canvas p-4">
         <div>
           <h3 className="text-sm font-semibold">بانر الطلب (قبل التواصل)</h3>
           <p className="mt-1 text-xs text-muted">
@@ -183,7 +183,7 @@ export const ProductFormCtaStickySection = memo(function ProductFormCtaStickySec
               إذا لم يُضَف رابط صورة أعلاه يُستخدم هذا اللون مع تدرّج افتراضي عند تركه فارغاً.
             </p>
             <input
-              className="mt-1 w-full max-w-md rounded-lg border border-[var(--accent-muted)] px-3 py-2 text-sm"
+              className="mt-1 w-full max-w-md rounded-lg border border-line px-3 py-2 text-sm"
               value={ctaBannerBgColor}
               onChange={(e) => setCtaBannerBgColor(e.target.value)}
               placeholder="#006B0C"
@@ -207,7 +207,7 @@ export const ProductFormCtaStickySection = memo(function ProductFormCtaStickySec
             />
             {uploadingCtaBanner ? <p className="mt-1 text-xs text-muted">جار الرفع...</p> : null}
             <input
-              className="mt-2 w-full rounded-lg border border-[var(--accent-muted)] px-3 py-2 text-sm"
+              className="mt-2 w-full rounded-lg border border-line px-3 py-2 text-sm"
               value={ctaBannerBgImageUrl}
               onChange={(e) => setCtaBannerBgImageUrl(e.target.value)}
               placeholder="https://"
@@ -232,7 +232,7 @@ export const ProductFormCtaStickySection = memo(function ProductFormCtaStickySec
 
       <section
         id="sticky-footer"
-        className="sm:col-span-2 space-y-4 rounded-xl border border-[var(--accent-muted)] bg-surface p-4"
+        className="sm:col-span-2 space-y-4 rounded-xl border border-line bg-surface p-4"
       >
         <div>
           <h3 className="text-sm font-semibold">الشريط السفلي الثابت (أسعار + عدّاد + زر الطلب)</h3>
@@ -246,7 +246,7 @@ export const ProductFormCtaStickySection = memo(function ProductFormCtaStickySec
             type="checkbox"
             checked={stickyFooterShowTimer}
             onChange={(e) => setStickyFooterShowTimer(e.target.checked)}
-            className="rounded border-[var(--accent-muted)]"
+            className="rounded border-line"
           />
           إظهار العد التنازلي عند تعيين تاريخ الانتهاء
         </label>
@@ -254,7 +254,7 @@ export const ProductFormCtaStickySection = memo(function ProductFormCtaStickySec
           <label className="text-sm font-medium">انتهاء العرض (تاريخ ووقت محلي)</label>
           <input
             type="datetime-local"
-            className="mt-1 w-full max-w-md rounded-lg border border-[var(--accent-muted)] px-3 py-2 text-sm"
+            className="mt-1 w-full max-w-md rounded-lg border border-line px-3 py-2 text-sm"
             value={stickyFooterEndsAt}
             onChange={(e) => setStickyFooterEndsAt(e.target.value)}
             dir="ltr"
@@ -264,7 +264,7 @@ export const ProductFormCtaStickySection = memo(function ProductFormCtaStickySec
           <div>
             <label className="text-sm font-medium">عنوان أسفل المؤقت — عربي</label>
             <input
-              className="mt-1 w-full rounded-lg border border-[var(--accent-muted)] px-3 py-2 text-sm"
+              className="mt-1 w-full rounded-lg border border-line px-3 py-2 text-sm"
               value={stickyFooterTimerLabelAr}
               onChange={(e) => setStickyFooterTimerLabelAr(e.target.value)}
               placeholder="العرض ينتهي خلال"
@@ -273,7 +273,7 @@ export const ProductFormCtaStickySection = memo(function ProductFormCtaStickySec
           <div>
             <label className="text-sm font-medium">Timer caption — FR</label>
             <input
-              className="mt-1 w-full rounded-lg border border-[var(--accent-muted)] px-3 py-2 text-sm"
+              className="mt-1 w-full rounded-lg border border-line px-3 py-2 text-sm"
               value={stickyFooterTimerLabelFr}
               onChange={(e) => setStickyFooterTimerLabelFr(e.target.value)}
               placeholder="L'offre se termine dans"
@@ -286,7 +286,7 @@ export const ProductFormCtaStickySection = memo(function ProductFormCtaStickySec
             <label className="text-sm font-medium">شارة التوفير — عربي (اختياري)</label>
             <p className="mt-1 text-xs text-muted">إن تُرك فارغاً مع وجود سعر مخفض يُحسب تلقائياً.</p>
             <input
-              className="mt-1 w-full rounded-lg border border-[var(--accent-muted)] px-3 py-2 text-sm"
+              className="mt-1 w-full rounded-lg border border-line px-3 py-2 text-sm"
               value={stickyFooterSavingsAr}
               onChange={(e) => setStickyFooterSavingsAr(e.target.value)}
               dir="ltr"
@@ -295,7 +295,7 @@ export const ProductFormCtaStickySection = memo(function ProductFormCtaStickySec
           <div>
             <label className="text-sm font-medium">Badge économies — FR (optionnel)</label>
             <input
-              className="mt-1 w-full rounded-lg border border-[var(--accent-muted)] px-3 py-2 text-sm"
+              className="mt-1 w-full rounded-lg border border-line px-3 py-2 text-sm"
               value={stickyFooterSavingsFr}
               onChange={(e) => setStickyFooterSavingsFr(e.target.value)}
               dir="ltr"
@@ -310,7 +310,7 @@ export const ProductFormCtaStickySection = memo(function ProductFormCtaStickySec
           <div>
             <label className="text-xs text-muted">خلفية الشريط</label>
             <input
-              className="mt-1 w-full rounded-lg border border-[var(--accent-muted)] px-3 py-2 text-sm"
+              className="mt-1 w-full rounded-lg border border-line px-3 py-2 text-sm"
               value={stickyFooterBarBg}
               onChange={(e) => setStickyFooterBarBg(e.target.value)}
               placeholder="#14532d"
@@ -320,7 +320,7 @@ export const ProductFormCtaStickySection = memo(function ProductFormCtaStickySec
           <div>
             <label className="text-xs text-muted">شارة التوفير</label>
             <input
-              className="mt-1 w-full rounded-lg border border-[var(--accent-muted)] px-3 py-2 text-sm"
+              className="mt-1 w-full rounded-lg border border-line px-3 py-2 text-sm"
               value={stickyFooterBadgeBg}
               onChange={(e) => setStickyFooterBadgeBg(e.target.value)}
               placeholder="#22c55e"
@@ -330,7 +330,7 @@ export const ProductFormCtaStickySection = memo(function ProductFormCtaStickySec
           <div>
             <label className="text-xs text-muted">صندوق المؤقت</label>
             <input
-              className="mt-1 w-full rounded-lg border border-[var(--accent-muted)] px-3 py-2 text-sm"
+              className="mt-1 w-full rounded-lg border border-line px-3 py-2 text-sm"
               value={stickyFooterTimerBoxBg}
               onChange={(e) => setStickyFooterTimerBoxBg(e.target.value)}
               placeholder="#ffffff"
@@ -340,7 +340,7 @@ export const ProductFormCtaStickySection = memo(function ProductFormCtaStickySec
           <div>
             <label className="text-xs text-muted">أرقام المؤقت</label>
             <input
-              className="mt-1 w-full rounded-lg border border-[var(--accent-muted)] px-3 py-2 text-sm"
+              className="mt-1 w-full rounded-lg border border-line px-3 py-2 text-sm"
               value={stickyFooterTimerDigit}
               onChange={(e) => setStickyFooterTimerDigit(e.target.value)}
               placeholder="#15803d"
@@ -350,7 +350,7 @@ export const ProductFormCtaStickySection = memo(function ProductFormCtaStickySec
           <div>
             <label className="text-xs text-muted">زر الطلب (خلفية)</label>
             <input
-              className="mt-1 w-full rounded-lg border border-[var(--accent-muted)] px-3 py-2 text-sm"
+              className="mt-1 w-full rounded-lg border border-line px-3 py-2 text-sm"
               value={stickyFooterCtaBg}
               onChange={(e) => setStickyFooterCtaBg(e.target.value)}
               placeholder="#ffffff"
@@ -360,7 +360,7 @@ export const ProductFormCtaStickySection = memo(function ProductFormCtaStickySec
           <div>
             <label className="text-xs text-muted">زر الطلب (نص)</label>
             <input
-              className="mt-1 w-full rounded-lg border border-[var(--accent-muted)] px-3 py-2 text-sm"
+              className="mt-1 w-full rounded-lg border border-line px-3 py-2 text-sm"
               value={stickyFooterCtaFg}
               onChange={(e) => setStickyFooterCtaFg(e.target.value)}
               placeholder="#14532d"
@@ -383,7 +383,7 @@ export const ProductFormFeaturesSection = memo(function ProductFormFeaturesSecti
   setFeatureRows,
 }: FeaturesSectionProps) {
   return (
-    <section className="sm:col-span-2 space-y-3 rounded-xl border border-[var(--accent-muted)] bg-surface p-4">
+    <section className="sm:col-span-2 space-y-3 rounded-xl border border-line bg-surface p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="text-sm font-semibold">{a.productForm.features}</h3>
@@ -401,13 +401,13 @@ export const ProductFormFeaturesSection = memo(function ProductFormFeaturesSecti
         {featureRows.map((row, i) => (
           <div
             key={`feat-${i}`}
-            className="rounded-lg border border-[var(--accent-muted)] bg-canvas p-3"
+            className="rounded-lg border border-line bg-canvas p-3"
           >
             <div className="grid gap-2 sm:grid-cols-2">
               <div>
                 <label className="text-xs text-muted">{a.productForm.langArabic}</label>
                 <input
-                  className="mt-1 w-full rounded-lg border border-[var(--accent-muted)] px-3 py-2 text-sm"
+                  className="mt-1 w-full rounded-lg border border-line px-3 py-2 text-sm"
                   value={row.ar}
                   onChange={(e) => {
                     const v = e.target.value;
@@ -424,7 +424,7 @@ export const ProductFormFeaturesSection = memo(function ProductFormFeaturesSecti
               <div>
                 <label className="text-xs text-muted">{a.productForm.langFrench}</label>
                 <input
-                  className="mt-1 w-full rounded-lg border border-[var(--accent-muted)] px-3 py-2 text-sm"
+                  className="mt-1 w-full rounded-lg border border-line px-3 py-2 text-sm"
                   value={row.fr}
                   onChange={(e) => {
                     const v = e.target.value;
@@ -487,7 +487,7 @@ export const ProductFormTestimonialsSection = memo(function ProductFormTestimoni
   uploadTestimonialImage,
 }: TestimonialsSectionProps) {
   return (
-    <section className="sm:col-span-2 space-y-3 rounded-xl border border-[var(--accent-muted)] bg-surface p-4">
+    <section className="sm:col-span-2 space-y-3 rounded-xl border border-line bg-surface p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="text-sm font-semibold">{a.productForm.testimonialsSection}</h3>
@@ -522,13 +522,13 @@ export const ProductFormTestimonialsSection = memo(function ProductFormTestimoni
         {testimonials.map((t, i) => (
           <div
             key={t.id}
-            className="space-y-3 rounded-xl border border-[var(--accent-muted)] bg-canvas p-3"
+            className="space-y-3 rounded-xl border border-line bg-canvas p-3"
           >
             <div className="grid gap-2 sm:grid-cols-[1fr_auto] sm:items-end">
               <div>
                 <label className="text-xs text-muted">صورة العميل (رابط مباشر)</label>
                 <input
-                  className="mt-1 w-full rounded-lg border border-[var(--accent-muted)] px-2 py-1.5 text-sm"
+                  className="mt-1 w-full rounded-lg border border-line px-2 py-1.5 text-sm"
                   value={t.image}
                   onChange={(e) => {
                     const v = e.target.value;
@@ -566,7 +566,7 @@ export const ProductFormTestimonialsSection = memo(function ProductFormTestimoni
               <img
                 src={t.image.trim()}
                 alt=""
-                className="h-16 w-16 rounded-full border border-[var(--accent-muted)] object-cover"
+                className="h-16 w-16 rounded-full border border-line object-cover"
               />
             ) : null}
             <div className="grid gap-2 sm:grid-cols-2">
@@ -577,7 +577,7 @@ export const ProductFormTestimonialsSection = memo(function ProductFormTestimoni
                   min="1"
                   max="5"
                   step="0.1"
-                  className="mt-1 w-full rounded-lg border border-[var(--accent-muted)] px-2 py-1.5 text-sm"
+                  className="mt-1 w-full rounded-lg border border-line px-2 py-1.5 text-sm"
                   value={t.rating}
                   onChange={(e) => {
                     const v = e.target.value;
@@ -594,7 +594,7 @@ export const ProductFormTestimonialsSection = memo(function ProductFormTestimoni
               <div>
                 <label className="text-xs text-muted">الموقع — {a.productForm.langArabic}</label>
                 <input
-                  className="mt-1 w-full rounded-lg border border-[var(--accent-muted)] px-2 py-1.5 text-sm"
+                  className="mt-1 w-full rounded-lg border border-line px-2 py-1.5 text-sm"
                   value={t.location_ar}
                   onChange={(e) => {
                     const v = e.target.value;
@@ -613,7 +613,7 @@ export const ProductFormTestimonialsSection = memo(function ProductFormTestimoni
               <div>
                 <label className="text-xs text-muted">{a.productForm.testimonialName}</label>
                 <input
-                  className="mt-1 w-full rounded-lg border border-[var(--accent-muted)] px-2 py-1.5 text-sm"
+                  className="mt-1 w-full rounded-lg border border-line px-2 py-1.5 text-sm"
                   value={t.name_ar}
                   onChange={(e) => {
                     const v = e.target.value;
@@ -629,7 +629,7 @@ export const ProductFormTestimonialsSection = memo(function ProductFormTestimoni
               <div>
                 <label className="text-xs text-muted">{a.productForm.testimonialRole}</label>
                 <input
-                  className="mt-1 w-full rounded-lg border border-[var(--accent-muted)] px-2 py-1.5 text-sm"
+                  className="mt-1 w-full rounded-lg border border-line px-2 py-1.5 text-sm"
                   value={t.role_ar}
                   onChange={(e) => {
                     const v = e.target.value;
@@ -647,7 +647,7 @@ export const ProductFormTestimonialsSection = memo(function ProductFormTestimoni
               <label className="text-xs text-muted">{a.productForm.testimonialQuote}</label>
               <textarea
                 rows={2}
-                className="mt-1 w-full rounded-lg border border-[var(--accent-muted)] px-2 py-1.5 text-sm"
+                className="mt-1 w-full rounded-lg border border-line px-2 py-1.5 text-sm"
                 value={t.quote_ar}
                 onChange={(e) => {
                   const v = e.target.value;
@@ -664,7 +664,7 @@ export const ProductFormTestimonialsSection = memo(function ProductFormTestimoni
             <div>
               <label className="text-xs text-muted">Location — {a.productForm.langFrench}</label>
               <input
-                className="mt-1 w-full rounded-lg border border-[var(--accent-muted)] px-2 py-1.5 text-sm"
+                className="mt-1 w-full rounded-lg border border-line px-2 py-1.5 text-sm"
                 value={t.location_fr}
                 onChange={(e) => {
                   const v = e.target.value;
@@ -682,7 +682,7 @@ export const ProductFormTestimonialsSection = memo(function ProductFormTestimoni
               <div>
                 <label className="text-xs text-muted">{a.productForm.testimonialName}</label>
                 <input
-                  className="mt-1 w-full rounded-lg border border-[var(--accent-muted)] px-2 py-1.5 text-sm"
+                  className="mt-1 w-full rounded-lg border border-line px-2 py-1.5 text-sm"
                   value={t.name_fr}
                   onChange={(e) => {
                     const v = e.target.value;
@@ -699,7 +699,7 @@ export const ProductFormTestimonialsSection = memo(function ProductFormTestimoni
               <div>
                 <label className="text-xs text-muted">{a.productForm.testimonialRole}</label>
                 <input
-                  className="mt-1 w-full rounded-lg border border-[var(--accent-muted)] px-2 py-1.5 text-sm"
+                  className="mt-1 w-full rounded-lg border border-line px-2 py-1.5 text-sm"
                   value={t.role_fr}
                   onChange={(e) => {
                     const v = e.target.value;
@@ -718,7 +718,7 @@ export const ProductFormTestimonialsSection = memo(function ProductFormTestimoni
               <label className="text-xs text-muted">{a.productForm.testimonialQuote}</label>
               <textarea
                 rows={2}
-                className="mt-1 w-full rounded-lg border border-[var(--accent-muted)] px-2 py-1.5 text-sm"
+                className="mt-1 w-full rounded-lg border border-line px-2 py-1.5 text-sm"
                 value={t.quote_fr}
                 onChange={(e) => {
                   const v = e.target.value;
@@ -775,7 +775,7 @@ export const ProductFormFaqsSection = memo(function ProductFormFaqsSection({
   setFaqs,
 }: FaqsSectionProps) {
   return (
-    <section className="sm:col-span-2 space-y-3 rounded-xl border border-[var(--accent-muted)] bg-surface p-4">
+    <section className="sm:col-span-2 space-y-3 rounded-xl border border-line bg-surface p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="text-sm font-semibold">{a.productForm.faqSection}</h3>
@@ -795,13 +795,13 @@ export const ProductFormFaqsSection = memo(function ProductFormFaqsSection({
         {faqs.map((item, i) => (
           <div
             key={item.id}
-            className="space-y-3 rounded-xl border border-[var(--accent-muted)] bg-canvas p-3"
+            className="space-y-3 rounded-xl border border-line bg-canvas p-3"
           >
             <p className="text-xs font-semibold text-muted">{a.productForm.langArabic}</p>
             <div>
               <label className="text-xs text-muted">{a.productForm.faqQuestion}</label>
               <input
-                className="mt-1 w-full rounded-lg border border-[var(--accent-muted)] px-2 py-1.5 text-sm"
+                className="mt-1 w-full rounded-lg border border-line px-2 py-1.5 text-sm"
                 value={item.q_ar}
                 onChange={(e) => {
                   const v = e.target.value;
@@ -818,7 +818,7 @@ export const ProductFormFaqsSection = memo(function ProductFormFaqsSection({
               <label className="text-xs text-muted">{a.productForm.faqAnswer}</label>
               <textarea
                 rows={2}
-                className="mt-1 w-full rounded-lg border border-[var(--accent-muted)] px-2 py-1.5 text-sm"
+                className="mt-1 w-full rounded-lg border border-line px-2 py-1.5 text-sm"
                 value={item.a_ar}
                 onChange={(e) => {
                   const v = e.target.value;
@@ -835,7 +835,7 @@ export const ProductFormFaqsSection = memo(function ProductFormFaqsSection({
             <div>
               <label className="text-xs text-muted">{a.productForm.faqQuestion}</label>
               <input
-                className="mt-1 w-full rounded-lg border border-[var(--accent-muted)] px-2 py-1.5 text-sm"
+                className="mt-1 w-full rounded-lg border border-line px-2 py-1.5 text-sm"
                 value={item.q_fr}
                 onChange={(e) => {
                   const v = e.target.value;
@@ -853,7 +853,7 @@ export const ProductFormFaqsSection = memo(function ProductFormFaqsSection({
               <label className="text-xs text-muted">{a.productForm.faqAnswer}</label>
               <textarea
                 rows={2}
-                className="mt-1 w-full rounded-lg border border-[var(--accent-muted)] px-2 py-1.5 text-sm"
+                className="mt-1 w-full rounded-lg border border-line px-2 py-1.5 text-sm"
                 value={item.a_fr}
                 onChange={(e) => {
                   const v = e.target.value;
@@ -910,7 +910,7 @@ export const ProductFormSpecsSection = memo(function ProductFormSpecsSection({
   setSpecs,
 }: SpecsSectionProps) {
   return (
-    <section className="sm:col-span-2 space-y-3 rounded-xl border border-[var(--accent-muted)] bg-surface p-4">
+    <section className="sm:col-span-2 space-y-3 rounded-xl border border-line bg-surface p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="text-sm font-semibold">{a.productForm.specsSection}</h3>
@@ -933,14 +933,14 @@ export const ProductFormSpecsSection = memo(function ProductFormSpecsSection({
         {specs.map((item, i) => (
           <div
             key={item.id}
-            className="space-y-3 rounded-xl border border-[var(--accent-muted)] bg-canvas p-3"
+            className="space-y-3 rounded-xl border border-line bg-canvas p-3"
           >
             <p className="text-xs font-semibold text-muted">{a.productForm.langArabic}</p>
             <div className="grid gap-2 sm:grid-cols-2">
               <div>
                 <label className="text-xs text-muted">{a.productForm.specLabel}</label>
                 <input
-                  className="mt-1 w-full rounded-lg border border-[var(--accent-muted)] px-2 py-1.5 text-sm"
+                  className="mt-1 w-full rounded-lg border border-line px-2 py-1.5 text-sm"
                   value={item.label_ar}
                   onChange={(e) => {
                     const v = e.target.value;
@@ -956,7 +956,7 @@ export const ProductFormSpecsSection = memo(function ProductFormSpecsSection({
               <div>
                 <label className="text-xs text-muted">{a.productForm.specValue}</label>
                 <input
-                  className="mt-1 w-full rounded-lg border border-[var(--accent-muted)] px-2 py-1.5 text-sm"
+                  className="mt-1 w-full rounded-lg border border-line px-2 py-1.5 text-sm"
                   value={item.value_ar}
                   onChange={(e) => {
                     const v = e.target.value;
@@ -975,7 +975,7 @@ export const ProductFormSpecsSection = memo(function ProductFormSpecsSection({
               <div>
                 <label className="text-xs text-muted">{a.productForm.specLabel}</label>
                 <input
-                  className="mt-1 w-full rounded-lg border border-[var(--accent-muted)] px-2 py-1.5 text-sm"
+                  className="mt-1 w-full rounded-lg border border-line px-2 py-1.5 text-sm"
                   value={item.label_fr}
                   onChange={(e) => {
                     const v = e.target.value;
@@ -992,7 +992,7 @@ export const ProductFormSpecsSection = memo(function ProductFormSpecsSection({
               <div>
                 <label className="text-xs text-muted">{a.productForm.specValue}</label>
                 <input
-                  className="mt-1 w-full rounded-lg border border-[var(--accent-muted)] px-2 py-1.5 text-sm"
+                  className="mt-1 w-full rounded-lg border border-line px-2 py-1.5 text-sm"
                   value={item.value_fr}
                   onChange={(e) => {
                     const v = e.target.value;

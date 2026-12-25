@@ -34,7 +34,7 @@ export function AgentCancelRate({ stats }: { stats: AgentCancelStats | null }) {
           {stats.cancelled} ملغاة + {stats.returned} مرتجعة · {stats.delivered} مسلَّمة
         </p>
       </summary>
-      <div className="mt-3 space-y-2 border-t border-[var(--accent-muted)] pt-2">
+      <div className="mt-3 space-y-2 border-t border-line pt-2">
         <p>
           <span className="font-semibold">المرتجعة:</span> {stats.returned}
         </p>

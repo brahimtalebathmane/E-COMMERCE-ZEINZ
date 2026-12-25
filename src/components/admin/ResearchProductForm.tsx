@@ -134,7 +134,7 @@ export function ResearchProductForm({ mode, initial }: Props) {
 
   return (
     <form onSubmit={onSubmit} className="mx-auto max-w-xl space-y-6 text-start" dir="rtl">
-      <div className="rounded-xl border border-[var(--accent-muted)] bg-surface p-4">
+      <div className="rounded-xl border border-line bg-surface p-4">
         <h2 className="text-base font-bold">
           {mode === "create" ? a.researchForm.title : a.editResearch.title}
         </h2>
@@ -187,7 +187,7 @@ export function ResearchProductForm({ mode, initial }: Props) {
           <img
             src={mediaUrl}
             alt=""
-            className="mt-3 h-24 w-24 rounded-lg border border-[var(--accent-muted)] object-cover"
+            className="mt-3 h-24 w-24 rounded-lg border border-line object-cover"
           />
         ) : null}
       </div>

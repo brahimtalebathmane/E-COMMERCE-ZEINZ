@@ -68,7 +68,7 @@ export function LeadSubmittedSection({ status }: { status: LeadSubmittedStatus }
           <p className="text-[var(--admin-muted)]">{a.meta.leadSubmittedLastError}</p>
           <pre
             dir="ltr"
-            className="mt-1 whitespace-pre-wrap break-all rounded-xl border border-line p-3 font-mono text-xs"
+            className="mt-1 whitespace-pre-wrap break-all rounded-xl bg-fill p-3 font-mono text-xs"
           >
             {status.lastError.message}
             {status.lastError.orderId ? `\norder=${status.lastError.orderId}` : ""}

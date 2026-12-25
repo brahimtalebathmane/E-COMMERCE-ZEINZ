@@ -172,7 +172,7 @@ export function OrderAutomationPanel({
   }
 
   const inputClass =
-    "min-h-[40px] w-full max-w-[10rem] rounded-xl border border-[var(--accent-muted)] bg-canvas px-3 py-2 text-sm tabular-nums disabled:opacity-60";
+    "min-h-[40px] w-full max-w-[10rem] rounded-xl border border-line bg-canvas px-3 py-2 text-sm tabular-nums disabled:opacity-60";
   const buttonClass =
     "min-h-[40px] shrink-0 rounded-xl border border-[var(--accent)] bg-brand px-3 py-2 text-xs font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60";
 
@@ -188,7 +188,7 @@ export function OrderAutomationPanel({
             value={info.customerLanguage}
             disabled={busy}
             onChange={(e) => void changeLanguage(e.target.value)}
-            className="min-h-[36px] rounded-xl border border-[var(--accent-muted)] bg-canvas px-2 py-1 text-xs"
+            className="min-h-[36px] rounded-xl border border-line bg-canvas px-2 py-1 text-xs"
           >
             {DELIVERY_LANGUAGES.map((l) => (
               <option key={l} value={l}>
@@ -236,7 +236,7 @@ export function OrderAutomationPanel({
       </div>
 
       {info.paymentState ? (
-        <div className="border-t border-[var(--accent-muted)] pt-3">
+        <div className="border-t border-line pt-3">
           <label className="text-[11px] font-semibold uppercase tracking-wide text-muted">الدفع بالمحفظة (طلب داخل)</label>
           {info.paymentState === "paid" ? (
             <p className="mt-1 text-sm">✅ مدفوع{info.paymentAccountName ? ` — ${info.paymentAccountName}` : ""}</p>
@@ -247,7 +247,7 @@ export function OrderAutomationPanel({
                 value={account}
                 onChange={(e) => setAccount(e.target.value)}
                 disabled={busy}
-                className="min-h-[40px] rounded-xl border border-[var(--accent-muted)] bg-canvas px-3 py-2 text-sm"
+                className="min-h-[40px] rounded-xl border border-line bg-canvas px-3 py-2 text-sm"
               >
                 <option value="">الحساب…</option>
                 {info.accounts.map((a) => (
@@ -265,7 +265,7 @@ export function OrderAutomationPanel({
       ) : null}
 
       {info.confirmState || info.deliveryState || info.automationAlert ? (
-        <div className="border-t border-[var(--accent-muted)] pt-3 text-sm">
+        <div className="border-t border-line pt-3 text-sm">
           <label className="text-[11px] font-semibold uppercase tracking-wide text-muted">الأتمتة</label>
           {info.confirmState ? <p className="mt-1">التأكيد: {CONFIRM_STATE_LABEL[info.confirmState] ?? info.confirmState}</p> : null}
           {info.deliveryState ? (
@@ -281,7 +281,7 @@ export function OrderAutomationPanel({
       ) : null}
 
       {canResendToAgents(info.status, info.deliveryState) ? (
-        <div className="border-t border-[var(--accent-muted)] pt-3">
+        <div className="border-t border-line pt-3">
           <label className="text-[11px] font-semibold uppercase tracking-wide text-muted">المندوبون</label>
           <div className="mt-2">
             <ResendToAgentsButton
@@ -301,7 +301,7 @@ export function OrderAutomationPanel({
       ) : null}
 
       {info.status === "cancelled" && (info.cancelSource || info.cancelNote || info.cancelReason) ? (
-        <div className="border-t border-[var(--accent-muted)] pt-3 text-sm">
+        <div className="border-t border-line pt-3 text-sm">
           <label className="text-[11px] font-semibold uppercase tracking-wide text-muted">الإلغاء</label>
           {info.cancelSource ? <p className="mt-1">ألغاه: {CANCEL_SOURCE_LABEL[info.cancelSource] ?? info.cancelSource}</p> : null}
           {info.cancelReason ? <p className="mt-1">السبب: {CANCEL_REASON_LABEL[info.cancelReason] ?? info.cancelReason}</p> : null}
@@ -310,7 +310,7 @@ export function OrderAutomationPanel({
       ) : null}
 
       {OPEN_STATUSES.includes(info.status) ? (
-        <div className="border-t border-[var(--accent-muted)] pt-3">
+        <div className="border-t border-line pt-3">
           <label className="text-[11px] font-semibold uppercase tracking-wide text-muted">تأجيل الطلب</label>
           {info.postponedUntil ? (
             <p className="mt-1 text-xs text-muted">مؤجل حالياً إلى {info.postponedUntil.slice(0, 16).replace("T", " ")}</p>
@@ -322,7 +322,7 @@ export function OrderAutomationPanel({
               value={when}
               disabled={busy}
               onChange={(e) => setWhen(e.target.value)}
-              className="admin-input min-h-[40px] rounded-xl border border-[var(--accent-muted)] bg-canvas px-3 py-2"
+              className="admin-input min-h-[40px] rounded-xl border border-line bg-canvas px-3 py-2"
             />
             <button type="button" disabled={busy} onClick={() => void postpone()} className={buttonClass}>
               تأجيل

@@ -73,7 +73,7 @@ export function MetaTestEventPanel() {
             {result.results.map((row) => (
               <li
                 key={row.shape}
-                className="rounded-xl border border-line p-3 text-sm"
+                className="rounded-xl bg-fill p-3 text-sm"
               >
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-semibold">

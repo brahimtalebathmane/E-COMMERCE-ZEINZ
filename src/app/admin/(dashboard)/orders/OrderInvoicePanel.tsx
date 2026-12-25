@@ -72,7 +72,7 @@ export function OrderInvoicePanel({ orderId }: { orderId: string }) {
     "inline-flex min-h-[40px] items-center rounded-xl border px-3 py-2 text-xs font-semibold transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60";
 
   return (
-    <section className="rounded-xl border border-[var(--accent-muted)] bg-[var(--card)]/40 p-4">
+    <section className="rounded-xl border border-line bg-[var(--card)]/40 p-4">
       <h3 className="text-sm font-semibold">الفاتورة ورأي الزبون</h3>
       <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
         {status ? <AdminBadge hue={status.hue}>{status.label}</AdminBadge> : <span className="text-muted">لم تُجدول فاتورة لهذا الطلب.</span>}
@@ -93,7 +93,7 @@ export function OrderInvoicePanel({ orderId }: { orderId: string }) {
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
         {info.url ? (
-          <a href={info.url} target="_blank" rel="noopener noreferrer" className={`${buttonClass} border-[var(--accent-muted)]`}>
+          <a href={info.url} target="_blank" rel="noopener noreferrer" className={`${buttonClass} border-line`}>
             عرض الفاتورة
           </a>
         ) : null}
@@ -111,7 +111,7 @@ export function OrderInvoicePanel({ orderId }: { orderId: string }) {
       {info.blockedReason ? <p className="mt-2 text-xs text-muted">{info.blockedReason}</p> : null}
 
       {info.log.length ? (
-        <ul className="mt-3 space-y-0.5 border-t border-[var(--accent-muted)] pt-2 text-xs text-muted">
+        <ul className="mt-3 space-y-0.5 border-t border-line pt-2 text-xs text-muted">
           {info.log.map((l, i) => (
             <li key={i}>
               {when(l.at)} · {LOG[l.label] ?? l.label}

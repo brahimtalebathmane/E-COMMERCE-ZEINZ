@@ -77,7 +77,7 @@ export function OrderRowActions({ orderId, status }: Props) {
     <div className="flex flex-col gap-3">
       <select
         disabled={busy}
-        className="min-h-[44px] w-full max-w-full rounded-xl border border-[var(--accent-muted)] bg-canvas px-3 py-2 text-sm"
+        className="min-h-[44px] w-full max-w-full rounded-xl border border-line bg-canvas px-3 py-2 text-sm"
         value={status}
         onChange={(e) => void onStatus(e.target.value as OrderStatus)}
       >

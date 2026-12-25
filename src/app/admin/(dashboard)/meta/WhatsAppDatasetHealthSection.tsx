@@ -51,7 +51,7 @@ function RunOutcome({ result }: { result: DatasetResendActionResult }) {
   }
   const o = result.outcome;
   return (
-    <div className="mt-4 space-y-1 rounded-xl border border-line p-3 text-sm">
+    <div className="mt-4 space-y-1 rounded-xl bg-fill p-3 text-sm">
       <p>{fill(a.meta.gapDryRunResult, { eligible: formatCount(o.eligible), expired: formatCount(o.expired) })}</p>
       <p className="text-[var(--admin-muted)]">
         {a.meta.gapOldest}: {formatDate(o.oldest)} · {a.meta.gapNewest}: {formatDate(o.newest)}
@@ -178,7 +178,7 @@ export function DatasetGapSection({ status }: { status: DatasetGapStatus }) {
       <div className="mt-4 text-sm">
         <p className="text-[var(--admin-muted)]">{a.meta.gapLastError}</p>
         {status.lastError ? (
-          <pre dir="ltr" className="mt-1 whitespace-pre-wrap break-all rounded-xl border border-line p-3 font-mono text-xs">
+          <pre dir="ltr" className="mt-1 whitespace-pre-wrap break-all rounded-xl bg-fill p-3 font-mono text-xs">
             {status.lastError.message}
             {"\n"}order={status.lastError.orderId}
           </pre>

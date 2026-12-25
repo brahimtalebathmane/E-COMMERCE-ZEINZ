@@ -232,7 +232,7 @@ function ReportBody({ r, wa }: { r: Report; wa: WaIds }) {
             </thead>
             <tbody>
               {r.agents.map((a) => (
-                <tr key={a.id} className="border-t border-[var(--accent-muted)]">
+                <tr key={a.id} className="border-t border-line">
                   <td className="p-2">{a.name}</td>
                   {[a.accepted, a.delivered, a.cancelled, a.no_answer, a.postponed].map((v, i) => (
                     <td key={i} className="p-2 tabular-nums">

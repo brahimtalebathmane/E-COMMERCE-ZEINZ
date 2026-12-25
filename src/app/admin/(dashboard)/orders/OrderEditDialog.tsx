@@ -38,7 +38,7 @@ type Form = {
 };
 
 const input =
-  "min-h-[44px] w-full rounded-xl border border-[var(--accent-muted)] bg-canvas px-3 py-2 text-sm disabled:opacity-60";
+  "min-h-[44px] w-full rounded-xl border border-line bg-canvas px-3 py-2 text-sm disabled:opacity-60";
 const label = "block space-y-1 text-xs font-semibold text-muted";
 
 function toForm(v: OrderEditValues): Form {
@@ -275,7 +275,7 @@ export function OrderEditDialog({
         aria-labelledby={titleId}
         className="relative z-10 flex max-h-[94dvh] w-full max-w-lg flex-col rounded-t-2xl border border-line-strong bg-[var(--admin-elevated)] shadow-[0_24px_60px_-24px_rgba(0,0,0,0.85)] sm:rounded-2xl"
       >
-        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--accent-muted)] px-4 py-3">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-line px-4 py-3">
           <h2 id={titleId} className="text-base font-semibold">
             تعديل الطلب
           </h2>
@@ -283,7 +283,7 @@ export function OrderEditDialog({
             type="button"
             onClick={onClose}
             disabled={saving}
-            className="min-h-[40px] rounded-xl border border-[var(--accent-muted)] px-3 text-sm"
+            className="min-h-[40px] rounded-xl border border-line px-3 text-sm"
           >
             إغلاق
           </button>
@@ -332,7 +332,7 @@ export function OrderEditDialog({
                 </label>
               </section>
 
-              <section className="space-y-3 border-t border-[var(--accent-muted)] pt-4">
+              <section className="space-y-3 border-t border-line pt-4">
                 <h3 className="text-sm font-semibold">المنتج والسعر</h3>
                 <label className={label}>
                   المنتج
@@ -421,7 +421,7 @@ export function OrderEditDialog({
                 ) : null}
               </section>
 
-              <section className="space-y-3 border-t border-[var(--accent-muted)] pt-4">
+              <section className="space-y-3 border-t border-line pt-4">
                 <h3 className="text-sm font-semibold">التوصيل</h3>
                 <div className="flex gap-2">
                   {[
@@ -522,7 +522,7 @@ export function OrderEditDialog({
                 ) : null}
               </section>
 
-              <section className="space-y-3 border-t border-[var(--accent-muted)] pt-4">
+              <section className="space-y-3 border-t border-line pt-4">
                 <label className={label}>
                   الملاحظة
                   <textarea className={`${input} min-h-[88px]`} value={form.note} onChange={(e) => update({ note: e.target.value })} />
@@ -534,7 +534,7 @@ export function OrderEditDialog({
         </div>
 
         {form && data ? (
-          <div className="flex shrink-0 gap-2 border-t border-[var(--accent-muted)] px-4 py-3">
+          <div className="flex shrink-0 gap-2 border-t border-line px-4 py-3">
             <AdminButton onClick={() => void save()} disabled={saving || stale} className="min-h-[44px] flex-1">
               {saving ? "جارٍ الحفظ…" : "حفظ التعديل"}
             </AdminButton>

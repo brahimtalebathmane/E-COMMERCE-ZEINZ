@@ -697,7 +697,7 @@ export function ProductForm({ mode, initial, countries }: Props) {
 
   return (
     <form onSubmit={onSubmit} className="mx-auto max-w-3xl space-y-8 text-start" dir="rtl">
-      <div className="rounded-xl border border-[var(--accent-muted)] bg-surface p-4">
+      <div className="rounded-xl border border-line bg-surface p-4">
         <h2 className="text-base font-bold text-ink">
           {isLandingSetup ? "إعدادات صفحة الهبوط" : a.productForm.productDataTitle}
         </h2>
@@ -734,7 +734,7 @@ export function ProductForm({ mode, initial, countries }: Props) {
         <p className="text-xs text-muted">{a.productForm.landingSectionHint}</p>
       ) : null}
 
-      <section className="rounded-xl border border-[var(--accent-muted)] bg-surface p-4 text-sm">
+      <section className="rounded-xl border border-line bg-surface p-4 text-sm">
           <label className="text-sm font-medium">{a.productForm.slugLabel}</label>
           <p className="mt-1 text-xs text-muted">{a.productForm.slugHint}</p>
           <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center" dir="ltr">
@@ -785,7 +785,7 @@ export function ProductForm({ mode, initial, countries }: Props) {
 
         {showLandingFields ? (
         <>
-        <section className="sm:col-span-2 space-y-4 rounded-xl border border-[var(--accent-muted)] bg-surface p-4">
+        <section className="sm:col-span-2 space-y-4 rounded-xl border border-line bg-surface p-4">
           <div>
             <h3 className="text-sm font-semibold text-ink">{a.productForm.sectionBrand}</h3>
             <p className="mt-1 text-xs text-muted">{a.productForm.sectionBrandHint}</p>
@@ -825,7 +825,7 @@ export function ProductForm({ mode, initial, countries }: Props) {
           </div>
         </section>
 
-        <section className="sm:col-span-2 space-y-3 rounded-xl border border-[var(--accent-muted)] bg-surface p-4">
+        <section className="sm:col-span-2 space-y-3 rounded-xl border border-line bg-surface p-4">
           <div>
             <h3 className="text-sm font-semibold text-ink">{a.productForm.sectionHeader}</h3>
             <p className="mt-1 text-xs text-muted">{a.productForm.sectionHeaderHint}</p>
@@ -1050,7 +1050,7 @@ export function ProductForm({ mode, initial, countries }: Props) {
         </div>
         </>
         ) : null}
-        <div className="sm:col-span-2 rounded-xl border border-[var(--accent-muted)] bg-surface p-4">
+        <div className="sm:col-span-2 rounded-xl border border-line bg-surface p-4">
           <h3 className="text-sm font-semibold">{a.productForm.sectionPipeline}</h3>
           <p className="mt-1 text-xs text-muted">{a.productForm.sectionPipelineHint}</p>
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
@@ -1127,7 +1127,7 @@ export function ProductForm({ mode, initial, countries }: Props) {
             </div>
           </div>
         </div>
-        <div className="sm:col-span-2 rounded-xl border border-[var(--accent-muted)] bg-surface p-4">
+        <div className="sm:col-span-2 rounded-xl border border-line bg-surface p-4">
           <h3 className="text-sm font-semibold">{a.productForm.sectionFulfillment}</h3>
           <p className="mt-1 text-xs text-muted">{a.productForm.sectionFulfillmentHint}</p>
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
@@ -1358,7 +1358,7 @@ export function ProductForm({ mode, initial, countries }: Props) {
             <img
               src={mediaUrl.trim()}
               alt=""
-              className="mt-2 h-16 w-16 rounded-md border border-[var(--accent-muted)] object-cover"
+              className="mt-2 h-16 w-16 rounded-md border border-line object-cover"
             />
           ) : null}
         </div>
@@ -1403,7 +1403,7 @@ export function ProductForm({ mode, initial, countries }: Props) {
             <img
               src={secondaryMediaUrl.trim()}
               alt=""
-              className="mt-2 h-16 w-16 rounded-md border border-[var(--accent-muted)] object-cover"
+              className="mt-2 h-16 w-16 rounded-md border border-line object-cover"
             />
           ) : null}
         </div>
@@ -1446,7 +1446,7 @@ export function ProductForm({ mode, initial, countries }: Props) {
             <img
               src={tertiaryMediaUrl.trim()}
               alt=""
-              className="mt-2 h-16 w-16 rounded-md border border-[var(--accent-muted)] object-cover"
+              className="mt-2 h-16 w-16 rounded-md border border-line object-cover"
             />
           ) : null}
         </div>
@@ -1631,7 +1631,7 @@ export function ProductForm({ mode, initial, countries }: Props) {
         </>
         ) : null}
 
-        <section className="sm:col-span-2 space-y-4 rounded-xl border border-dashed border-[var(--accent-muted)] bg-canvas p-4">
+        <section className="sm:col-span-2 space-y-4 rounded-xl border border-dashed border-line bg-canvas p-4">
           <div>
             <h3 className="text-sm font-semibold text-ink">{a.productForm.sectionIntegrations}</h3>
             <p className="mt-1 text-xs text-muted">{a.productForm.sectionIntegrationsHint}</p>

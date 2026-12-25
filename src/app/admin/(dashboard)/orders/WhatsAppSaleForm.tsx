@@ -439,7 +439,7 @@ export function WhatsAppSaleForm({ open, onClose, initialPhone = null }: Props) 
         aria-labelledby={titleId}
         className="relative z-10 flex max-h-[min(92dvh,900px)] w-full max-w-lg flex-col rounded-t-2xl border border-line-strong bg-[var(--admin-elevated)] shadow-[0_24px_60px_-24px_rgba(0,0,0,0.85)] sm:max-h-[90vh] sm:rounded-2xl"
       >
-        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-[var(--accent-muted)] px-4 py-4 sm:px-5">
+        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-line px-4 py-4 sm:px-5">
           <div className="min-w-0">
             <h2 id={titleId} className="text-lg font-semibold leading-snug">
               {a.manualSale.title}
@@ -449,7 +449,7 @@ export function WhatsAppSaleForm({ open, onClose, initialPhone = null }: Props) 
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl border border-[var(--accent-muted)] bg-surface text-sm font-medium text-ink transition hover:bg-[var(--accent-muted)]/20"
+            className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl border border-line bg-surface text-sm font-medium text-ink transition hover:bg-fill"
           >
             {a.manualSale.close}
           </button>
@@ -462,7 +462,7 @@ export function WhatsAppSaleForm({ open, onClose, initialPhone = null }: Props) 
                 {a.manualSale.conversation}
               </span>
 
-              <div className="mt-1.5 inline-flex w-full overflow-hidden rounded-lg border border-[var(--accent-muted)]">
+              <div className="mt-1.5 inline-flex w-full overflow-hidden rounded-lg border border-line">
                 <button
                   type="button"
                   disabled={submitting}
@@ -501,7 +501,7 @@ export function WhatsAppSaleForm({ open, onClose, initialPhone = null }: Props) 
                   ) : showResultsList ? (
                     <div
                       role="listbox"
-                      className="mt-1.5 max-h-[15rem] overflow-y-auto rounded-xl border border-[var(--accent-muted)]"
+                      className="mt-1.5 max-h-[15rem] overflow-y-auto rounded-xl border border-line"
                     >
                       {searching ? (
                         <p className="px-3 py-2.5 text-xs text-muted">{a.manualSale.searching}</p>
@@ -575,7 +575,7 @@ export function WhatsAppSaleForm({ open, onClose, initialPhone = null }: Props) 
             </div>
 
             {selectedConversation ? (
-              <div className="rounded-xl border border-[var(--accent-muted)] bg-[var(--card)]/40 px-4 py-3 text-xs">
+              <div className="rounded-xl border border-line bg-[var(--card)]/40 px-4 py-3 text-xs">
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-muted">{a.manualSale.phone}</span>
                   <span className="font-mono" dir="ltr">
@@ -783,7 +783,7 @@ export function WhatsAppSaleForm({ open, onClose, initialPhone = null }: Props) 
             </AdminButton>
           </div>
 
-          <div className="flex items-center justify-between rounded-xl border border-[var(--accent-muted)] bg-[var(--card)]/40 px-4 py-3">
+          <div className="flex items-center justify-between rounded-xl border border-line bg-[var(--card)]/40 px-4 py-3">
             <span className="text-sm font-semibold text-ink">
               {a.manualSale.total}
             </span>
@@ -810,7 +810,7 @@ export function WhatsAppSaleForm({ open, onClose, initialPhone = null }: Props) 
           </div>
         </div>
 
-        <div className="shrink-0 border-t border-[var(--accent-muted)] px-4 py-4 sm:px-5">
+        <div className="shrink-0 border-t border-line px-4 py-4 sm:px-5">
           <AdminButton
             type="button"
             variant="primary"

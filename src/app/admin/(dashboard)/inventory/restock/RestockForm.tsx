@@ -168,7 +168,7 @@ export function RestockForm({
             const position = selectedLines.indexOf(line);
             const landedForLine = valid && position >= 0 ? landed[position] : null;
             return (
-              <li key={line.key} className="grid gap-2 rounded-xl border border-line p-3 sm:grid-cols-[2fr_1fr_1fr_auto] sm:items-end">
+              <li key={line.key} className="grid gap-2 rounded-xl bg-fill p-3 sm:grid-cols-[2fr_1fr_1fr_auto] sm:items-end">
                 <AdminSelect
                   label={a.inventory.restockProduct}
                   value={line.productId}

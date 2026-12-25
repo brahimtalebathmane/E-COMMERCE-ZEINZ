@@ -882,7 +882,7 @@ function CombinedTrendChart({
             </label>
           ) : null}
           {showGranularityToggle ? (
-            <div className="inline-flex overflow-hidden rounded-lg border border-[var(--accent-muted)]">
+            <div className="inline-flex overflow-hidden rounded-lg border border-line">
               {(["daily", "weekly"] as Granularity[]).map((g) => (
                 <button
                   key={g}

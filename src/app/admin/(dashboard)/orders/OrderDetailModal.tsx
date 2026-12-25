@@ -288,7 +288,7 @@ export function OrderDetailModal({ order, open, onClose, onDeleted, onOrderUpdat
 
   return createPortal(
     <div
-      className="admin-shell fixed inset-0 z-[100] flex items-end justify-center p-0 sm:items-center sm:p-4"
+      className="admin-shell fixed inset-0 z-[100] flex items-end justify-center p-0 md:items-center md:p-4"
       dir="rtl"
       lang="ar"
     >
@@ -302,12 +302,13 @@ export function OrderDetailModal({ order, open, onClose, onDeleted, onOrderUpdat
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="relative z-10 flex max-h-[min(92dvh,900px)] w-full max-w-lg flex-col rounded-t-2xl border border-line-strong bg-[var(--admin-elevated)] shadow-[0_24px_60px_-24px_rgba(0,0,0,0.85)] sm:max-h-[90vh] sm:rounded-2xl"
+        className="relative z-10 flex max-h-[min(92dvh,900px)] w-full flex-col overflow-hidden rounded-t-[22px] bg-canvas shadow-[var(--admin-shadow-lg)] md:max-h-[90vh] md:max-w-xl md:rounded-2xl"
       >
-        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-[var(--accent-muted)] px-4 py-4 sm:px-5">
+        <div className="mx-auto mt-2 h-1 w-9 shrink-0 rounded-full bg-[var(--admin-border-strong)] md:hidden" aria-hidden />
+        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-line px-4 pb-3 pt-2 md:px-5 md:pt-4">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 id={titleId} className="text-lg font-semibold leading-snug">
+              <h2 id={titleId} className="text-[18px] font-bold leading-snug">
                 {a.orders.orderDetailTitle}
               </h2>
               {order.source === "manual" ? (
@@ -323,13 +324,17 @@ export function OrderDetailModal({ order, open, onClose, onDeleted, onOrderUpdat
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl border border-[var(--accent-muted)] bg-surface text-sm font-medium text-ink transition hover:bg-[var(--accent-muted)]/20"
+            aria-label={a.orders.closeDetail}
+            title={a.orders.closeDetail}
+            className="admin-icon-btn -me-1 mt-1"
           >
-            {a.orders.closeDetail}
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden>
+              <path d="M6 6l12 12M18 6 6 18" />
+            </svg>
           </button>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-[max(env(safe-area-inset-bottom),1rem)] pt-3 md:px-4">
           <ErrorBoundary
             resetKeys={[currentOrder.id]}
             fallback={({ reset }) => (
@@ -345,14 +350,14 @@ export function OrderDetailModal({ order, open, onClose, onDeleted, onOrderUpdat
                   <button
                     type="button"
                     onClick={reset}
-                    className="min-h-[40px] rounded-xl border border-[var(--accent-muted)] bg-surface px-4 py-2 text-sm font-semibold text-ink transition hover:bg-[var(--accent-muted)]/20"
+                    className="min-h-[40px] rounded-xl border border-line bg-surface px-4 py-2 text-sm font-semibold text-ink transition hover:bg-fill"
                   >
                     {a.common.retry}
                   </button>
                   <button
                     type="button"
                     onClick={onClose}
-                    className="min-h-[40px] rounded-xl border border-[var(--accent-muted)] bg-surface px-4 py-2 text-sm font-semibold text-ink transition hover:bg-[var(--accent-muted)]/20"
+                    className="min-h-[40px] rounded-xl border border-line bg-surface px-4 py-2 text-sm font-semibold text-ink transition hover:bg-fill"
                   >
                     {a.orders.closeDetail}
                   </button>
@@ -452,14 +457,14 @@ function OrderDetailSections({
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-3 [&>section]:rounded-2xl [&>section]:bg-surface [&>section]:p-4">
       {canEditOrder ? (
         <button
           type="button"
           onClick={() => setEditing(true)}
-          className="min-h-[44px] w-full rounded-xl border border-[var(--accent)] bg-brand px-4 py-2 text-sm font-semibold text-white transition hover:opacity-90"
+          className="admin-btn-secondary w-full !text-brand"
         >
-          ✏️ تعديل الطلب
+          تعديل الطلب
         </button>
       ) : null}
       {editing ? (
@@ -478,31 +483,31 @@ function OrderDetailSections({
         />
       ) : null}
       <section>
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">
+        <h3 className="admin-eyebrow">
           {a.orders.sectionMeta}
         </h3>
         <dl className="mt-3 space-y-2 text-sm">
-          <div className="flex flex-col gap-0.5 sm:flex-row sm:justify-between sm:gap-4">
+          <div className="flex items-baseline justify-between gap-4 [&>dd]:min-w-0 [&>dd]:text-end">
             <dt className="text-muted">{a.orders.orderDate}</dt>
             <dd className="break-words">{dateStr}</dd>
           </div>
           {order?.status === "shipped" && order?.shipped_at ? (
-            <div className="flex flex-col gap-0.5 sm:flex-row sm:justify-between sm:gap-4">
+            <div className="flex items-baseline justify-between gap-4 [&>dd]:min-w-0 [&>dd]:text-end">
               <dt className="text-muted">{a.orders.deliveredAt}</dt>
               <dd className="break-words">{formatDetailDate(order.shipped_at)}</dd>
             </div>
           ) : null}
-          <div className="flex flex-col gap-0.5 sm:flex-row sm:justify-between sm:gap-4">
+          <div className="flex items-baseline justify-between gap-4 [&>dd]:min-w-0 [&>dd]:text-end">
             <dt className="text-muted">{a.orders.customer}</dt>
             <dd className="break-words">{order?.customer_name ?? "—"}</dd>
           </div>
-          <div className="flex flex-col gap-0.5 sm:flex-row sm:justify-between sm:gap-4">
+          <div className="flex items-baseline justify-between gap-4 [&>dd]:min-w-0 [&>dd]:text-end">
             <dt className="text-muted">{a.orders.phone}</dt>
             <dd className="break-all" dir="ltr">
               {order?.phone ?? "—"}
             </dd>
           </div>
-          <div className="flex flex-col gap-0.5 sm:flex-row sm:justify-between sm:gap-4">
+          <div className="flex items-baseline justify-between gap-4 [&>dd]:min-w-0 [&>dd]:text-end">
             <dt className="text-muted">مندوب التوصيل</dt>
             <dd className="break-words">{order?.treasury_parties?.name ?? "بدون مندوب"}</dd>
           </div>
@@ -515,7 +520,7 @@ function OrderDetailSections({
       </section>
 
       <section>
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">
+        <h3 className="admin-eyebrow">
           {a.orders.sectionProduct}
         </h3>
         {product ? (
@@ -566,11 +571,11 @@ function OrderDetailSections({
       </section>
 
       <section>
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">
+        <h3 className="admin-eyebrow">
           {a.orders.sectionTotal}
         </h3>
         <dl className="mt-3 space-y-2 text-sm">
-          <div className="flex flex-col gap-0.5 sm:flex-row sm:justify-between sm:gap-4">
+          <div className="flex items-baseline justify-between gap-4 [&>dd]:min-w-0 [&>dd]:text-end">
             <dt className="text-muted">{a.orders.total}</dt>
             <dd dir="ltr">
               {formatMoney(toFiniteNumber(order?.total_price), order?.currency ?? "MRU")}
@@ -580,7 +585,7 @@ function OrderDetailSections({
       </section>
 
       <section>
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">
+        <h3 className="admin-eyebrow">
           {a.orders.metaTrackingTitle}
         </h3>
         <ul className="mt-3 space-y-2 text-sm">
@@ -593,7 +598,7 @@ function OrderDetailSections({
                 type="button"
                 disabled={Boolean(metaRetrying) || saving}
                 onClick={() => void onMetaRetry("lead")}
-                className="min-h-[44px] rounded-xl border border-[var(--accent-muted)] px-3 py-2 text-xs font-semibold disabled:opacity-60"
+                className="min-h-[44px] rounded-xl border border-line px-3 py-2 text-xs font-semibold disabled:opacity-60"
               >
                 {metaRetrying === "lead" ? a.orders.metaRetrying : a.orders.metaRetryLead}
               </button>
@@ -611,7 +616,7 @@ function OrderDetailSections({
                   type="button"
                   disabled={Boolean(metaRetrying) || saving}
                   onClick={() => void onMetaRetry("purchase")}
-                  className="min-h-[44px] rounded-xl border border-[var(--accent-muted)] px-3 py-2 text-xs font-semibold disabled:opacity-60"
+                  className="min-h-[44px] rounded-xl border border-line px-3 py-2 text-xs font-semibold disabled:opacity-60"
                 >
                   {metaRetrying === "purchase" ? a.orders.metaRetrying : a.orders.metaRetryPurchase}
                 </button>
@@ -630,7 +635,7 @@ function OrderDetailSections({
                   type="button"
                   disabled={Boolean(metaRetrying) || saving}
                   onClick={() => void onMetaRetry("cancel")}
-                  className="min-h-[44px] rounded-xl border border-[var(--accent-muted)] px-3 py-2 text-xs font-semibold disabled:opacity-60"
+                  className="min-h-[44px] rounded-xl border border-line px-3 py-2 text-xs font-semibold disabled:opacity-60"
                 >
                   {metaRetrying === "cancel" ? a.orders.metaRetrying : a.orders.metaRetryCancel}
                 </button>
@@ -646,8 +651,8 @@ function OrderDetailSections({
       <OrderInvoicePanel key={`invoice-${order.id}-${order.status}-${order.feedback_status ?? ""}`} orderId={order.id} />
 
       {canEditStatus ? (
-      <section className="rounded-xl border border-[var(--accent-muted)] bg-[var(--card)]/40 p-4">
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">
+      <section className="rounded-xl border border-line bg-[var(--card)]/40 p-4">
+        <h3 className="admin-eyebrow">
           {a.orders.sectionActions}
         </h3>
         <div className="mt-3 flex flex-col gap-3">
@@ -656,7 +661,7 @@ function OrderDetailSections({
           ) : null}
           <select
             disabled={saving}
-            className="min-h-[44px] w-full max-w-full rounded-xl border border-[var(--accent-muted)] bg-canvas px-3 py-2 text-sm disabled:opacity-60"
+            className="min-h-[44px] w-full max-w-full rounded-xl border border-line bg-canvas px-3 py-2 text-sm disabled:opacity-60"
             value={draftStatus}
             onChange={(e) => onDraftStatusChange(e.target.value as OrderStatus)}
           >
@@ -681,7 +686,7 @@ function OrderDetailSections({
           {draftStatus === "internal_return" &&
           order.status === "shipped" &&
           order.products?.fulfillment_type !== "affiliate" ? (
-            <fieldset className="rounded-xl border border-[var(--accent-muted)] p-3">
+            <fieldset className="rounded-xl bg-fill p-3">
               <legend className="px-1 text-xs font-semibold text-ink">
                 {a.orders.returnDispositionTitle}
               </legend>
@@ -706,12 +711,12 @@ function OrderDetailSections({
             type="button"
             disabled={saving || !hasChanges || !canChangeOrderStatus(access, draftStatus)}
             onClick={onSaveChanges}
-            className="min-h-[44px] w-full rounded-xl border border-[var(--accent-muted)] bg-surface px-4 py-2 text-sm font-semibold text-ink transition hover:bg-[var(--accent-muted)]/20 disabled:cursor-not-allowed disabled:opacity-60"
+            className="min-h-[44px] w-full rounded-xl border border-line bg-surface px-4 py-2 text-sm font-semibold text-ink transition hover:bg-fill disabled:cursor-not-allowed disabled:opacity-60"
           >
             {saving ? a.orders.savingChanges : a.orders.saveChanges}
           </button>
         </div>
-        <div className="mt-3 border-t border-[var(--accent-muted)] pt-3">
+        <div className="mt-3 border-t border-line pt-3">
           <label className="text-[11px] font-semibold uppercase tracking-wide text-muted">
             {a.orders.orderDateEdit}
           </label>
@@ -719,7 +724,7 @@ function OrderDetailSections({
             <OrderDateEditor order={order} onOrderUpdated={onOrderUpdated} />
           </div>
         </div>
-        <div className="mt-3 border-t border-[var(--accent-muted)] pt-3">
+        <div className="mt-3 border-t border-line pt-3">
           <label className="text-[11px] font-semibold uppercase tracking-wide text-muted">
             {a.orders.quantity}
           </label>
@@ -727,7 +732,7 @@ function OrderDetailSections({
             <QuantityEditor order={order} onOrderUpdated={onOrderUpdated} />
           </div>
         </div>
-        <div className="mt-3 border-t border-[var(--accent-muted)] pt-3">
+        <div className="mt-3 border-t border-line pt-3">
           <label className="text-[11px] font-semibold uppercase tracking-wide text-muted">
             {a.orders.deliveryCost}
           </label>
@@ -735,7 +740,7 @@ function OrderDetailSections({
             <DeliveryCostEditor order={order} onOrderUpdated={onOrderUpdated} />
           </div>
         </div>
-        <div className="mt-3 border-t border-[var(--accent-muted)] pt-3">
+        <div className="mt-3 border-t border-line pt-3">
           <OrderAutomationPanel
             // Reloads after a delivery / collection (payment and delivery state).
             key={`${order.id}-${order.status}-${order.uncollected === true}-${editVersion}`}
@@ -746,7 +751,7 @@ function OrderDetailSections({
           />
         </div>
         {canDeleteOrders ? (
-        <div className="mt-3 border-t border-[var(--accent-muted)] pt-3">
+        <div className="mt-3 border-t border-line pt-3">
           <button
             type="button"
             disabled={saving}
@@ -819,7 +824,7 @@ function QuantityEditor({
             void onSave();
           }
         }}
-        className="min-h-[40px] w-full max-w-[10rem] rounded-xl border border-[var(--accent-muted)] bg-canvas px-3 py-2 text-sm tabular-nums disabled:opacity-60"
+        className="min-h-[40px] w-full max-w-[10rem] rounded-xl border border-line bg-canvas px-3 py-2 text-sm tabular-nums disabled:opacity-60"
       />
       <button
         type="button"
@@ -875,7 +880,7 @@ function OrderDateEditor({
         disabled={saving}
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
-        className="min-h-[40px] w-full max-w-[10rem] rounded-xl border border-[var(--accent-muted)] bg-canvas px-3 py-2 text-sm tabular-nums disabled:opacity-60"
+        className="min-h-[40px] w-full max-w-[10rem] rounded-xl border border-line bg-canvas px-3 py-2 text-sm tabular-nums disabled:opacity-60"
       />
       <button
         type="button"
@@ -946,7 +951,7 @@ function DeliveryCostEditor({
             void onSave();
           }
         }}
-        className="min-h-[40px] w-full max-w-[10rem] rounded-xl border border-[var(--accent-muted)] bg-canvas px-3 py-2 text-sm tabular-nums disabled:opacity-60"
+        className="min-h-[40px] w-full max-w-[10rem] rounded-xl border border-line bg-canvas px-3 py-2 text-sm tabular-nums disabled:opacity-60"
       />
       <button
         type="button"

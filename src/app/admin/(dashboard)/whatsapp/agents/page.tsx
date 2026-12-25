@@ -136,7 +136,7 @@ export default async function AgentsPage({ searchParams }: { searchParams: Promi
               </thead>
               <tbody>
                 {rows.map((o) => (
-                  <tr key={o.id} className="border-t border-[var(--accent-muted)]">
+                  <tr key={o.id} className="border-t border-line">
                     <td className="p-2">{o.products?.name_ar ?? "—"}</td>
                     <td className="p-2">
                       {o.customer_name ?? "—"} · {o.delivery_area ?? "—"}

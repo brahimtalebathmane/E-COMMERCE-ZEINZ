@@ -74,7 +74,7 @@ export function ProductAnalyticsView({
           <h2 className="text-base font-semibold text-ink">
             {a.analytics.productDetailDayByDay}
           </h2>
-          <div className="inline-flex overflow-hidden rounded-lg border border-[var(--accent-muted)]">
+          <div className="inline-flex overflow-hidden rounded-lg border border-line">
             {(["daily", "weekly"] as Granularity[]).map((g) => (
               <button
                 key={g}

@@ -40,13 +40,13 @@ export function AgentBalanceSummary({ balance: b }: { balance: AgentBalance }) {
   return (
     <div className="space-y-3">
       <dl className="grid gap-3 sm:grid-cols-2">
-        <div className="rounded-xl border border-line p-3">
+        <div className="rounded-xl bg-fill p-3">
           <dt className="text-xs font-semibold text-muted">{acc.balanceAllTime}</dt>
           <dd>
             <BalanceFigure balance={b.balance} />
           </dd>
         </div>
-        <div className="rounded-xl border border-line p-3">
+        <div className="rounded-xl bg-fill p-3">
           <dt className="text-xs font-semibold text-muted">{acc.cashHeld}</dt>
           <dd>
             <span className={`block text-xl font-bold tabular-nums ${b.cashHeld > 0 ? "text-warning" : ""}`} dir="ltr">

@@ -95,8 +95,8 @@ export default async function TreasuryReconciliationPage({
       aria-current={active ? "page" : undefined}
       className={`inline-flex min-h-[44px] shrink-0 items-center whitespace-nowrap rounded-xl border px-3 py-1.5 text-xs font-semibold md:min-h-0 ${
         active
-          ? "border-[var(--accent)] bg-[var(--accent-muted)]/30 text-ink"
-          : "border-line text-muted hover:text-ink"
+          ? "border-transparent bg-[var(--foreground)] text-[var(--background)]"
+          : "border-transparent bg-fill text-ink hover:bg-fill-strong"
       }`}
       dir="ltr"
     >

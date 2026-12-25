@@ -40,7 +40,7 @@ export function PeriodFilterBar({ period, monthsWithData, onChange, syncing }: P
   return (
     <section className="admin-card p-3 sm:p-4">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="inline-flex overflow-hidden rounded-lg border border-[var(--accent-muted)]">
+        <div className="inline-flex overflow-hidden rounded-lg border border-line">
           <button type="button" className={segClass(isAll)} onClick={() => onChange({ kind: "all" })}>
             {a.analytics.periodAll}
           </button>

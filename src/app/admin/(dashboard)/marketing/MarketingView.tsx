@@ -521,7 +521,7 @@ export function MarketingView({ data }: { data: MarketingData }) {
               </div>
 
               {manualSearchResults.length > 0 ? (
-                <ul className="max-h-56 space-y-1 overflow-y-auto rounded-xl border border-line p-2">
+                <ul className="max-h-56 space-y-1 overflow-y-auto rounded-xl bg-fill p-2">
                   {manualSearchResults.map((r) => {
                     const alreadyAdded = manualSelected.some((s) => s.phone === r.phone);
                     return (
@@ -548,7 +548,7 @@ export function MarketingView({ data }: { data: MarketingData }) {
                   <p className="text-xs font-semibold text-ink">
                     {a.marketing.manualSelectedTitle}
                   </p>
-                  <ul className="mt-2 space-y-1 rounded-xl border border-line p-2">
+                  <ul className="mt-2 space-y-1 rounded-xl bg-fill p-2">
                     {manualSelected.map((r) => (
                       <li key={r.phone} className="flex items-center justify-between gap-2 px-2 py-1.5 text-sm">
                         <span className="min-w-0 truncate">
@@ -569,7 +569,7 @@ export function MarketingView({ data }: { data: MarketingData }) {
             </div>
           ) : null}
 
-          <div className="rounded-xl border border-line p-3">
+          <div className="rounded-xl bg-fill p-3">
             <p className="text-xs font-semibold text-ink">{a.marketing.excludeShippedTitle}</p>
             <p className="mt-0.5 text-xs text-muted">{a.marketing.excludeShippedHint}</p>
             <ul className="mt-2 max-h-40 space-y-1 overflow-y-auto">
@@ -716,14 +716,14 @@ function RecipientsDrawer({
     <div className="admin-shell fixed inset-0 z-[100] flex items-end justify-center p-0 sm:items-center sm:p-4" dir="rtl" lang="ar">
       <button type="button" className="absolute inset-0 bg-[var(--overlay)] md:backdrop-blur-[2px]" onClick={onClose} aria-label={a.marketing.close} />
       <div className="relative z-10 flex max-h-[min(92dvh,900px)] w-full max-w-lg flex-col rounded-t-2xl border border-line-strong bg-[var(--admin-elevated)] shadow-[0_24px_60px_-24px_rgba(0,0,0,0.85)] sm:max-h-[85vh] sm:rounded-2xl">
-        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--accent-muted)] px-4 py-4 sm:px-5">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-line px-4 py-4 sm:px-5">
           <div className="min-w-0">
             <h2 className="text-lg font-semibold">{a.marketing.recipientsListTitle}</h2>
             <p className="mt-0.5 truncate text-xs text-muted">
               {AUDIENCE_LABEL[campaign.audienceType]} · {STATUS_LABEL[campaign.status]}
             </p>
           </div>
-          <button type="button" onClick={onClose} className="min-h-[40px] shrink-0 rounded-xl border border-[var(--accent-muted)] bg-surface px-3 py-2 text-sm font-medium">
+          <button type="button" onClick={onClose} className="min-h-[40px] shrink-0 rounded-xl border border-line bg-surface px-3 py-2 text-sm font-medium">
             {a.marketing.close}
           </button>
         </div>

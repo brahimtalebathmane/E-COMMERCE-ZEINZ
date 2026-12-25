@@ -25,14 +25,14 @@ export function OrderHistoryPanel({ orderId }: { orderId: string }) {
   };
 
   return (
-    <details className="rounded-xl border border-[var(--accent-muted)] p-3" onToggle={(e) => (e.currentTarget.open ? load() : null)}>
+    <details className="rounded-xl bg-fill p-3" onToggle={(e) => (e.currentTarget.open ? load() : null)}>
       <summary className="cursor-pointer text-xs font-semibold uppercase tracking-wide text-muted">سجل الطلب</summary>
       <div className="mt-3 space-y-3 text-sm">
         {error ? <p className="text-danger">{error}</p> : null}
         {loading ? <p className="text-muted">جارٍ التحميل…</p> : null}
         {rows && rows.length === 0 ? <p className="text-muted">لا يوجد سجل.</p> : null}
         {rows?.map((r, k) => (
-          <div key={`${r.at}-${k}`} className="border-b border-[var(--accent-muted)] pb-2 last:border-0">
+          <div key={`${r.at}-${k}`} className="border-b border-line pb-2 last:border-0">
             <p className="font-semibold">{r.title}</p>
             <p className="text-xs text-muted">
               {when(r.at)}
