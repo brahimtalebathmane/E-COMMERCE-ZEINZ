@@ -800,6 +800,18 @@ html:has(.admin-root) body {
   }
 }
 
+.admin-skeleton-page {
+  animation: admin-skeleton-in 0.2s ease 0.15s both;
+}
+@keyframes admin-skeleton-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 @keyframes admin-shimmer {
   100% {
     transform: translateX(100%);

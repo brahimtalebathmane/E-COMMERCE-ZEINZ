@@ -1,6 +1,6 @@
-import { ZeinaLoader } from "@/components/ZeinaLoader";
+import { AdminPageSkeleton } from "@/components/admin/ui";
 
-/** Section fallback: the Zeina logo animation inside the content area only. */
+/** Section fallback: the outline of the page while its data loads. */
 export default function SectionLoading() {
-  return <ZeinaLoader screen />;
+  return <AdminPageSkeleton tiles={0} rows={4} chips={false} />;
 }

@@ -27,3 +27,4 @@ export {
   STATUS_HUE_CLASSES,
   type StatusHue,
 } from "./status-colors";
+export { AdminPageSkeleton } from "./AdminPageSkeleton";
