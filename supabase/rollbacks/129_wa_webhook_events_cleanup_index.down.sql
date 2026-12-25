@@ -1,0 +1,1 @@
+drop index if exists public.wa_webhook_events_processed_received_idx;
