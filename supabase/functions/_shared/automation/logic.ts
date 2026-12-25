@@ -842,7 +842,7 @@ export function confirmSummaryText(o: OrderBrief, nowMs: number, reminder: 0 | 1
     lines.push(...interiorLines(o, lang));
     lines.push(`🚚 ${x.interiorDelivery}`, "", `⚠️ ${x.interiorNotice}`);
   } else {
-    if (o.delivery_area) lines.push(`📍 ${o.delivery_area}`);
+    if (o.delivery_area) lines.push(`📍 ${localizeArea(o.delivery_area, lang)}`);
     lines.push(`🚚 ${x.deliveryFree(deliveryTimeText(nowMs, false, lang))}`);
   }
   lines.push("", x.pressConfirm);
@@ -861,10 +861,11 @@ export function interiorLines(
 ): string[] {
   const x = t(lang);
   const out: string[] = [];
-  if (o.delivery_wilaya?.trim()) out.push(`🗺️ ${x.wilaya}: ${o.delivery_wilaya.trim()}`);
-  if (o.delivery_moughataa?.trim()) out.push(`📍 ${x.moughataa}: ${o.delivery_moughataa.trim()}`);
-  if (!out.length && o.delivery_area?.trim()) out.push(`📍 ${o.delivery_area.trim()}`);
-  if (o.transport_company?.trim()) out.push(`🚌 ${x.transportCompany}: ${o.transport_company.trim()}`);
+  // Place and company names in the reader's language (a French chat sees «Trarza», an agent «الترارزة»).
+  if (o.delivery_wilaya?.trim()) out.push(`🗺️ ${x.wilaya}: ${placeNameFor(o.delivery_wilaya, lang)}`);
+  if (o.delivery_moughataa?.trim()) out.push(`📍 ${x.moughataa}: ${localizeArea(o.delivery_moughataa, lang)}`);
+  if (!out.length && o.delivery_area?.trim()) out.push(`📍 ${localizeArea(o.delivery_area, lang)}`);
+  if (o.transport_company?.trim()) out.push(`🚌 ${x.transportCompany}: ${placeNameFor(o.transport_company, lang)}`);
   return out;
 }
 
@@ -1035,7 +1036,7 @@ export function offerText(
     agentHeader(o, false),
     "*طلب جديد للتوصيل* 📦",
     `المنتج: ${o.product_name}${o.quantity > 1 ? ` × ${o.quantity}` : ""}`,
-    `الوجهة: ${withoutInteriorPrefix(o.delivery_area) || "غير محددة"}${interior ? " (داخل البلاد — تسليم للمحطة)" : ""}`,
+    `الوجهة: ${localizeArea(withoutInteriorPrefix(o.delivery_area), "ar") || "غير محددة"}${interior ? " (داخل البلاد — تسليم للمحطة)" : ""}`,
     ...(interior ? interiorLines({ ...o, delivery_area: null }) : []),
   ].join("\n");
 }
@@ -1052,14 +1053,14 @@ export function detailsText(o: AgentOrder, heading = "*تفاصيل الطلب* 
     // Interior orders: wilaya / moughataa / company lines below replace the raw area and address.
     ...(interior
       ? []
-      : [`📍 ${o.delivery_area ?? "—"}${o.delivery_address && o.delivery_address !== o.delivery_area ? ` — ${o.delivery_address}` : ""}`]),
+      : [`📍 ${localizeArea(o.delivery_area, "ar") || "—"}${o.delivery_address && o.delivery_address !== o.delivery_area ? ` — ${o.delivery_address}` : ""}`]),
     `📦 ${o.product_name} × ${o.quantity}`,
   ];
   for (const i of o.upsell_items ?? []) if (i.name_ar) lines.push(`➕ ${i.name_ar} × ${i.quantity ?? 1}`);
   lines.push(`💰 ${fmtAmount(Number(o.total_price))} أوقية`);
   if (interior) {
     lines.push(...interiorLines({ ...o, delivery_area: null }));
-    const company = o.transport_company?.trim();
+    const company = o.transport_company?.trim() ? placeNameFor(o.transport_company, "ar") : "";
     if (!company) lines.push("🚌 شركة النقل: غير محددة، اتصل بالزبون لتحديدها");
     lines.push(
       "⚠️ طلب داخل البلاد، الدفع ليس عند الاستلام:",

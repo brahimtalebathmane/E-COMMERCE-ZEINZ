@@ -106,6 +106,11 @@ export function buildFacts(
   }
   for (const note of extras.automationNotes ?? []) lines.push(`- ${note}`);
   lines.push(`- Reply in: ${language === "fr" ? "French" : "Arabic"}`);
+  if (language === "fr") {
+    lines.push(
+      "- In this French chat, write every place and transport company name in French, never in Arabic script: Nouakchott districts (Tevragh Zeina, Ksar, Sebkha, El Mina, Arafat, Dar Naim, Toujounine, Riyad, Teyarett), wilayas (Trarza, Brakna, Assaba, Hodh Ech Chargui, Dakhlet Nouadhibou…), towns (Rosso, Kiffa, Néma…).",
+    );
+  }
   lines.push(`- Time in Nouakchott: ${nouakchottTime(nowMs)}`);
   if (test) lines.push("- This is a test conversation in the admin panel: nothing is sent and no order is really created.");
   return lines.join("\n");

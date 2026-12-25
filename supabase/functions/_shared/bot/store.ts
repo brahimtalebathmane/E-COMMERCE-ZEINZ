@@ -42,7 +42,7 @@ async function rows<T>(query: PromiseLike<{ data: unknown; error: DbError }>, wh
 }
 
 export function createBotStore(db: BotDb, now: () => number = Date.now): BotStore & FollowupStore {
-  let transport: { at: number; rows: Array<{ wilaya: string; name_ar: string; sort_order: number | null }> } | null = null;
+  let transport: { at: number; rows: Array<{ wilaya: string; name_ar: string; name_fr: string | null; sort_order: number | null }> } | null = null;
   let statics: { at: number; rules: BotContext["rules"]; products: BotContext["products"]; offers: NonNullable<BotContext["offers"]> } | null = null;
   return {
     async followupCandidates(limit) {
@@ -59,11 +59,20 @@ export function createBotStore(db: BotDb, now: () => number = Date.now): BotStor
           async transportCompanies() {
             if (transport && now() - transport.at < STATIC_CACHE_MS) return transport.rows;
             const { data, error } = await db.from!("transport_companies")
-              .select("wilaya, name_ar, sort_order")
+              // "*": name_fr is read when migration 113 has added it, and its absence is no error.
+              .select("*")
               .eq("is_active", true)
               .order("sort_order", { ascending: true });
             if (error) throw new Error(`transport_companies: ${error.message}`);
-            transport = { at: now(), rows: (data ?? []) as Array<{ wilaya: string; name_ar: string; sort_order: number | null }> };
+            transport = {
+              at: now(),
+              rows: ((data ?? []) as Array<Record<string, unknown>>).map((r) => ({
+                wilaya: String(r.wilaya),
+                name_ar: String(r.name_ar),
+                name_fr: typeof r.name_fr === "string" ? r.name_fr : null,
+                sort_order: typeof r.sort_order === "number" ? r.sort_order : null,
+              })),
+            };
             return transport.rows;
           },
           async followupsSent(conversationId: string) {
