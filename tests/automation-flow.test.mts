@@ -418,13 +418,15 @@ test("scenario 2 — interior: station fee, no amount question, the agent owes n
   const cost = await one<{ c: number; t: number }>(`select delivery_cost::float as c, total_price::float as t from public.orders where id = $1`, [o.orderId]);
   assert.deepEqual(cost, { c: 250, t: 1200 }, "delivery_cost = agent fee 150 + station fee 100");
   const due = await one<{ kind: string }>(`select kind from public.treasury_unsettled_orders where order_id = $1`, [o.orderId]);
-  assert.equal(due.kind, "return_fee", "fee-only line: the agent owes no cash");
+  assert.equal(due.kind, "interior_payment", "119: the wallet payment waits for confirmation; the agent owes no cash");
   const held = await one<{ c: number }>(`select coalesce(sum(cash_held), 0)::float as c from public.treasury_agent_holdings where party_id = $1`, [agentA]);
   assert.equal(held.c, 0);
   const account = (await one<{ id: string }>(`select id from public.treasury_accounts where name = 'Bankily'`)).id;
   const pay = await one<{ r: { ok: boolean } }>(`select public.order_confirm_wallet_payment($1, $2) as r`, [o.orderId, account]);
   assert.equal(pay.r.ok, true);
   assert.equal((await one<{ s: string }>(`select payment_state as s from public.orders where id = $1`, [o.orderId])).s, "paid");
+  const paidDue = await one<{ kind: string }>(`select kind from public.treasury_unsettled_orders where order_id = $1`, [o.orderId]);
+  assert.equal(paidDue.kind, "return_fee", "once paid, only the agent's fee is left");
 });
 
 test("scenario 3 — cancelled by the agent with a reason (CancelledLead), a late tap is refused", async () => {
