@@ -54,6 +54,8 @@ export type BotHandlerDeps = {
   automation?: AutomationHandlers | null;
   /** 110: chats stuck in human mode go back to the bot (run on every automation tick). */
   humanResume?: () => Promise<Record<string, unknown>>;
+  /** Replies WhatsApp refused, sent again (run on every automation tick, before anything else). */
+  resendFailed?: () => Promise<Record<string, unknown>>;
   /** 117: the add-on offers whose delay has passed (run on every automation tick). */
   upsellDue?: () => Promise<Record<string, unknown>>;
 };
@@ -180,6 +182,14 @@ export async function handleBotRequest(req: Request, deps: BotHandlerDeps): Prom
 
   if (body.action === "automation_tick") {
     if (!deps.automation) return json(503, { error: "not configured" });
+    // First, and on its own: a slow or failing tick never holds back a customer waiting for a refused reply.
+    let resend: Record<string, unknown> | null = null;
+    if (deps.resendFailed) {
+      resend = await deps.resendFailed().catch((e) => {
+        bot.log("bot: resend tick failed", { error: e instanceof Error ? e.message : String(e) });
+        return { error: true };
+      });
+    }
     try {
       const summary = await deps.automation.tick();
       let human: Record<string, unknown> | null = null;
@@ -196,7 +206,7 @@ export async function handleBotRequest(req: Request, deps: BotHandlerDeps): Prom
           return { error: true };
         });
       }
-      return json(200, { ok: true, ...summary, ...(human ? { human } : {}), ...(upsell ? { upsell } : {}) });
+      return json(200, { ok: true, ...summary, ...(resend ? { resend } : {}), ...(human ? { human } : {}), ...(upsell ? { upsell } : {}) });
     } catch (e) {
       bot.log("automation: tick failed", { error: e instanceof Error ? e.message : String(e) });
       return json(500, { error: "tick failed" });

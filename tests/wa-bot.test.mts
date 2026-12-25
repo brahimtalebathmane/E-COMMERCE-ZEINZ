@@ -571,8 +571,49 @@ test("no_reply: nothing sent, no fallback, run recorded as no_reply", async () =
   // An empty reply without the tool is still a failure.
   clock += 5000;
   const next = await inbound("؟");
-  modelSteps = [[text("")]];
+  modelSteps = [[text("")], [text("")], [text("")]];
   assert.equal((await runBot(next, deps)).outcome, "fallback");
+});
+
+test("empty reply: asked again (twice at most), the customer never sees the fallback text", async () => {
+  const m = await inbound("السلام عليكم");
+  modelSteps = [
+    [],
+    (params) => {
+      const last = params.messages.at(-1);
+      // The empty turn is not sent back; the reminder is inside the last message.
+      assert.notEqual(last?.role, "assistant");
+      assert.match(JSON.stringify(last?.content), /Your last turn had no text/);
+      return [];
+    },
+    (params) => {
+      assert.equal(JSON.stringify(params.messages).split("Your last turn had no text").length, 2);
+      return [text("وعليكم السلام، مرحباً بك")];
+    },
+  ];
+  assert.equal((await runBot(m, deps)).outcome, "replied");
+  assert.deepEqual(sent.map((s) => s.body), ["وعليكم السلام، مرحباً بك"]);
+  assert.equal((await conv(m.conversationId)).needs_attention, false);
+  const [run] = await runs();
+  assert.equal(run.model_calls, 3);
+  assert.deepEqual((run.tool_calls as Array<{ name: string }>).map((t) => t.name), ["empty_reply", "empty_reply"]);
+});
+
+test("empty reply after a tool: asked again with the tool results, the tool does not run twice", async () => {
+  const m = await inbound("ألغيت الطلب، كنت أسأل فقط");
+  modelSteps = [
+    [tool("notify_team", { reason: "العميل ألغى الطلب" })],
+    [],
+    (params) => {
+      const content = params.messages.at(-1)?.content as Anthropic.ContentBlockParam[];
+      assert.deepEqual(content.map((b) => b.type), ["tool_result", "text"]);
+      return [text("لا مشكلة")];
+    },
+  ];
+  assert.equal((await runBot(m, deps)).outcome, "replied");
+  assert.deepEqual(sent.map((s) => s.body), ["لا مشكلة"]);
+  const [run] = await runs();
+  assert.deepEqual((run.tool_calls as Array<{ name: string }>).map((t) => t.name), ["notify_team", "empty_reply"]);
 });
 
 test("no_reply is refused on the first reply: the model is told and answers", async () => {
@@ -992,12 +1033,16 @@ test("131060: the real version arrives during the 60 s wait → this run does no
   }
 });
 
-test("131060: still unsupported after 60 s → neutral greeting, never «لم تصلنا رسالتك», no model call", async () => {
+test("131060: still unsupported after 60 s, product unknown → asks which product with the list, team flagged, never «لم تصلنا رسالتك», no model call", async () => {
   const at = new Date(clock - 1000).toISOString();
   const m = await ingestRaw({ wamid: `wamid.unavail-${++seq}`, type: "unsupported", text: null, sent_at: at, raw: UNAVAILABLE_RAW });
   const r = await runBot({ conversationId: m.conversation_id, messageId: m.message_id, sentAt: at, unavailable: true }, deps);
   assert.equal(r.outcome, "replied");
-  assert.deepEqual(sent.map((s) => s.body), ["مرحباً بك، كيف يمكننا مساعدتك؟"]);
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].body, /أي منتج يهمك؟/);
+  assert.match(sent[0].body, /• .+: \d+ أوقية/);
+  const flagged = await db.query<{ needs_attention: boolean }>(`select needs_attention from public.wa_conversations where id = $1`, [m.conversation_id]);
+  assert.equal(flagged.rows[0].needs_attention, true);
   assert.equal(modelRequests.length, 0);
   assert.ok(!sent.some((s) => s.body.includes("لم تصلنا")));
   const [run] = await runs();
@@ -1058,7 +1103,8 @@ test("handler: unavailable is passed to the run", async () => {
     assert.equal(res.status, 202);
     await Promise.all(waits);
     assert.equal(gotUnavailable, true);
-    assert.deepEqual(sent.map((s) => s.body), ["مرحباً بك، كيف يمكننا مساعدتك؟"]);
+    assert.equal(sent.length, 1);
+    assert.match(sent[0].body, /أي منتج يهمك؟/);
   } finally {
     deps.sleep = realSleep;
   }

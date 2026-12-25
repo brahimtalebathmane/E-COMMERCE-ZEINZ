@@ -158,6 +158,8 @@ export type ToolContext = {
    * engine checks the customer's pending messages). Absent = always allowed.
    */
   noReplyRefusal?: () => string | null;
+  /** Why this turn may NOT be handed to the team (null = it may). Asked at most twice per run. */
+  handoffRefusal?: () => string | null;
   app: AppClient;
   log: (message: string, fields?: Record<string, unknown>) => void;
   /** An extra tool of the automation (check_price_offer while negotiation is on). */
@@ -206,6 +208,7 @@ export class ToolRunner {
   /** Work that must finish before the run ends but not before the reply (Meta LeadSubmitted). */
   readonly background: Promise<unknown>[] = [];
   private leadTried = false;
+  private handoffRefusals = 0;
 
   constructor(private readonly ctx: ToolContext) {}
 
@@ -385,6 +388,11 @@ export class ToolRunner {
   }
 
   private async handoff(input: Record<string, unknown>): Promise<Outcome> {
+    const refusal = this.handoffRefusals < 2 ? (this.ctx.handoffRefusal?.() ?? null) : null;
+    if (refusal) {
+      this.handoffRefusals += 1;
+      return { ok: false, result: `Refused: ${refusal}` };
+    }
     const reason = cleanText(input.reason, 300) ?? "طلب التحويل إلى موظف";
     this.effects.handoffReason = reason;
     this.effects.sideEffects = true;

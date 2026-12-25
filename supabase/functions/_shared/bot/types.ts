@@ -225,6 +225,10 @@ export interface BotStore {
    * opted out, no staff message after that fallback. Oldest fallback first.
    */
   retryCandidates?(sinceIso: string): Promise<Array<{ conversationId: string; fallbackAt: string }>>;
+  /** Chats whose latest run could not be sent and got nothing since (resend-failed.ts); failures = failed runs in a row. */
+  failedSends?(sinceIso: string): Promise<Array<{ conversationId: string; failedAt: string; firstFailedAt: string; failures: number; error: string | null }>>;
+  /** The chat's order recorded since; waiting = pending and its summary was never sent. */
+  unconfirmedOrder?(conversationId: string, sinceIso: string): Promise<{ id: string; waiting: boolean } | null>;
   /** The latest live runs with one of these outcomes, newest first (the "model down" alert). */
   recentModelRuns?(limit: number, outcomes: string[]): Promise<Array<{ outcome: string; error: string | null }>>;
 }
