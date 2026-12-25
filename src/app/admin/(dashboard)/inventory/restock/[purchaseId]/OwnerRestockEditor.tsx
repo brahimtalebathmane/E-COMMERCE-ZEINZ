@@ -96,7 +96,7 @@ export function OwnerRestockEditor({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <p className="text-[17px] font-semibold">{purchase.supplier || "—"}</p>
-            <p className="text-[13px] text-[var(--muted)]" dir="ltr">
+            <p className="text-[13px] text-muted" dir="ltr">
               {purchase.purchasedOn} · {formatMoney(oldTotal, "MRU")}
             </p>
           </div>
@@ -107,7 +107,7 @@ export function OwnerRestockEditor({
             <li key={l.id}>{lineText(l)}</li>
           ))}
         </ul>
-        {purchase.treasuryTransactionId ? <p className="mt-3 text-[13px] text-[var(--muted)]">{t.restockLinkedExpense}</p> : null}
+        {purchase.treasuryTransactionId ? <p className="mt-3 text-[13px] text-muted">{t.restockLinkedExpense}</p> : null}
       </AdminCard>
 
       <OwnerEditSheet
@@ -125,10 +125,10 @@ export function OwnerRestockEditor({
         <AdminInput label={inv.restockDate} type="date" dir="ltr" value={purchasedOn} onChange={(e) => setPurchasedOn(e.target.value)} />
         <AdminInput label={inv.restockExtra} type="text" inputMode="decimal" dir="ltr" value={extra} onChange={(e) => setExtra(e.target.value)} />
         <AdminInput label={inv.restockNote} value={note} onChange={(e) => setNote(e.target.value)} />
-        <p className="pt-2 text-[13px] font-semibold text-[var(--muted)]">{inv.restockLines}</p>
+        <p className="pt-2 text-[13px] font-semibold text-muted">{inv.restockLines}</p>
         <ul className="space-y-3">
           {lines.map((l, i) => (
-            <li key={l.key} className="space-y-2 rounded-[14px] bg-[var(--card)] p-3">
+            <li key={l.key} className="space-y-2 rounded-[14px] bg-surface p-3">
               <AdminSelect label={inv.restockProduct} value={l.productId} onChange={(e) => updateLine(l.key, { productId: e.target.value })}>
                 <option value="">—</option>
                 {products.map((p) => (

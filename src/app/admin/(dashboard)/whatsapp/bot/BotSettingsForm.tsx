@@ -71,7 +71,7 @@ export function BotSettingsForm({ settings }: { settings: BotSettingsRow }) {
           <input type="checkbox" className="mt-1 h-4 w-4" checked={form.whitelistMode} onChange={(e) => set("whitelistMode", e.target.checked)} />
           <span>
             <span className="font-semibold">وضع التجربة: الرد على الأرقام المسموح بها فقط</span>
-            <span className="block text-[var(--muted)]">أوقفه للرد على كل العملاء (الإطلاق).</span>
+            <span className="block text-muted">أوقفه للرد على كل العملاء (الإطلاق).</span>
           </span>
         </label>
         <AdminTextarea
@@ -147,7 +147,7 @@ export function BotSettingsForm({ settings }: { settings: BotSettingsRow }) {
             {pending ? "جارٍ الحفظ…" : "حفظ الإعدادات"}
           </AdminButton>
           {message ? (
-            <span className={`text-sm ${message.ok ? "text-[var(--muted)]" : "text-[var(--danger)]"}`}>{message.text}</span>
+            <span className={`text-sm ${message.ok ? "text-muted" : "text-danger"}`}>{message.text}</span>
           ) : null}
         </div>
       </div>

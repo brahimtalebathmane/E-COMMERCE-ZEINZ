@@ -26,8 +26,8 @@ export function SalesChannelToggle({
   lockedNote?: string;
 }) {
   return (
-    <fieldset className="rounded-xl border border-[var(--accent-muted)] bg-[var(--card)] p-4">
-      <legend className="px-1 text-sm font-semibold text-[var(--foreground)]">{a.productForm.salesChannel}</legend>
+    <fieldset className="rounded-xl border border-[var(--accent-muted)] bg-surface p-4">
+      <legend className="px-1 text-sm font-semibold text-ink">{a.productForm.salesChannel}</legend>
       <div role="radiogroup" aria-label={a.productForm.salesChannel} className="mt-1 grid grid-cols-2 gap-2">
         {OPTIONS.map((o) => {
           const selected = value === o.value;
@@ -41,8 +41,8 @@ export function SalesChannelToggle({
               onClick={() => onChange(o.value)}
               className={`min-h-[44px] rounded-xl border px-3 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
                 selected
-                  ? "border-[var(--accent)] bg-[var(--accent)] text-white"
-                  : "border-[var(--admin-border-strong)] bg-[var(--fill)] text-[var(--foreground)] hover:bg-[var(--fill-strong)]"
+                  ? "border-[var(--accent)] bg-brand text-white"
+                  : "border-line-strong bg-fill text-ink hover:bg-fill-strong"
               }`}
             >
               {o.label}
@@ -50,7 +50,7 @@ export function SalesChannelToggle({
           );
         })}
       </div>
-      <p className="mt-2 text-xs text-[var(--muted)]">{locked && lockedNote ? lockedNote : a.productForm.salesChannelHint}</p>
+      <p className="mt-2 text-xs text-muted">{locked && lockedNote ? lockedNote : a.productForm.salesChannelHint}</p>
     </fieldset>
   );
 }
@@ -70,7 +70,7 @@ export function LandingIncompleteNotice({
     >
       <div>
         <p className="font-semibold">{a.productForm.landingIncompleteTitle}</p>
-        <p className="mt-1 text-xs text-[var(--muted)]">
+        <p className="mt-1 text-xs text-muted">
           {a.productForm.landingIncompleteBody} {missing.join("، ")}
         </p>
       </div>

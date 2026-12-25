@@ -41,7 +41,7 @@ export function CtwaAdPerformanceSection({ report }: Props) {
   return (
     <AdminCard>
       <h2 className="admin-section-title">{a.meta.ctwaTitle}</h2>
-      <p className="mt-1 text-sm text-[var(--muted)]">
+      <p className="mt-1 text-sm text-muted">
         {a.meta.ctwaSubtitle.replace("{days}", String(report.rangeDays))}
       </p>
 
@@ -64,7 +64,7 @@ export function CtwaAdPerformanceSection({ report }: Props) {
       </div>
 
       {report.truncated ? (
-        <p className="mt-3 text-xs text-[var(--warning)]">{a.meta.ctwaTruncated}</p>
+        <p className="mt-3 text-xs text-warning">{a.meta.ctwaTruncated}</p>
       ) : null}
 
       {report.rows.length === 0 ? (

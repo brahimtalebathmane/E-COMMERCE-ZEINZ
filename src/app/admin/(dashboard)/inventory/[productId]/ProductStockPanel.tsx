@@ -110,7 +110,7 @@ export function ProductStockPanel({
 
       <div className="grid gap-5 lg:grid-cols-2">
         <AdminCard title={a.inventory.thresholdTitle}>
-          <p className="text-xs text-[var(--muted)]">{a.inventory.thresholdHint}</p>
+          <p className="text-xs text-muted">{a.inventory.thresholdHint}</p>
           <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end">
             <AdminInput
               type="number"
@@ -131,7 +131,7 @@ export function ProductStockPanel({
 
         {owner && live ? (
           <AdminCard title={a.owner.setStockTitle}>
-            <p className="text-xs text-[var(--muted)]">{a.owner.setStockHint}</p>
+            <p className="text-xs text-muted">{a.owner.setStockHint}</p>
             <div className="mt-3">
               <AdminButton onClick={() => setSettingStock(true)}>{a.owner.setStockTitle}</AdminButton>
             </div>
@@ -140,7 +140,7 @@ export function ProductStockPanel({
 
         {owner && live ? (
           <AdminCard title={a.inventory.adjustTitle}>
-            <p className="text-xs text-[var(--muted)]">{a.inventory.adjustHint}</p>
+            <p className="text-xs text-muted">{a.inventory.adjustHint}</p>
             <div className="mt-3 space-y-3">
               <AdminSelect
                 label={a.inventory.adjustType}
@@ -185,7 +185,7 @@ export function ProductStockPanel({
           owner ? (
             <Link
               href={showDeleted ? `/admin/inventory/${row.productId}` : `/admin/inventory/${row.productId}?deleted=1`}
-              className="inline-flex min-h-[44px] items-center text-[15px] font-semibold text-[var(--accent)]"
+              className="inline-flex min-h-[44px] items-center text-[15px] font-semibold text-brand"
             >
               {showDeleted ? a.owner.hideDeleted : a.owner.showDeleted}
             </Link>
@@ -193,7 +193,7 @@ export function ProductStockPanel({
         }
       >
         {newestFirst.length === 0 ? (
-          <p className="p-4 text-sm text-[var(--muted)]">{a.inventory.historyEmpty}</p>
+          <p className="p-4 text-sm text-muted">{a.inventory.historyEmpty}</p>
         ) : (
           <AdminTable>
             <AdminTableHead>
@@ -216,7 +216,7 @@ export function ProductStockPanel({
                     {m.isCorrection ? ` · ${a.inventory.correction}` : ""}
                   </AdminTd>
                   <AdminTd align="end" mono>
-                    <span className={m.quantity < 0 ? "text-[var(--danger)]" : "text-[var(--success)]"} dir="ltr">
+                    <span className={m.quantity < 0 ? "text-danger" : "text-success"} dir="ltr">
                       {m.quantity > 0 ? `+${m.quantity}` : m.quantity}
                     </span>
                   </AdminTd>
@@ -231,26 +231,26 @@ export function ProductStockPanel({
                     ) : null}
                     {m.orderId && m.reason ? " · " : null}
                     {m.reason}
-                    {m.ownerEdited ? <span className="text-[var(--info)]"> · {a.owner.editedBadge}</span> : null}
+                    {m.ownerEdited ? <span className="text-info"> · {a.owner.editedBadge}</span> : null}
                     {m.orderStockManual ? (
                       <span className="ms-1 inline-flex items-center rounded-full bg-[var(--hue-violet-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--hue-violet-fg)]">
                         {a.owner.editedBadge}
                       </span>
                     ) : null}
                     {m.unitCost != null && (m.type === "purchase" || m.type === "opening") ? (
-                      <span className="text-[var(--muted)]" dir="ltr">
+                      <span className="text-muted" dir="ltr">
                         {" "}
                         ({formatMoney(m.unitCost, "MRU")})
                       </span>
                     ) : null}
                   </AdminTd>
-                  <AdminTd className="text-xs text-[var(--muted)]">{m.createdByName ?? "—"}</AdminTd>
+                  <AdminTd className="text-xs text-muted">{m.createdByName ?? "—"}</AdminTd>
                   {owner ? (
                     <AdminTd align="end" className="whitespace-nowrap">
                       <button
                         type="button"
                         onClick={() => setEditing(m)}
-                        className="min-h-[44px] text-xs font-semibold text-[var(--accent)] underline-offset-2 hover:underline"
+                        className="min-h-[44px] text-xs font-semibold text-brand underline-offset-2 hover:underline"
                       >
                         {m.deletedAt ? a.owner.restore : a.owner.edit}
                       </button>

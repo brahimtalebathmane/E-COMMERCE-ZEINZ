@@ -126,7 +126,7 @@ export function CountriesAdminView({ initialCountries }: Props) {
       />
 
       {error && editingId === null ? (
-        <p className="mb-4 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-[var(--danger)]">
+        <p className="mb-4 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-danger">
           {error}
         </p>
       ) : null}
@@ -134,7 +134,7 @@ export function CountriesAdminView({ initialCountries }: Props) {
       <div className="admin-card overflow-x-auto p-0">
         <table className="w-full min-w-[640px] text-sm">
           <thead>
-            <tr className="border-b border-[var(--admin-border)] text-start text-xs font-bold uppercase tracking-wide text-[var(--muted)]">
+            <tr className="border-b border-line text-start text-xs font-bold uppercase tracking-wide text-muted">
               <th className="px-4 py-3 text-start">{a.countries.colCountry}</th>
               <th className="px-4 py-3 text-start">{a.countries.colCurrency}</th>
               <th className="px-4 py-3 text-start">{a.countries.colStatus}</th>
@@ -144,16 +144,16 @@ export function CountriesAdminView({ initialCountries }: Props) {
           <tbody>
             {countries.length === 0 ? (
               <tr>
-                <td colSpan={4} className="px-4 py-8 text-center text-[var(--muted)]">
+                <td colSpan={4} className="px-4 py-8 text-center text-muted">
                   {a.countries.empty}
                 </td>
               </tr>
             ) : (
               countries.map((c) => (
-                <tr key={c.id} className="border-b border-[var(--admin-border)] last:border-0">
+                <tr key={c.id} className="border-b border-line last:border-0">
                   <td className="px-4 py-3">
                     <p className="font-semibold">{c.name_ar}</p>
-                    <p className="text-xs text-[var(--muted)]" dir="ltr">
+                    <p className="text-xs text-muted" dir="ltr">
                       {c.name_fr} · {c.iso_code}
                     </p>
                   </td>
@@ -195,7 +195,7 @@ export function CountriesAdminView({ initialCountries }: Props) {
             </h2>
 
             {error ? (
-              <p className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-[var(--danger)]">
+              <p className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-danger">
                 {error}
               </p>
             ) : null}
@@ -267,7 +267,7 @@ export function CountriesAdminView({ initialCountries }: Props) {
                 />
               </div>
             </div>
-            <p className="text-xs text-[var(--muted)]">{a.countries.metaPixelHint}</p>
+            <p className="text-xs text-muted">{a.countries.metaPixelHint}</p>
 
             <label className="flex items-center gap-2 text-sm">
               <input

@@ -38,8 +38,8 @@ type Form = {
 };
 
 const input =
-  "min-h-[44px] w-full rounded-xl border border-[var(--accent-muted)] bg-[var(--background)] px-3 py-2 text-sm disabled:opacity-60";
-const label = "block space-y-1 text-xs font-semibold text-[var(--muted)]";
+  "min-h-[44px] w-full rounded-xl border border-[var(--accent-muted)] bg-canvas px-3 py-2 text-sm disabled:opacity-60";
+const label = "block space-y-1 text-xs font-semibold text-muted";
 
 function toForm(v: OrderEditValues): Form {
   return {
@@ -273,7 +273,7 @@ export function OrderEditDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="relative z-10 flex max-h-[94dvh] w-full max-w-lg flex-col rounded-t-2xl border border-[var(--admin-border-strong)] bg-[var(--admin-elevated)] shadow-[0_24px_60px_-24px_rgba(0,0,0,0.85)] sm:rounded-2xl"
+        className="relative z-10 flex max-h-[94dvh] w-full max-w-lg flex-col rounded-t-2xl border border-line-strong bg-[var(--admin-elevated)] shadow-[0_24px_60px_-24px_rgba(0,0,0,0.85)] sm:rounded-2xl"
       >
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--accent-muted)] px-4 py-3">
           <h2 id={titleId} className="text-base font-semibold">
@@ -291,7 +291,7 @@ export function OrderEditDialog({
 
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-4">
           {error ? (
-            <p className="text-sm text-[var(--danger)]">{error}</p>
+            <p className="text-sm text-danger">{error}</p>
           ) : !form || !data ? (
             <ZeinaLoader size="sm" />
           ) : (
@@ -305,12 +305,12 @@ export function OrderEditDialog({
                 </div>
               ) : null}
               {data.groupCount > 1 ? (
-                <p className="rounded-xl bg-[var(--fill)] p-3 text-xs">
+                <p className="rounded-xl bg-fill p-3 text-xs">
                   هذا الطلب جزء من بيع فيه {data.groupCount} طلبات: اسم الزبون والهاتف واللغة والعنوان تُطبَّق على كل طلبات البيع، والمنتج والكمية والسعر على هذا الطلب فقط.
                 </p>
               ) : null}
               {data.invoiceSent ? (
-                <p className="rounded-xl bg-[var(--fill)] p-3 text-xs">أُرسلت الفاتورة للزبون سابقاً، ولن تُرسل من جديد تلقائياً بعد التعديل.</p>
+                <p className="rounded-xl bg-fill p-3 text-xs">أُرسلت الفاتورة للزبون سابقاً، ولن تُرسل من جديد تلقائياً بعد التعديل.</p>
               ) : null}
 
               <section className="space-y-3">
@@ -358,8 +358,8 @@ export function OrderEditDialog({
                   />
                 </label>
                 <div className="space-y-2">
-                  <p className="text-xs font-semibold text-[var(--muted)]">المنتجات الإضافية</p>
-                  {form.upsell.length === 0 ? <p className="text-xs text-[var(--muted)]">لا شيء.</p> : null}
+                  <p className="text-xs font-semibold text-muted">المنتجات الإضافية</p>
+                  {form.upsell.length === 0 ? <p className="text-xs text-muted">لا شيء.</p> : null}
                   {form.upsell.map((item, k) => (
                     <div key={item.key} className="grid grid-cols-[1fr_5.5rem_4rem_auto] items-center gap-2">
                       <input
@@ -387,7 +387,7 @@ export function OrderEditDialog({
                       <button
                         type="button"
                         aria-label="حذف"
-                        className="min-h-[44px] rounded-xl px-2 text-[var(--danger)]"
+                        className="min-h-[44px] rounded-xl px-2 text-danger"
                         onClick={() => update({ upsell: form.upsell.filter((_, j) => j !== k) }, true)}
                       >
                         ✕
@@ -396,7 +396,7 @@ export function OrderEditDialog({
                   ))}
                   <button
                     type="button"
-                    className="text-xs font-semibold text-[var(--accent)]"
+                    className="text-xs font-semibold text-brand"
                     onClick={() => update({ upsell: [...form.upsell, { key: `n${Date.now()}`, name_ar: "", unit_price: 0, quantity: 1, unitText: "", qtyText: "1" }] })}
                   >
                     + إضافة منتج إضافي
@@ -407,17 +407,17 @@ export function OrderEditDialog({
                   <input className={input} dir="ltr" inputMode="decimal" value={form.total} onChange={(e) => update({ total: e.target.value })} />
                 </label>
                 {suggestion !== null && n(form.total) !== suggestion ? (
-                  <p className="text-xs text-[var(--muted)]">
+                  <p className="text-xs text-muted">
                     الإجمالي المقترح: {suggestion}
                     {product && form.isInterior ? " (مع رسوم النقل على الزبون)" : ""}{" "}
-                    <button type="button" className="font-semibold text-[var(--accent)] underline" onClick={() => update({ total: String(suggestion) })}>
+                    <button type="button" className="font-semibold text-brand underline" onClick={() => update({ total: String(suggestion) })}>
                       استخدامه
                     </button>
                   </p>
                 ) : null}
-                {data.settled ? <p className="text-xs text-[var(--warning)]">الطلب مسوّى في الخزينة: يمكن تعديل السعر، لكن التسوية السابقة لن تتغير.</p> : null}
+                {data.settled ? <p className="text-xs text-warning">الطلب مسوّى في الخزينة: يمكن تعديل السعر، لكن التسوية السابقة لن تتغير.</p> : null}
                 {!data.settled && data.collected ? (
-                  <p className="text-xs text-[var(--muted)]">للطلب تحصيل مسجّل: إن تغيّر السعر أو المندوب يُصحَّح بقيد عكسي وقيد جديد.</p>
+                  <p className="text-xs text-muted">للطلب تحصيل مسجّل: إن تغيّر السعر أو المندوب يُصحَّح بقيد عكسي وقيد جديد.</p>
                 ) : null}
               </section>
 
@@ -433,7 +433,7 @@ export function OrderEditDialog({
                       type="button"
                       onClick={() => setInterior(o.v)}
                       aria-pressed={form.isInterior === o.v}
-                      className={`min-h-[44px] flex-1 rounded-xl text-sm font-semibold ${form.isInterior === o.v ? "bg-[var(--foreground)] text-[var(--background)]" : "bg-[var(--fill)]"}`}
+                      className={`min-h-[44px] flex-1 rounded-xl text-sm font-semibold ${form.isInterior === o.v ? "bg-[var(--foreground)] text-[var(--background)]" : "bg-fill"}`}
                     >
                       {o.t}
                     </button>
@@ -465,7 +465,7 @@ export function OrderEditDialog({
                         ))}
                       </datalist>
                     </label>
-                    <p className="text-xs text-[var(--muted)]">
+                    <p className="text-xs text-muted">
                       العنوان: {form.wilaya || "…"} - {form.moughataa || "…"} - شركة النقل: {form.company || "…"}
                     </p>
                   </>
@@ -516,9 +516,9 @@ export function OrderEditDialog({
                   </select>
                 </label>
                 {agentChangeBlocked ? (
-                  <p className="text-xs text-[var(--warning)]">لا يمكن تغيير المندوب: الطلب تمت تسويته في الخزينة مع المندوب الحالي.</p>
+                  <p className="text-xs text-warning">لا يمكن تغيير المندوب: الطلب تمت تسويته في الخزينة مع المندوب الحالي.</p>
                 ) : data.status === "confirmed" ? (
-                  <p className="text-xs text-[var(--muted)]">عند تغيير المندوب يُبلَّغ القديم بسحب الطلب، ويصل الطلب كاملاً للجديد على واتساب.</p>
+                  <p className="text-xs text-muted">عند تغيير المندوب يُبلَّغ القديم بسحب الطلب، ويصل الطلب كاملاً للجديد على واتساب.</p>
                 ) : null}
               </section>
 
@@ -527,7 +527,7 @@ export function OrderEditDialog({
                   الملاحظة
                   <textarea className={`${input} min-h-[88px]`} value={form.note} onChange={(e) => update({ note: e.target.value })} />
                 </label>
-                <p className="text-xs text-[var(--muted)]">حالة الطلب تتغيّر من أزرارها في تفاصيل الطلب، وليست ضمن هذا النموذج.</p>
+                <p className="text-xs text-muted">حالة الطلب تتغيّر من أزرارها في تفاصيل الطلب، وليست ضمن هذا النموذج.</p>
               </section>
             </fieldset>
           )}

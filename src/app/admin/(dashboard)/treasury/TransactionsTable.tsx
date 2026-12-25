@@ -68,7 +68,7 @@ export function TransactionsTable({
   }
 
   if (rows.length === 0) {
-    return <p className="p-4 text-sm text-[var(--muted)]">{a.treasury.noTransactions}</p>;
+    return <p className="p-4 text-sm text-muted">{a.treasury.noTransactions}</p>;
   }
 
   const reversibleOf = (t: TreasuryTransaction) =>
@@ -76,15 +76,15 @@ export function TransactionsTable({
 
   const actionsOf = (t: TreasuryTransaction, phone: boolean) => {
     const cls = phone
-      ? "inline-flex min-h-[44px] items-center rounded-xl bg-[var(--fill)] px-3 text-xs font-semibold"
+      ? "inline-flex min-h-[44px] items-center rounded-xl bg-fill px-3 text-xs font-semibold"
       : "me-3 min-h-[44px] text-xs font-semibold underline-offset-2 hover:underline";
     return (
       <>
-        <button type="button" onClick={() => setOpenId(t.id)} className={`${cls} text-[var(--accent)]`}>
+        <button type="button" onClick={() => setOpenId(t.id)} className={`${cls} text-brand`}>
           {a.treasury.details.open}
         </button>
         {owner ? (
-          <button type="button" onClick={() => setEditing(t)} className={`${cls} text-[var(--accent)]`}>
+          <button type="button" onClick={() => setEditing(t)} className={`${cls} text-brand`}>
             {t.deletedAt ? a.owner.restore : a.owner.edit}
           </button>
         ) : null}
@@ -92,7 +92,7 @@ export function TransactionsTable({
           <button
             type="button"
             onClick={() => setReversing(t)}
-            className={phone ? `${cls} text-[var(--danger)]` : "text-xs font-semibold text-[var(--danger)] underline-offset-2 hover:underline"}
+            className={phone ? `${cls} text-danger` : "text-xs font-semibold text-danger underline-offset-2 hover:underline"}
           >
             {a.treasury.reverse}
           </button>
@@ -104,7 +104,7 @@ export function TransactionsTable({
   return (
     <>
       {/* Phones: one card per transaction with every column and action of the table. */}
-      <ul className="divide-y divide-[var(--admin-border)] md:hidden">
+      <ul className="divide-y divide-line md:hidden">
         {rows.map((t) => {
           const kindLabel = a.treasury.kinds[t.kind];
           return (
@@ -119,14 +119,14 @@ export function TransactionsTable({
                 <div className="min-w-0 flex-1">
                   <p className="break-words text-sm font-semibold">
                     {t.categoryName}
-                    {kindLabel ? <span className="font-normal text-[var(--muted)]"> · {kindLabel}</span> : null}
+                    {kindLabel ? <span className="font-normal text-muted"> · {kindLabel}</span> : null}
                   </p>
-                  <p className="mt-0.5 break-words text-xs text-[var(--muted)]">
+                  <p className="mt-0.5 break-words text-xs text-muted">
                     {formatDateAr(t.occurredOn)} · {t.accountName} · {t.partyName ?? a.treasury.none}
                   </p>
                 </div>
                 <span
-                  className={`shrink-0 text-sm font-bold tabular-nums ${t.amount < 0 ? "text-[var(--danger)]" : "text-[var(--success)]"}`}
+                  className={`shrink-0 text-sm font-bold tabular-nums ${t.amount < 0 ? "text-danger" : "text-success"}`}
                   dir="ltr"
                 >
                   {formatMoney(t.amount, "MRU")}
@@ -170,11 +170,11 @@ export function TransactionsTable({
                 <AdminTd className="text-xs">{t.accountName}</AdminTd>
                 <AdminTd className="text-xs">
                   {t.categoryName}
-                  {kindLabel ? <span className="text-[var(--muted)]"> · {kindLabel}</span> : null}
+                  {kindLabel ? <span className="text-muted"> · {kindLabel}</span> : null}
                 </AdminTd>
                 <AdminTd className="text-xs">{t.partyName ?? a.treasury.none}</AdminTd>
                 <AdminTd align="end" mono>
-                  <span className={t.amount < 0 ? "text-[var(--danger)]" : "text-[var(--success)]"} dir="ltr">
+                  <span className={t.amount < 0 ? "text-danger" : "text-success"} dir="ltr">
                     {formatMoney(t.amount, "MRU")}
                   </span>
                 </AdminTd>
@@ -216,7 +216,7 @@ export function TransactionsTable({
             </AdminSheetActions>
           }
         >
-          <p className="text-xs text-[var(--muted)]">{a.treasury.reverseHint}</p>
+          <p className="text-xs text-muted">{a.treasury.reverseHint}</p>
           <p className="break-words text-sm" dir="ltr">
             {formatMoney(reversing.amount, "MRU")} · {reversing.categoryName}
           </p>
@@ -243,7 +243,7 @@ function TxDetails({ t }: { t: TreasuryTransaction }): ReactNode {
         </span>
       ) : null}
       {t.orderCode ? (
-        <span className="block text-[var(--muted)]">
+        <span className="block text-muted">
           <span className="font-mono" dir="ltr">
             #{t.orderCode}
           </span>
@@ -258,15 +258,15 @@ function TxDetails({ t }: { t: TreasuryTransaction }): ReactNode {
             href={t.receiptUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="font-semibold text-[var(--accent)] underline-offset-2 hover:underline"
+            className="font-semibold text-brand underline-offset-2 hover:underline"
           >
             {a.treasury.receiptView}
           </a>
         </>
       ) : null}
-      {t.isReversed ? <span className="text-[var(--warning)]"> · {a.treasury.reversed}</span> : null}
-      {t.editedAt ? <span className="text-[var(--info)]"> · {a.owner.editedBadge}</span> : null}
-      {t.deletedAt ? <span className="text-[var(--danger)]"> · {a.owner.deletedBadge}</span> : null}
+      {t.isReversed ? <span className="text-warning"> · {a.treasury.reversed}</span> : null}
+      {t.editedAt ? <span className="text-info"> · {a.owner.editedBadge}</span> : null}
+      {t.deletedAt ? <span className="text-danger"> · {a.owner.deletedBadge}</span> : null}
     </>
   );
 }

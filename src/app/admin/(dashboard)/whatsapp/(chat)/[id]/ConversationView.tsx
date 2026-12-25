@@ -621,13 +621,13 @@ export function ConversationView({
       {/* Header + toolbar: fixed, never scroll away. */}
       <header className="shrink-0 border-b border-[var(--chat-divider)] bg-[var(--chat-bar)] pt-[env(safe-area-inset-top)]">
         <div className="flex min-h-[56px] items-center gap-2 px-2">
-          <Link href="/admin/whatsapp" aria-label={t.back} className="flex h-11 w-9 shrink-0 items-center justify-center rounded-full text-[var(--foreground)] hover:bg-[var(--fill)] lg:hidden">
+          <Link href="/admin/whatsapp" aria-label={t.back} className="flex h-11 w-9 shrink-0 items-center justify-center rounded-full text-ink hover:bg-fill lg:hidden">
             <ArrowIcon size={22} className="-scale-x-100" />
           </Link>
           <Avatar name={conv.customer_name} waId={conv.wa_id} seed={conv.wa_id ?? conv.wa_user_id ?? conv.id} size={40} />
           <div className="min-w-0 flex-1">
-            <h1 className="truncate text-[16px] font-semibold text-[var(--foreground)]">{name}</h1>
-            <p className="truncate text-[12px] text-[var(--muted)]">
+            <h1 className="truncate text-[16px] font-semibold text-ink">{name}</h1>
+            <p className="truncate text-[12px] text-muted">
               {phone ? <span dir="ltr">{phone}</span> : ti.noPhone}
               {" · "}
               <span className={win.open ? "text-[var(--chat-brand)]" : ""}>
@@ -648,7 +648,7 @@ export function ConversationView({
               {t.handled}
             </button>
           ) : (
-            <span className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-[var(--fill)] px-4 text-[14px] font-semibold text-[var(--muted)]" aria-disabled="true">
+            <span className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-fill px-4 text-[14px] font-semibold text-muted" aria-disabled="true">
               <CheckIcon size={18} />
               {t.handledDone}
             </span>
@@ -658,7 +658,7 @@ export function ConversationView({
               href={waMe}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-[var(--chat-panel)] px-4 text-[14px] font-semibold text-[var(--foreground)] ring-1 ring-[var(--chat-divider)]"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-[var(--chat-panel)] px-4 text-[14px] font-semibold text-ink ring-1 ring-[var(--chat-divider)]"
             >
               <ChatIcon size={18} className="text-[var(--chat-brand)]" />
               {t.openWhatsApp}
@@ -673,7 +673,7 @@ export function ConversationView({
             className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-4 text-[14px] font-semibold ring-1 disabled:opacity-60 ${
               mode.kind === "bot"
                 ? "bg-[var(--hue-sky-bg)] text-[var(--hue-sky-fg)] ring-transparent"
-                : "bg-[var(--chat-panel)] text-[var(--muted)] ring-[var(--chat-divider)]"
+                : "bg-[var(--chat-panel)] text-muted ring-[var(--chat-divider)]"
             }`}
           >
             <BotIcon size={18} />
@@ -686,7 +686,7 @@ export function ConversationView({
               aria-label={t.more}
               aria-expanded={moreOpen}
               aria-haspopup="menu"
-              className="flex h-11 w-11 items-center justify-center rounded-full bg-[var(--chat-panel)] text-[var(--foreground)] ring-1 ring-[var(--chat-divider)]"
+              className="flex h-11 w-11 items-center justify-center rounded-full bg-[var(--chat-panel)] text-ink ring-1 ring-[var(--chat-divider)]"
             >
               <MoreIcon size={20} />
             </button>
@@ -749,7 +749,7 @@ export function ConversationView({
           <div className="px-2 pb-2">
             <Link
               href={`/admin/orders?open=${order.id}`}
-              className="inline-flex min-h-[32px] items-center gap-1.5 rounded-full bg-[var(--accent-muted)] px-3 text-[13px] font-semibold text-[var(--accent)]"
+              className="inline-flex min-h-[32px] items-center gap-1.5 rounded-full bg-[var(--accent-muted)] px-3 text-[13px] font-semibold text-brand"
             >
               <OrdersIcon size={16} />
               {(order.short_code ? t.orderChip.replace("{code}", order.short_code) : t.orderChipNoCode).replace(
@@ -777,19 +777,19 @@ export function ConversationView({
                 {loadingOlder ? (
                   <ZeinaLoader size="sm" block={false} delayMs={0} />
                 ) : (
-                  <button type="button" onClick={() => void loadOlder()} className="rounded-full bg-[var(--chat-day)] px-3 py-1 text-[12px] text-[var(--muted)] shadow-sm">
+                  <button type="button" onClick={() => void loadOlder()} className="rounded-full bg-[var(--chat-day)] px-3 py-1 text-[12px] text-muted shadow-sm">
                     {a.orders.loadMore}
                   </button>
                 )}
               </div>
             ) : null}
             {view.length === 0 ? (
-              <p className="mx-auto mt-10 w-fit rounded-lg bg-[var(--chat-day)] px-3 py-1.5 text-[13px] text-[var(--muted)]">{ti.noMessages}</p>
+              <p className="mx-auto mt-10 w-fit rounded-lg bg-[var(--chat-day)] px-3 py-1.5 text-[13px] text-muted">{ti.noMessages}</p>
             ) : null}
             {view.map((item) =>
               item.kind === "day" ? (
                 <div key={item.key} className="sticky top-1 z-[1] my-2 flex justify-center">
-                  <span className="rounded-lg bg-[var(--chat-day)] px-3 py-1 text-[12.5px] text-[var(--muted)] shadow-sm">{item.label}</span>
+                  <span className="rounded-lg bg-[var(--chat-day)] px-3 py-1 text-[12.5px] text-muted shadow-sm">{item.label}</span>
                 </div>
               ) : (
                 <MessageBubble
@@ -821,7 +821,7 @@ export function ConversationView({
               scrollToBottom(true);
             }}
             aria-label={newCount ? t.newMessages.replace("{count}", String(newCount)) : t.scrollDown}
-            className="absolute bottom-3 start-3 flex h-11 w-11 items-center justify-center rounded-full bg-[var(--chat-panel)] text-[var(--muted)] shadow-lg"
+            className="absolute bottom-3 start-3 flex h-11 w-11 items-center justify-center rounded-full bg-[var(--chat-panel)] text-muted shadow-lg"
           >
             <ArrowDownIcon size={20} />
             {newCount ? (
@@ -855,16 +855,16 @@ export function ConversationView({
               <div className="space-y-1 text-[14px]">
                 <p>{ti.adClick}</p>
                 {ad?.headline ? <p className="font-semibold" dir="auto">{ad.headline}</p> : null}
-                {ad?.sourceId ? <p className="text-[var(--muted)]" dir="ltr">{ad.sourceId}</p> : null}
+                {ad?.sourceId ? <p className="text-muted" dir="ltr">{ad.sourceId}</p> : null}
                 {ad?.sourceUrl ? (
-                  <a href={ad.sourceUrl} target="_blank" rel="noopener noreferrer" className="block break-all text-[var(--info)] underline" dir="ltr">
+                  <a href={ad.sourceUrl} target="_blank" rel="noopener noreferrer" className="block break-all text-info underline" dir="ltr">
                     {ad.sourceUrl}
                   </a>
                 ) : null}
-                {conv.ad_referral_at ? <p className="text-[var(--muted)]">{formatDateTimeAr(conv.ad_referral_at)}</p> : null}
+                {conv.ad_referral_at ? <p className="text-muted">{formatDateTimeAr(conv.ad_referral_at)}</p> : null}
               </div>
             ) : (
-              <p className="text-[14px] text-[var(--muted)]">{ti.adNoClick}</p>
+              <p className="text-[14px] text-muted">{ti.adNoClick}</p>
             )
           ) : (
             <p className="whitespace-pre-wrap text-[14px]" dir="auto">{conv.attention_reason}</p>
@@ -887,7 +887,7 @@ function InfoDialog({ title, onClose, children }: { title: string; onClose: () =
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="w-full max-w-md rounded-t-2xl bg-[var(--chat-panel)] p-4 pb-[calc(env(safe-area-inset-bottom)+1rem)] text-[var(--foreground)] sm:rounded-2xl"
+        className="w-full max-w-md rounded-t-2xl bg-[var(--chat-panel)] p-4 pb-[calc(env(safe-area-inset-bottom)+1rem)] text-ink sm:rounded-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-3 flex items-center justify-between">
@@ -938,7 +938,7 @@ function MessageMenu({
   return (
     <>
       <button type="button" aria-hidden tabIndex={-1} className="fixed inset-0 z-[90] cursor-default bg-black/10" onClick={onClose} />
-      <div ref={ref} role="menu" aria-label={t.messageActions} className="fixed z-[95] w-52 overflow-hidden rounded-2xl bg-[var(--chat-panel)] py-1 text-[var(--foreground)] shadow-2xl ring-1 ring-[var(--chat-divider)]" style={pos}>
+      <div ref={ref} role="menu" aria-label={t.messageActions} className="fixed z-[95] w-52 overflow-hidden rounded-2xl bg-[var(--chat-panel)] py-1 text-ink shadow-2xl ring-1 ring-[var(--chat-divider)]" style={pos}>
         {canReply && m.wamid ? (
           <button
             type="button"

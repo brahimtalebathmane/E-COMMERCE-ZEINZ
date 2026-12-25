@@ -66,7 +66,7 @@ export function MetaOverviewSection({ overview }: Props) {
   return (
     <AdminCard>
       <h2 className="admin-section-title">{a.meta.overviewTitle}</h2>
-      <p className="mt-1 text-sm text-[var(--muted)]">{a.meta.overviewSubtitle}</p>
+      <p className="mt-1 text-sm text-muted">{a.meta.overviewSubtitle}</p>
 
       <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <AdminKpiTile
@@ -97,25 +97,25 @@ export function MetaOverviewSection({ overview }: Props) {
         </AdminButton>
         {healthStatus.ok != null ? (
           <span
-            className={`text-sm font-medium ${healthStatus.ok ? "text-[var(--success)]" : "text-[var(--danger)]"}`}
+            className={`text-sm font-medium ${healthStatus.ok ? "text-success" : "text-danger"}`}
           >
             {healthStatus.message}
           </span>
         ) : null}
       </div>
 
-      <div className="mt-5 border-t border-[var(--admin-border)] pt-4">
-        <p className="text-sm font-semibold text-[var(--foreground)]">{a.meta.lastSuccessTitle}</p>
+      <div className="mt-5 border-t border-line pt-4">
+        <p className="text-sm font-semibold text-ink">{a.meta.lastSuccessTitle}</p>
         <ul className="mt-2 grid gap-1 text-sm sm:grid-cols-2">
           {dispatchEventTypes.map((type) => (
             <li
               key={type}
-              className="flex justify-between gap-2 border-b border-[var(--admin-border)] py-2"
+              className="flex justify-between gap-2 border-b border-line py-2"
             >
-              <span className="text-[var(--foreground)]">
+              <span className="text-ink">
                 {a.meta.eventTypes[type as keyof typeof a.meta.eventTypes] ?? type}
               </span>
-              <span className="font-mono text-xs text-[var(--muted)]" dir="ltr">
+              <span className="font-mono text-xs text-muted" dir="ltr">
                 {formatTime(overview.lastSuccessByType[type])}
               </span>
             </li>

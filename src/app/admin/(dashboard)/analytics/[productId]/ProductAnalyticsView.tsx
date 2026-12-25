@@ -13,9 +13,9 @@ import {
 } from "@/lib/analytics/daily-profit";
 
 function profitToneClass(value: number): string {
-  if (value > 0) return "text-[var(--success)]";
-  if (value < 0) return "text-[var(--danger)]";
-  return "text-[var(--foreground)]";
+  if (value > 0) return "text-success";
+  if (value < 0) return "text-danger";
+  return "text-ink";
 }
 
 function tickDateLabel(dateKey: string): string {
@@ -71,7 +71,7 @@ export function ProductAnalyticsView({
 
       <section className="admin-card p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-base font-semibold text-[var(--foreground)]">
+          <h2 className="text-base font-semibold text-ink">
             {a.analytics.productDetailDayByDay}
           </h2>
           <div className="inline-flex overflow-hidden rounded-lg border border-[var(--accent-muted)]">
@@ -82,8 +82,8 @@ export function ProductAnalyticsView({
                 onClick={() => setGranularity(g)}
                 className={`px-3 py-1.5 text-xs font-semibold transition ${
                   granularity === g
-                    ? "bg-[var(--accent)] text-white"
-                    : "bg-transparent text-[var(--muted)] hover:text-[var(--foreground)]"
+                    ? "bg-brand text-white"
+                    : "bg-transparent text-muted hover:text-ink"
                 }`}
               >
                 {g === "daily" ? a.analytics.granularityDaily : a.analytics.granularityWeekly}
@@ -93,7 +93,7 @@ export function ProductAnalyticsView({
         </div>
         <div className="mt-4 h-72 w-full">
           {bucketed.length === 0 ? (
-            <p className="flex h-full items-center justify-center text-sm text-[var(--muted)]">
+            <p className="flex h-full items-center justify-center text-sm text-muted">
               {a.analytics.noData}
             </p>
           ) : (
@@ -105,7 +105,7 @@ export function ProductAnalyticsView({
       <section className="admin-card overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-sm">
-            <thead className="bg-[var(--fill)] text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">
+            <thead className="bg-fill text-[11px] font-semibold uppercase tracking-wide text-muted">
               <tr>
                 <th className="px-4 py-3 text-start">{a.analytics.granularityDaily}</th>
                 <th className="px-4 py-3 text-start">{a.analytics.colRevenue}</th>
@@ -115,7 +115,7 @@ export function ProductAnalyticsView({
                 <th className="px-4 py-3 text-start">{a.analytics.colNetProfit}</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[var(--admin-border)]">
+            <tbody className="divide-y divide-line">
               {[...bucketed].reverse().map((d) => (
                 <tr key={d.date}>
                   <td className="px-4 py-3 tabular-nums" dir="ltr">
@@ -149,7 +149,7 @@ export function ProductAnalyticsView({
 function SummaryCard({ label, value, tone }: { label: string; value: string; tone: string }) {
   return (
     <div className="admin-card p-5">
-      <p className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">{label}</p>
+      <p className="text-xs font-semibold uppercase tracking-wide text-muted">{label}</p>
       <p className={`mt-3 text-2xl font-bold tabular-nums ${tone}`} dir="ltr">
         {value}
       </p>

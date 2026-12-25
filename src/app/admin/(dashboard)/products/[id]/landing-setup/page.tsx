@@ -82,7 +82,7 @@ export default async function LandingSetupPage({ params }: PageProps) {
 
       <div className="admin-card flex flex-col gap-4 p-4 sm:flex-row sm:items-center">
         {product.media_url.trim() && product.media_type === "image" ? (
-          <div className="relative mx-auto h-20 w-20 shrink-0 overflow-hidden rounded-xl border border-[var(--admin-border)] sm:mx-0 sm:h-16 sm:w-16">
+          <div className="relative mx-auto h-20 w-20 shrink-0 overflow-hidden rounded-xl border border-line sm:mx-0 sm:h-16 sm:w-16">
             <Image
               src={product.media_url}
               alt=""
@@ -94,8 +94,8 @@ export default async function LandingSetupPage({ params }: PageProps) {
           </div>
         ) : null}
         <div className="min-w-0 flex-1 text-sm">
-          <p className="break-words font-semibold text-[var(--foreground)]">{product.name_ar}</p>
-          <p className="mt-1 break-words text-[var(--muted)]" dir="ltr">
+          <p className="break-words font-semibold text-ink">{product.name_ar}</p>
+          <p className="mt-1 break-words text-muted" dir="ltr">
             {formatMoney(product.price, productCurrency)}
             {product.cost_price != null
               ? ` · ${a.landingSetup.cost}: ${formatMoney(product.cost_price, productCurrency)}`
@@ -103,7 +103,7 @@ export default async function LandingSetupPage({ params }: PageProps) {
             {margin != null ? ` · ${a.pipeline.marginLabel}: ${Math.round(margin * 10) / 10}%` : null}
             {` · ${a.landingSetup.displayCurrency}: ${displayCurrency}`}
           </p>
-          <p className="mt-1 break-words text-xs text-[var(--muted)]">
+          <p className="mt-1 break-words text-xs text-muted">
             {sourcingTypeLabel(product.sourcing_type)}
             {product.sourcing_link.trim() ? (
               <>
@@ -112,7 +112,7 @@ export default async function LandingSetupPage({ params }: PageProps) {
                   href={product.sourcing_link}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-[var(--accent)] underline"
+                  className="text-brand underline"
                   dir="ltr"
                 >
                   {a.pipeline.sourcingLink}

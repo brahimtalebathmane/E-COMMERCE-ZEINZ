@@ -33,7 +33,7 @@ export default async function TreasuryPage() {
       <div className="space-y-4">
         <AdminPageHeader title={a.treasury.title} subtitle={a.treasury.subtitle} />
         <AdminCard title={a.treasury.notLiveTitle}>
-          <p className="text-sm text-[var(--muted)]">{a.treasury.notLiveBody}</p>
+          <p className="text-sm text-muted">{a.treasury.notLiveBody}</p>
           {ctx.isOwner ? (
             <div className="mt-4">
               <AdminLinkButton href="/admin/treasury/setup">{a.treasury.setUp}</AdminLinkButton>

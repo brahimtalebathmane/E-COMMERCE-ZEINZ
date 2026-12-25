@@ -34,7 +34,7 @@ export default async function BotRulesPage() {
       <WhatsAppTabs active="rules" />
       {rules.error || history.error ? (
         <AdminCard>
-          <p className="text-sm text-[var(--danger)]">تعذّر تحميل القواعد.</p>
+          <p className="text-sm text-danger">تعذّر تحميل القواعد.</p>
         </AdminCard>
       ) : (
         <RulesView rules={(rules.data ?? []) as RuleRow[]} history={(history.data ?? []) as RuleHistoryRow[]} />

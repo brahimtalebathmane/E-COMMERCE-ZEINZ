@@ -46,7 +46,7 @@ export default async function InventoryOpeningPage() {
 
   return (
     <div className="space-y-5">
-      <Link href="/admin/inventory" className="text-xs font-semibold text-[var(--accent)]">
+      <Link href="/admin/inventory" className="text-xs font-semibold text-brand">
         {a.inventory.backToInventory}
       </Link>
       <AdminPageHeader

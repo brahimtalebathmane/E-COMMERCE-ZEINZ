@@ -32,33 +32,33 @@ export function OpexCard({ opex, period, orderNetProfit }: { opex: OpexData; per
 
   return (
     <section className="admin-card p-4 sm:p-5">
-      <h2 className="text-base font-semibold text-[var(--foreground)]">{t.title}</h2>
-      <p className="mt-1 text-xs text-[var(--muted)]">{t.hint.replace("{date}", opex.goLiveOn)}</p>
-      {note ? <p className="mt-2 text-xs text-[var(--warning)]">{note}</p> : null}
+      <h2 className="text-base font-semibold text-ink">{t.title}</h2>
+      <p className="mt-1 text-xs text-muted">{t.hint.replace("{date}", opex.goLiveOn)}</p>
+      {note ? <p className="mt-2 text-xs text-warning">{note}</p> : null}
 
       <dl className="mt-4 grid gap-3 sm:grid-cols-3">
-        <div className="rounded-xl border border-[var(--admin-border)] px-4 py-3">
-          <dt className="text-xs text-[var(--muted)]">{t.orderNet}</dt>
+        <div className="rounded-xl border border-line px-4 py-3">
+          <dt className="text-xs text-muted">{t.orderNet}</dt>
           <dd className="mt-1 text-lg font-bold tabular-nums" dir="ltr">
             {formatMoney(orderNetProfit, "MRU")}
           </dd>
         </div>
-        <div className="rounded-xl border border-[var(--admin-border)] px-4 py-3">
-          <dt className="text-xs text-[var(--muted)]">{t.opexTotal}</dt>
-          <dd className="mt-1 text-lg font-bold tabular-nums text-[var(--danger)]" dir="ltr">
+        <div className="rounded-xl border border-line px-4 py-3">
+          <dt className="text-xs text-muted">{t.opexTotal}</dt>
+          <dd className="mt-1 text-lg font-bold tabular-nums text-danger" dir="ltr">
             {formatMoney(-summary.total, "MRU")}
           </dd>
         </div>
         <div className="rounded-xl border border-[var(--accent)] px-4 py-3">
-          <dt className="text-xs text-[var(--muted)]">{t.netAfterOpex}</dt>
-          <dd className={`mt-1 text-lg font-bold tabular-nums ${net < 0 ? "text-[var(--danger)]" : "text-[var(--success)]"}`} dir="ltr">
+          <dt className="text-xs text-muted">{t.netAfterOpex}</dt>
+          <dd className={`mt-1 text-lg font-bold tabular-nums ${net < 0 ? "text-danger" : "text-success"}`} dir="ltr">
             {formatMoney(net, "MRU")}
           </dd>
         </div>
       </dl>
 
       {summary.byCategory.length > 0 ? (
-        <ul className="mt-4 divide-y divide-[var(--admin-border)] text-sm">
+        <ul className="mt-4 divide-y divide-line text-sm">
           {summary.byCategory.map((line) => (
             <li key={line.categoryId} className="flex items-center justify-between py-2">
               <span>{line.name}</span>
@@ -69,7 +69,7 @@ export function OpexCard({ opex, period, orderNetProfit }: { opex: OpexData; per
           ))}
         </ul>
       ) : range ? (
-        <p className="mt-4 text-xs text-[var(--muted)]">{t.none}</p>
+        <p className="mt-4 text-xs text-muted">{t.none}</p>
       ) : null}
     </section>
   );

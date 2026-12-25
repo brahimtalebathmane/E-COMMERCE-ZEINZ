@@ -51,7 +51,7 @@ function RunOutcome({ result }: { result: DatasetResendActionResult }) {
   }
   const o = result.outcome;
   return (
-    <div className="mt-4 space-y-1 rounded-xl border border-[var(--admin-border)] p-3 text-sm">
+    <div className="mt-4 space-y-1 rounded-xl border border-line p-3 text-sm">
       <p>{fill(a.meta.gapDryRunResult, { eligible: formatCount(o.eligible), expired: formatCount(o.expired) })}</p>
       <p className="text-[var(--admin-muted)]">
         {a.meta.gapOldest}: {formatDate(o.oldest)} · {a.meta.gapNewest}: {formatDate(o.newest)}
@@ -81,7 +81,7 @@ function RunOutcome({ result }: { result: DatasetResendActionResult }) {
         </p>
       )}
       {o.stoppedReason && (
-        <p className="text-[var(--warning)]">
+        <p className="text-warning">
           {a.meta.gapStopped} {a.meta.gapStopReasons[o.stoppedReason]}
         </p>
       )}
@@ -152,7 +152,7 @@ export function DatasetGapSection({ status }: { status: DatasetGapStatus }) {
         }`}
       >
         <p className="text-sm text-[var(--admin-muted)]">{a.meta.gapEligible}</p>
-        <p className={`mt-1 text-4xl font-bold ${healthy ? "text-[var(--success)]" : "text-[var(--danger)]"}`}>
+        <p className={`mt-1 text-4xl font-bold ${healthy ? "text-success" : "text-danger"}`}>
           {formatCount(status.eligible)}
         </p>
         <p className="mt-2 text-sm">{healthy ? a.meta.gapHealthy : a.meta.gapUnhealthy}</p>
@@ -178,7 +178,7 @@ export function DatasetGapSection({ status }: { status: DatasetGapStatus }) {
       <div className="mt-4 text-sm">
         <p className="text-[var(--admin-muted)]">{a.meta.gapLastError}</p>
         {status.lastError ? (
-          <pre dir="ltr" className="mt-1 whitespace-pre-wrap break-all rounded-xl border border-[var(--admin-border)] p-3 font-mono text-xs">
+          <pre dir="ltr" className="mt-1 whitespace-pre-wrap break-all rounded-xl border border-line p-3 font-mono text-xs">
             {status.lastError.message}
             {"\n"}order={status.lastError.orderId}
           </pre>
@@ -221,7 +221,7 @@ export function SignalCoverageSection({ coverage }: { coverage: WhatsAppSignalCo
         <CoverageRow window={coverage.last30} />
         <CoverageRow window={coverage.last7} />
       </div>
-      {coverage.truncated && <p className="mt-3 text-xs text-[var(--warning)]">{a.meta.coverageTruncated}</p>}
+      {coverage.truncated && <p className="mt-3 text-xs text-warning">{a.meta.coverageTruncated}</p>}
     </AdminCard>
   );
 }

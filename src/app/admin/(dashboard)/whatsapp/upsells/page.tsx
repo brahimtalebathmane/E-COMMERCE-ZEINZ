@@ -59,7 +59,7 @@ export default async function UpsellsPage() {
       <WhatsAppTabs active="upsells" />
       {error ? (
         <AdminCard>
-          <p className="text-sm text-[var(--danger)]">تعذّر تحميل العروض.</p>
+          <p className="text-sm text-danger">تعذّر تحميل العروض.</p>
         </AdminCard>
       ) : (
         <UpsellsView offers={offerRows} products={productRows} />

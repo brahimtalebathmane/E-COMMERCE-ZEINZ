@@ -73,13 +73,13 @@ type Props = {
 };
 
 const iconBtn =
-  "flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[var(--muted)] transition hover:bg-[var(--fill)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--chat-brand)]";
+  "flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted transition hover:bg-fill focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--chat-brand)]";
 
 export function Composer(props: Props) {
   const { canReply, windowOpen } = props;
   if (!canReply) {
     return (
-      <div className="shrink-0 bg-[var(--chat-bar)] px-4 py-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] text-center text-[13px] text-[var(--muted)]">
+      <div className="shrink-0 bg-[var(--chat-bar)] px-4 py-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] text-center text-[13px] text-muted">
         {t.noReplyPermission}
       </div>
     );
@@ -87,7 +87,7 @@ export function Composer(props: Props) {
   if (!windowOpen) {
     return (
       <div className="flex shrink-0 flex-col items-center gap-2 bg-[var(--chat-bar)] px-4 py-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] text-center">
-        <p className="text-[13px] text-[var(--muted)]">{t.windowClosedBar}</p>
+        <p className="text-[13px] text-muted">{t.windowClosedBar}</p>
         <button
           type="button"
           onClick={props.onOpenTemplates}
@@ -317,7 +317,7 @@ function OpenComposer({ replyTo, onCancelReply, onSendText, onSendFiles, onSendV
             <p className="text-[12px] font-semibold text-[var(--chat-brand)]">
               {t.replyingTo} {replyTo.who}
             </p>
-            <p className="truncate text-[13px] text-[var(--muted)]" dir="auto">{replyTo.text}</p>
+            <p className="truncate text-[13px] text-muted" dir="auto">{replyTo.text}</p>
           </div>
           <button type="button" onClick={onCancelReply} aria-label={t.cancelReply} className={iconBtn}>
             <CloseIcon size={20} />
@@ -344,16 +344,16 @@ function OpenComposer({ replyTo, onCancelReply, onSendText, onSendFiles, onSendV
           {recording ? (
             <div key="rec" className="contents">
               {recMode === "locked" ? (
-                <button type="button" onClick={() => void cancelRecording()} aria-label={t.recordCancel} className={`${iconBtn} text-[var(--danger)]`}>
+                <button type="button" onClick={() => void cancelRecording()} aria-label={t.recordCancel} className={`${iconBtn} text-danger`}>
                   <TrashIcon size={22} />
                 </button>
               ) : null}
               <span className={`h-2.5 w-2.5 shrink-0 rounded-full bg-[var(--danger)] ${recorder.phase === "recording" ? "wa-rec-dot" : ""}`} aria-hidden />
-              <span className="w-12 shrink-0 text-[15px] tabular-nums text-[var(--foreground)]" dir="ltr" aria-live="off">
+              <span className="w-12 shrink-0 text-[15px] tabular-nums text-ink" dir="ltr" aria-live="off">
                 {formatDuration(recorder.elapsed)}
               </span>
               {recMode === "hold" ? (
-                <span className="min-w-0 flex-1 truncate text-center text-[13px] text-[var(--muted)]" style={{ transform: `translateX(${drag.x}px)`, opacity: 1 - drag.x / (CANCEL_PX * 1.4) }}>
+                <span className="min-w-0 flex-1 truncate text-center text-[13px] text-muted" style={{ transform: `translateX(${drag.x}px)`, opacity: 1 - drag.x / (CANCEL_PX * 1.4) }}>
                   {t.slideCancel}
                 </span>
               ) : (
@@ -368,7 +368,7 @@ function OpenComposer({ replyTo, onCancelReply, onSendText, onSendFiles, onSendV
                     className={iconBtn}
                     disabled={recorder.phase === "starting"}
                   >
-                    {recorder.phase === "paused" ? <MicIcon size={22} className="text-[var(--danger)]" /> : <PauseIcon size={20} />}
+                    {recorder.phase === "paused" ? <MicIcon size={22} className="text-danger" /> : <PauseIcon size={20} />}
                   </button>
                   <button type="button" onClick={() => void finishRecording.current(false)} aria-label={t.recordStop} className={iconBtn} disabled={recorder.phase === "starting"}>
                     <StopIcon size={18} />
@@ -384,7 +384,7 @@ function OpenComposer({ replyTo, onCancelReply, onSendText, onSendFiles, onSendV
                   </button>
                 </>
               ) : (
-                <span className="flex flex-col items-center text-[var(--muted)]" style={{ transform: `translateY(${drag.y}px)` }} aria-hidden>
+                <span className="flex flex-col items-center text-muted" style={{ transform: `translateY(${drag.y}px)` }} aria-hidden>
                   <LockIcon size={18} />
                 </span>
               )}
@@ -427,7 +427,7 @@ function OpenComposer({ replyTo, onCancelReply, onSendText, onSendFiles, onSendV
                     send();
                   }
                 }}
-                className="min-h-[44px] min-w-0 flex-1 resize-none rounded-[22px] bg-[var(--chat-panel)] px-4 py-[10px] text-[16px] leading-[22px] text-[var(--foreground)] outline-none placeholder:text-[var(--muted)]"
+                className="min-h-[44px] min-w-0 flex-1 resize-none rounded-[22px] bg-[var(--chat-panel)] px-4 py-[10px] text-[16px] leading-[22px] text-ink outline-none placeholder:text-muted"
               />
             </div>
           )}
@@ -451,7 +451,7 @@ function OpenComposer({ replyTo, onCancelReply, onSendText, onSendFiles, onSendV
               aria-disabled
               title={micUnsupportedMessage(micSupport)}
               onClick={() => toast.error(micUnsupportedMessage(micSupport), { duration: 8_000 })}
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--fill)] text-[var(--muted)] opacity-60"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-fill text-muted opacity-60"
             >
               <MicIcon size={22} />
             </button>
@@ -518,11 +518,11 @@ function LiveWave({ level, paused }: { level: number[]; paused: boolean }) {
 function VoicePreview({ voice, onDelete, onSend }: { voice: RecordedVoice; onDelete: () => void; onSend: () => void }) {
   return (
     <div className="flex min-h-[60px] items-center gap-2 px-2 py-2">
-      <button type="button" onClick={onDelete} aria-label={t.recordCancel} className={`${iconBtn} text-[var(--danger)]`}>
+      <button type="button" onClick={onDelete} aria-label={t.recordCancel} className={`${iconBtn} text-danger`}>
         <TrashIcon size={22} />
       </button>
       <audio src={voice.url} controls preload="metadata" className="h-10 min-w-0 flex-1" />
-      <span className="shrink-0 text-[13px] tabular-nums text-[var(--muted)]" dir="ltr">{formatDuration(voice.durationSec)}</span>
+      <span className="shrink-0 text-[13px] tabular-nums text-muted" dir="ltr">{formatDuration(voice.durationSec)}</span>
       <button type="button" onClick={onSend} aria-label={t.recordSend} className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[var(--chat-brand)] text-white">
         <SendIcon size={22} className="-scale-x-100" />
       </button>

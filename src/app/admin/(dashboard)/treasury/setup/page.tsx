@@ -30,7 +30,7 @@ export default async function TreasurySetupPage() {
         {ctx.isOwner ? (
           <GoLiveForm shippedOrders={shipped} today={todayKeyNouakchott()} />
         ) : (
-          <p className="text-sm text-[var(--muted)]">{a.treasury.notLiveTitle}</p>
+          <p className="text-sm text-muted">{a.treasury.notLiveTitle}</p>
         )}
       </div>
     );

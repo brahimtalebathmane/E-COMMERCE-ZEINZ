@@ -31,7 +31,7 @@ function Linkified({ text }: { text: string }) {
     <>
       {parts.map((part, i) =>
         i % 2 === 1 ? (
-          <a key={i} href={part} target="_blank" rel="noopener noreferrer" className="break-all text-[var(--info)] underline" dir="ltr">
+          <a key={i} href={part} target="_blank" rel="noopener noreferrer" className="break-all text-info underline" dir="ltr">
             {part}
           </a>
         ) : (
@@ -252,7 +252,7 @@ export const MessageBubble = memo(function MessageBubble(p: BubbleProps) {
           <LocationIcon size={26} className="shrink-0 text-[var(--chat-brand)]" />
           <span className="min-w-0">
             <span className="block text-[14.5px] font-semibold">{t.location}</span>
-            <span className="block text-[12px] text-[var(--info)] underline">{t.openMap}</span>
+            <span className="block text-[12px] text-info underline">{t.openMap}</span>
           </span>
         </a>
         <div className="flex justify-end">{meta}</div>
@@ -324,10 +324,10 @@ export const MessageBubble = memo(function MessageBubble(p: BubbleProps) {
       data-msg-id={m.id}
     >
       <div className={`flex max-w-[85%] flex-col lg:max-w-[65%] ${dir === "in" ? "items-start" : "items-end"} ${p.fresh ? "wa-pop" : ""}`}>
-        {p.senderLabel ? <span className="mb-0.5 px-2 text-[11px] font-semibold text-[var(--muted)]">{p.senderLabel}</span> : null}
+        {p.senderLabel ? <span className="mb-0.5 px-2 text-[11px] font-semibold text-muted">{p.senderLabel}</span> : null}
         <div className="relative" style={swipe ? { transform: `translateX(${swipe}px)` } : undefined}>
           {swipe > 12 ? (
-            <span className="absolute -start-9 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full bg-[var(--chat-bar)] text-[var(--muted)]" aria-hidden>
+            <span className="absolute -start-9 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full bg-[var(--chat-bar)] text-muted" aria-hidden>
               <ReplyIcon size={16} />
             </span>
           ) : null}
@@ -350,9 +350,9 @@ export const MessageBubble = memo(function MessageBubble(p: BubbleProps) {
           ) : null}
         </div>
         {local?.state === "failed" ? (
-          <div className="mt-1 flex items-center gap-2 px-1 text-[12px] text-[var(--danger)]">
+          <div className="mt-1 flex items-center gap-2 px-1 text-[12px] text-danger">
             <span>{local.error || t.sendFailed}</span>
-            <button type="button" onClick={() => p.onRetry(local.clientId)} className="min-h-[32px] rounded-full bg-[var(--chat-bar)] px-3 font-semibold text-[var(--foreground)]">
+            <button type="button" onClick={() => p.onRetry(local.clientId)} className="min-h-[32px] rounded-full bg-[var(--chat-bar)] px-3 font-semibold text-ink">
               {t.retry}
             </button>
           </div>

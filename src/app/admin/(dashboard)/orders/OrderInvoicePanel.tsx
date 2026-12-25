@@ -75,7 +75,7 @@ export function OrderInvoicePanel({ orderId }: { orderId: string }) {
     <section className="rounded-xl border border-[var(--accent-muted)] bg-[var(--card)]/40 p-4">
       <h3 className="text-sm font-semibold">الفاتورة ورأي الزبون</h3>
       <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
-        {status ? <AdminBadge hue={status.hue}>{status.label}</AdminBadge> : <span className="text-[var(--muted)]">لم تُجدول فاتورة لهذا الطلب.</span>}
+        {status ? <AdminBadge hue={status.hue}>{status.label}</AdminBadge> : <span className="text-muted">لم تُجدول فاتورة لهذا الطلب.</span>}
         {info.number ? (
           <span className="font-mono text-xs" dir="ltr">
             {info.number}
@@ -87,9 +87,9 @@ export function OrderInvoicePanel({ orderId }: { orderId: string }) {
           </AdminBadge>
         ) : null}
       </div>
-      {info.status === "scheduled" && info.dueAt ? <p className="mt-1 text-xs text-[var(--muted)]">موعد الإرسال: {when(info.dueAt)}</p> : null}
-      {info.sentAt ? <p className="mt-1 text-xs text-[var(--muted)]">آخر إرسال: {when(info.sentAt)}</p> : null}
-      {info.error ? <p className="mt-1 text-xs text-[var(--danger)]">السبب: {info.error}</p> : null}
+      {info.status === "scheduled" && info.dueAt ? <p className="mt-1 text-xs text-muted">موعد الإرسال: {when(info.dueAt)}</p> : null}
+      {info.sentAt ? <p className="mt-1 text-xs text-muted">آخر إرسال: {when(info.sentAt)}</p> : null}
+      {info.error ? <p className="mt-1 text-xs text-danger">السبب: {info.error}</p> : null}
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
         {info.url ? (
@@ -102,16 +102,16 @@ export function OrderInvoicePanel({ orderId }: { orderId: string }) {
             type="button"
             disabled={busy || info.status === "sending"}
             onClick={() => void resend()}
-            className={`${buttonClass} border-[var(--accent)] bg-[var(--accent)] text-white`}
+            className={`${buttonClass} border-[var(--accent)] bg-brand text-white`}
           >
             {busy ? "جارٍ الإرسال…" : info.sentAt ? "إعادة إرسال الفاتورة" : "إرسال الفاتورة الآن"}
           </button>
         ) : null}
       </div>
-      {info.blockedReason ? <p className="mt-2 text-xs text-[var(--muted)]">{info.blockedReason}</p> : null}
+      {info.blockedReason ? <p className="mt-2 text-xs text-muted">{info.blockedReason}</p> : null}
 
       {info.log.length ? (
-        <ul className="mt-3 space-y-0.5 border-t border-[var(--accent-muted)] pt-2 text-xs text-[var(--muted)]">
+        <ul className="mt-3 space-y-0.5 border-t border-[var(--accent-muted)] pt-2 text-xs text-muted">
           {info.log.map((l, i) => (
             <li key={i}>
               {when(l.at)} · {LOG[l.label] ?? l.label}

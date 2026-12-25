@@ -274,9 +274,9 @@ function PhoneActions({ phone }: { phone: string | null }) {
   const baseClass =
     "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition";
   const enabledClass =
-    "border-[var(--admin-border-strong)] bg-[var(--fill)] text-[var(--foreground)] hover:bg-[var(--fill-strong)]";
+    "border-line-strong bg-fill text-ink hover:bg-fill-strong";
   const disabledClass =
-    "cursor-not-allowed border-[var(--admin-border)] text-[var(--muted)] opacity-40";
+    "cursor-not-allowed border-line text-muted opacity-40";
 
   return (
     <span className="inline-flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
@@ -381,7 +381,7 @@ function NoteEditor({
           e.stopPropagation();
           setEditing(true);
         }}
-        className="block w-full text-start text-xs leading-relaxed text-[var(--muted)] hover:text-[var(--foreground)]"
+        className="block w-full text-start text-xs leading-relaxed text-muted hover:text-ink"
       >
         {order.note ? (
           <span className="line-clamp-2 break-words">{order.note}</span>
@@ -988,7 +988,7 @@ export function OrdersAdminView({
       />
 
       {baseCount === 0 && !filtersActive ? (
-        <p className="text-sm text-[var(--muted)]">{a.orders.noOrdersHint}</p>
+        <p className="text-sm text-muted">{a.orders.noOrdersHint}</p>
       ) : null}
 
       {baseCount > 0 || filtersActive ? (
@@ -996,7 +996,7 @@ export function OrdersAdminView({
           <div className="relative min-w-0 flex-1">
             <SearchIcon
               size={16}
-              className="pointer-events-none absolute start-3.5 top-1/2 -translate-y-1/2 text-[var(--muted)]"
+              className="pointer-events-none absolute start-3.5 top-1/2 -translate-y-1/2 text-muted"
             />
             <AdminInput
               type="search"
@@ -1014,7 +1014,7 @@ export function OrdersAdminView({
           {canDeleteOrders ? (
             <Link
               href="/admin/orders/deleted"
-              className="shrink-0 text-xs font-semibold text-[var(--muted)] underline-offset-2 hover:text-[var(--foreground)] hover:underline"
+              className="shrink-0 text-xs font-semibold text-muted underline-offset-2 hover:text-ink hover:underline"
             >
               {a.orders.deletedLink.replace("{count}", String(deletedCount))}
             </Link>
@@ -1027,10 +1027,10 @@ export function OrdersAdminView({
       ) : null}
 
       {filtersActive || search.trim() ? (
-        <p className="mt-3 text-sm font-semibold text-[var(--foreground)]">
+        <p className="mt-3 text-sm font-semibold text-ink">
           {a.orders.filters.matching.replace("{count}", String(matchingSummary.count))}
           {matchingSummary.totals.length > 0 ? (
-            <span className="ms-2 font-normal text-[var(--muted)]">
+            <span className="ms-2 font-normal text-muted">
               {a.orders.filters.matchingTotal.replace(
                 "{amount}",
                 matchingSummary.totals.map((t) => formatMoney(t.amount, t.currency)).join(" + "),
@@ -1041,7 +1041,7 @@ export function OrdersAdminView({
       ) : null}
 
       {filtersActive && baseCount === 0 ? (
-        <p className="mt-6 text-sm text-[var(--muted)]">{a.orders.filters.noMatches}</p>
+        <p className="mt-6 text-sm text-muted">{a.orders.filters.noMatches}</p>
       ) : null}
 
       <DeliveryQueues
@@ -1087,7 +1087,7 @@ export function OrdersAdminView({
 
         {/* Aggregate metrics for the active segment */}
         <div className="admin-card mt-3 flex flex-wrap items-center gap-2 px-3 py-3">
-          <span className="me-1 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">
+          <span className="me-1 text-xs font-semibold uppercase tracking-wide text-muted">
             {a.orders.segmentSummaryTitle}
           </span>
           <MetricPill label={a.orders.metricPending} value={segmentCounts.pending} tone="pending" />
@@ -1121,7 +1121,7 @@ export function OrdersAdminView({
       ) : null}
 
       {showCheckboxes && baseCount > 0 ? (
-        <div className="sticky top-14 z-20 mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--accent-muted)] bg-[var(--card)] px-4 py-3 shadow-lg">
+        <div className="sticky top-14 z-20 mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--accent-muted)] bg-surface px-4 py-3 shadow-lg">
           <div className="flex flex-wrap items-center gap-3">
             <OrderSelectCheckbox
               ref={selectAllRef}
@@ -1130,7 +1130,7 @@ export function OrdersAdminView({
               ariaLabel={allFilteredSelected ? a.orders.deselectAll : a.orders.selectAll}
               onChange={toggleSelectAllFiltered}
             />
-            <span className="text-sm font-semibold text-[var(--foreground)]">
+            <span className="text-sm font-semibold text-ink">
               {selectedCount > 0
                 ? a.orders.selectedCountLabel.replace("{count}", String(selectedCount))
                 : a.orders.selectAll}
@@ -1139,7 +1139,7 @@ export function OrdersAdminView({
               <button
                 type="button"
                 disabled={deleteBusy || bulkStatusApplying || selectingAll}
-                className="min-h-[40px] rounded-lg border border-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-[var(--foreground)] transition hover:bg-[var(--fill-strong)] disabled:opacity-60"
+                className="min-h-[40px] rounded-lg border border-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-ink transition hover:bg-fill-strong disabled:opacity-60"
                 onClick={() => void selectAllMatching()}
               >
                 {selectingAll
@@ -1148,7 +1148,7 @@ export function OrdersAdminView({
               </button>
             ) : null}
             {bulkProgress ? (
-              <span className="text-xs text-[var(--muted)]" aria-live="polite">
+              <span className="text-xs text-muted" aria-live="polite">
                 {a.orders.filters.bulkProgress
                   .replace("{done}", String(bulkProgress.done))
                   .replace("{total}", String(bulkProgress.total))}
@@ -1160,7 +1160,7 @@ export function OrdersAdminView({
               <button
                 type="button"
                 disabled={deleteBusy}
-                className="min-h-[40px] rounded-lg border border-[var(--admin-border-strong)] px-3 py-1.5 text-xs font-semibold text-[var(--foreground)] transition hover:bg-[var(--fill-strong)] disabled:opacity-60"
+                className="min-h-[40px] rounded-lg border border-line-strong px-3 py-1.5 text-xs font-semibold text-ink transition hover:bg-fill-strong disabled:opacity-60"
                 onClick={() => setSelectedIds(new Set())}
               >
                 {a.orders.deselectAll}
@@ -1183,7 +1183,7 @@ export function OrdersAdminView({
                   <button
                     type="button"
                     disabled={!bulkStatusValue || bulkStatusApplying}
-                    className="min-h-[40px] rounded-lg border border-[var(--accent)] bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+                    className="min-h-[40px] rounded-lg border border-[var(--accent)] bg-brand px-3 py-1.5 text-xs font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
                     onClick={requestBulkStatusChange}
                   >
                     {bulkStatusApplying ? a.orders.bulkStatusApplying : a.orders.bulkStatusApply}
@@ -1193,7 +1193,7 @@ export function OrdersAdminView({
               <button
                 type="button"
                 disabled={deleteBusy}
-                className="min-h-[40px] rounded-lg border border-red-400/40 bg-red-400/10 px-3 py-1.5 text-xs font-semibold text-[var(--danger)] transition hover:bg-red-400/20 disabled:opacity-60"
+                className="min-h-[40px] rounded-lg border border-red-400/40 bg-red-400/10 px-3 py-1.5 text-xs font-semibold text-danger transition hover:bg-red-400/20 disabled:opacity-60"
                 onClick={requestDeleteSelected}
               >
                 {bulkDeleting ? a.orders.deletingBulk : a.orders.deleteSelected}
@@ -1207,21 +1207,21 @@ export function OrdersAdminView({
       {listLoading && filteredRows.length === 0 ? <ZeinaLoader size="sm" /> : null}
 
       {baseCount > 0 && filteredRows.length === 0 && !listLoading ? (
-        <p className="mt-6 text-sm text-[var(--muted)]">{a.orders.searchNoResults}</p>
+        <p className="mt-6 text-sm text-muted">{a.orders.searchNoResults}</p>
       ) : null}
 
       {filteredRows.length > 0 ? (
       <div className={`mt-6 space-y-8 transition-opacity${listLoading ? " opacity-60" : ""}`} aria-busy={listLoading}>
         {dayGroups.map((group) => (
           <section key={group.key}>
-            <div className="sticky top-14 z-10 -mx-1 mb-3 flex items-center gap-3 bg-[var(--background)] px-1 py-1 md:bg-[var(--background)]/95 md:backdrop-blur">
+            <div className="sticky top-14 z-10 -mx-1 mb-3 flex items-center gap-3 bg-canvas px-1 py-1 md:bg-[var(--background)]/95 md:backdrop-blur">
               <div className="flex items-center gap-2">
-                <span className="h-2 w-2 rounded-full bg-[var(--accent)]" />
-                <h2 className="text-sm font-semibold text-[var(--foreground)]">
+                <span className="h-2 w-2 rounded-full bg-brand" />
+                <h2 className="text-sm font-semibold text-ink">
                   {group.label}
                 </h2>
               </div>
-              <span className="text-xs text-[var(--muted)]">
+              <span className="text-xs text-muted">
                 {summary.days[group.key] ?? group.rows.length} {a.orders.ordersCountLabel}
               </span>
               <span className="h-px flex-1 bg-[var(--accent-muted)]" />
@@ -1247,7 +1247,7 @@ export function OrdersAdminView({
                       setActive(o);
                     }
                   }}
-                  className={`admin-card w-full cursor-pointer p-4 text-start transition hover:bg-[var(--fill)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]${isNew ? " admin-order-row-new" : ""}`}
+                  className={`admin-card w-full cursor-pointer p-4 text-start transition hover:bg-fill focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]${isNew ? " admin-order-row-new" : ""}`}
                 >
                   <div className="flex gap-4">
                     {showCheckboxes ? (
@@ -1266,7 +1266,7 @@ export function OrdersAdminView({
                     <div className="min-w-0 flex-1 space-y-3">
                       <div className="flex items-center justify-between gap-2">
                         <div className="min-w-0">
-                          <p className="text-[10px] font-semibold uppercase tracking-wide text-[var(--muted)]">
+                          <p className="text-[10px] font-semibold uppercase tracking-wide text-muted">
                             {a.orders.phone}
                           </p>
                           <div className="mt-0.5 flex flex-wrap items-center gap-2">
@@ -1278,7 +1278,7 @@ export function OrdersAdminView({
                         </div>
                         <div className="flex shrink-0 items-center gap-2">
                           {isNew ? <NewOrderBadge /> : null}
-                          <span className="font-mono text-[11px] text-[var(--muted)]" dir="ltr">
+                          <span className="font-mono text-[11px] text-muted" dir="ltr">
                             {formatRowTime(o.ordered_at)}
                           </span>
                         </div>
@@ -1313,14 +1313,14 @@ export function OrdersAdminView({
                           ) : null}
                         </div>
                         <div className="flex items-center gap-3">
-                          <span className="text-xs font-medium text-[var(--accent)]">
+                          <span className="text-xs font-medium text-brand">
                             {a.orders.tapForDetails}
                           </span>
                           {canDeleteOrders ? (
                           <button
                             type="button"
                             disabled={deleteBusy && deletingId === o.id}
-                            className="min-h-[40px] rounded-lg border border-red-400/40 bg-red-400/5 px-3 py-1.5 text-xs font-semibold text-[var(--danger)] transition hover:bg-red-400/15 disabled:opacity-60"
+                            className="min-h-[40px] rounded-lg border border-red-400/40 bg-red-400/5 px-3 py-1.5 text-xs font-semibold text-danger transition hover:bg-red-400/15 disabled:opacity-60"
                             onClick={(e) => {
                               e.preventDefault();
                               e.stopPropagation();
@@ -1342,7 +1342,7 @@ export function OrdersAdminView({
             {/* Desktop table */}
             <div className="admin-card hidden overflow-hidden md:block">
               <table className="w-full table-fixed border-collapse text-sm">
-                <thead className="bg-[var(--fill)] text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">
+                <thead className="bg-fill text-[11px] font-semibold uppercase tracking-wide text-muted">
                   <tr>
                     {showCheckboxes ? <th className="w-[4%] px-3 py-3" aria-hidden /> : null}
                     <th className="w-[30%] px-4 py-3 text-start">{a.orders.phone}</th>
@@ -1351,7 +1351,7 @@ export function OrdersAdminView({
                     <th className="w-[16%] px-4 py-3 text-start">{a.orders.actions}</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[var(--admin-border)]">
+                <tbody className="divide-y divide-line">
                   {group.rows.map((o) => {
                     const isNew = highlightedIds.has(o.id);
                     const colCount = showCheckboxes ? 5 : 4;
@@ -1359,7 +1359,7 @@ export function OrdersAdminView({
                     <Fragment key={o.id}>
                     <tr
                       tabIndex={0}
-                      className={`cursor-pointer transition-colors hover:bg-[var(--fill)] focus-visible:bg-[var(--fill)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]${isNew ? " admin-order-row-new" : ""}`}
+                      className={`cursor-pointer transition-colors hover:bg-fill focus-visible:bg-fill focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]${isNew ? " admin-order-row-new" : ""}`}
                       onPointerDown={() => prefetchOrderDetails(o.id)}
                       onClick={() => setActive(o)}
                       onKeyDown={(e) => {
@@ -1412,13 +1412,13 @@ export function OrdersAdminView({
                               onResent={() => patchOrder(o.id, { delivery_state: "offered", delivery_agent_id: null, treasury_parties: null })}
                             />
                           ) : null}
-                          <span className="text-xs text-[var(--muted)]">
+                          <span className="text-xs text-muted">
                             {a.orders.openDetailHint}
                           </span>
                         </div>
                       </td>
                       <td className="px-4 py-4 align-middle">
-                        <span className="font-mono text-xs text-[var(--muted)]" dir="ltr">
+                        <span className="font-mono text-xs text-muted" dir="ltr">
                           {formatRowTime(o.ordered_at)}
                         </span>
                       </td>
@@ -1431,7 +1431,7 @@ export function OrdersAdminView({
                         <button
                           type="button"
                           disabled={deleteBusy && deletingId === o.id}
-                          className="min-h-[40px] rounded-xl border border-red-400/40 bg-red-400/5 px-3 py-2 text-xs font-semibold text-[var(--danger)] transition hover:bg-red-400/15 disabled:opacity-60"
+                          className="min-h-[40px] rounded-xl border border-red-400/40 bg-red-400/5 px-3 py-2 text-xs font-semibold text-danger transition hover:bg-red-400/15 disabled:opacity-60"
                           onClick={(e) => {
                             e.preventDefault();
                             e.stopPropagation();
@@ -1441,13 +1441,13 @@ export function OrdersAdminView({
                           {deletingId === o.id ? a.orders.deleting : a.orderActions.delete}
                         </button>
                         ) : mayCollect && canCollect(o) ? null : (
-                          <span className="text-xs text-[var(--muted)]">—</span>
+                          <span className="text-xs text-muted">—</span>
                         )}
                         </div>
                       </td>
                     </tr>
                     <tr className="border-none">
-                      <td colSpan={colCount} className="bg-[var(--fill)] px-4 pb-3 pt-0">
+                      <td colSpan={colCount} className="bg-fill px-4 pb-3 pt-0">
                         <NoteEditor order={o} onSaved={(note) => patchOrder(o.id, { note })} />
                       </td>
                     </tr>
@@ -1529,7 +1529,7 @@ const OrderSelectCheckbox = memo(
           checked={checked}
           disabled={disabled}
           aria-label={ariaLabel}
-          className="h-5 w-5 shrink-0 cursor-pointer rounded border-[var(--admin-border-strong)] accent-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-60"
+          className="h-5 w-5 shrink-0 cursor-pointer rounded border-line-strong accent-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-60"
           onClick={(e) => e.stopPropagation()}
           onChange={(e) => {
             e.stopPropagation();
@@ -1563,7 +1563,7 @@ function ProductTabButton({
       <span className="max-w-[14rem] truncate">{label}</span>
       <span
         className={`inline-flex min-w-5 items-center justify-center rounded-full px-1.5 text-xs tabular-nums ${
-          active ? "bg-white/20 text-white" : "bg-[var(--fill-strong)] text-[var(--muted)]"
+          active ? "bg-white/20 text-white" : "bg-fill-strong text-muted"
         }`}
         dir="ltr"
       >

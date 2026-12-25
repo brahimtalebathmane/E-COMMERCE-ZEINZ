@@ -17,10 +17,10 @@ export function FeeSplit({ total, station }: { total: number; station: number })
 
 /** 127: «له عندنا» (positive, green) / «عليه لنا» (negative, red) / «الحساب مصفّى». */
 export function balanceLabel(balance: number): { label: string; tone: string } {
-  if (Math.abs(balance) < 0.005) return { label: acc.settled, tone: "text-[var(--muted)]" };
+  if (Math.abs(balance) < 0.005) return { label: acc.settled, tone: "text-muted" };
   return balance > 0
-    ? { label: acc.forHim, tone: "text-[var(--success)]" }
-    : { label: acc.onHim, tone: "text-[var(--danger)]" };
+    ? { label: acc.forHim, tone: "text-success" }
+    : { label: acc.onHim, tone: "text-danger" };
 }
 
 export function BalanceFigure({ balance, size = "lg" }: { balance: number; size?: "lg" | "xl" }) {
@@ -40,27 +40,27 @@ export function AgentBalanceSummary({ balance: b }: { balance: AgentBalance }) {
   return (
     <div className="space-y-3">
       <dl className="grid gap-3 sm:grid-cols-2">
-        <div className="rounded-xl border border-[var(--admin-border)] p-3">
-          <dt className="text-xs font-semibold text-[var(--muted)]">{acc.balanceAllTime}</dt>
+        <div className="rounded-xl border border-line p-3">
+          <dt className="text-xs font-semibold text-muted">{acc.balanceAllTime}</dt>
           <dd>
             <BalanceFigure balance={b.balance} />
           </dd>
         </div>
-        <div className="rounded-xl border border-[var(--admin-border)] p-3">
-          <dt className="text-xs font-semibold text-[var(--muted)]">{acc.cashHeld}</dt>
+        <div className="rounded-xl border border-line p-3">
+          <dt className="text-xs font-semibold text-muted">{acc.cashHeld}</dt>
           <dd>
-            <span className={`block text-xl font-bold tabular-nums ${b.cashHeld > 0 ? "text-[var(--warning)]" : ""}`} dir="ltr">
+            <span className={`block text-xl font-bold tabular-nums ${b.cashHeld > 0 ? "text-warning" : ""}`} dir="ltr">
               {mru(b.cashHeld)}
             </span>
-            <span className="block text-xs text-[var(--muted)]">{acc.cashHeldInDebit.replace("{count}", String(b.cashOrders))}</span>
+            <span className="block text-xs text-muted">{acc.cashHeldInDebit.replace("{count}", String(b.cashOrders))}</span>
           </dd>
         </div>
       </dl>
       {b.missingFeeOrders > 0 ? (
-        <p className="text-xs font-semibold text-[var(--warning)]">{acc.missingFees.replace("{count}", String(b.missingFeeOrders))}</p>
+        <p className="text-xs font-semibold text-warning">{acc.missingFees.replace("{count}", String(b.missingFeeOrders))}</p>
       ) : null}
       {b.interiorAwaitingOrders > 0 ? (
-        <p className="text-xs text-[var(--muted)]">
+        <p className="text-xs text-muted">
           {a.treasury.interiorAwaitingLine
             .replace("{count}", String(b.interiorAwaitingOrders))
             .replace("{amount}", mru(b.interiorAwaitingAmount))}

@@ -64,7 +64,7 @@ function PermissionToggles({
             className={`flex min-h-[56px] cursor-pointer items-start gap-3 rounded-xl border px-3 py-3 transition ${
               checked
                 ? "border-[var(--accent-muted)] bg-[var(--accent)]/10"
-                : "border-[var(--admin-border-strong)] bg-[var(--fill)] hover:bg-[var(--fill-strong)]"
+                : "border-line-strong bg-fill hover:bg-fill-strong"
             } ${disabled ? "pointer-events-none opacity-60" : ""}`}
           >
             <input
@@ -76,7 +76,7 @@ function PermissionToggles({
             />
             <span className="min-w-0">
               <span className="block text-sm font-semibold">{perm.labelAr}</span>
-              <span className="mt-0.5 block text-xs leading-snug text-[var(--muted)]">{perm.descriptionAr}</span>
+              <span className="mt-0.5 block text-xs leading-snug text-muted">{perm.descriptionAr}</span>
             </span>
           </label>
         );
@@ -87,15 +87,15 @@ function PermissionToggles({
 
 function PermissionLegend() {
   return (
-    <div className="rounded-xl border border-[var(--admin-border)] bg-[var(--fill)] px-3 py-2.5">
-      <p className="text-[10px] font-bold uppercase tracking-wide text-[var(--muted)]">
+    <div className="rounded-xl border border-line bg-fill px-3 py-2.5">
+      <p className="text-[10px] font-bold uppercase tracking-wide text-muted">
         {a.staff.permissionLegendTitle}
       </p>
       <ul className="mt-2 grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
         {PERMISSION_CATALOG.map((perm) => (
-          <li key={perm.key} className="text-xs leading-snug text-[var(--foreground)]">
-            <span className="font-semibold text-[var(--accent)]">{perm.shortAr}</span>
-            <span className="text-[var(--muted)]"> — </span>
+          <li key={perm.key} className="text-xs leading-snug text-ink">
+            <span className="font-semibold text-brand">{perm.shortAr}</span>
+            <span className="text-muted"> — </span>
             <span>{perm.labelAr}</span>
           </li>
         ))}
@@ -116,8 +116,8 @@ function PermissionMatrix({ permissions }: { permissions: PermissionKey[] }) {
             aria-label={`${perm.labelAr}: ${granted ? a.staff.permissionGranted : a.staff.permissionDenied}`}
             className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-semibold ${
               granted
-                ? "border-emerald-400/30 bg-emerald-400/10 text-[var(--success)]"
-                : "border-[var(--admin-border)] bg-[var(--fill)] text-[var(--muted)]/50"
+                ? "border-emerald-400/30 bg-emerald-400/10 text-success"
+                : "border-line bg-fill text-[var(--muted)]/50"
             }`}
           >
             {granted ? <CheckIcon size={12} /> : null}
@@ -268,7 +268,7 @@ export function StaffAdminView({ initialStaff }: Props) {
       ) : null}
 
       {staff.length === 0 ? (
-        <p className="admin-card mt-6 p-6 text-sm text-[var(--muted)]">{a.staff.empty}</p>
+        <p className="admin-card mt-6 p-6 text-sm text-muted">{a.staff.empty}</p>
       ) : (
         <>
           <div className="mt-6">
@@ -278,7 +278,7 @@ export function StaffAdminView({ initialStaff }: Props) {
           {/* Desktop / laptop: dense data table with at-a-glance permission matrix */}
           <div className="admin-card mt-4 hidden overflow-hidden lg:block">
             <table className="w-full table-fixed border-collapse text-sm">
-              <thead className="bg-[var(--fill)] text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">
+              <thead className="bg-fill text-[11px] font-semibold uppercase tracking-wide text-muted">
                 <tr>
                   <th className="w-[26%] px-4 py-3 text-start">{a.staff.colEmployee}</th>
                   {PERMISSION_CATALOG.map((perm) => (
@@ -289,7 +289,7 @@ export function StaffAdminView({ initialStaff }: Props) {
                       scope="col"
                     >
                       <span className="block">{perm.shortAr}</span>
-                      <span className="mt-0.5 block text-[9px] font-normal normal-case tracking-normal text-[var(--muted)]">
+                      <span className="mt-0.5 block text-[9px] font-normal normal-case tracking-normal text-muted">
                         {perm.labelAr}
                       </span>
                     </th>
@@ -298,15 +298,15 @@ export function StaffAdminView({ initialStaff }: Props) {
                   <th className="w-[16%] px-4 py-3 text-end">{a.staff.colActions}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[var(--admin-border)]">
+              <tbody className="divide-y divide-line">
                 {staff.map((row) => (
-                  <tr key={row.id} className="transition-colors hover:bg-[var(--fill)]">
+                  <tr key={row.id} className="transition-colors hover:bg-fill">
                     <td className="px-4 py-3 align-middle">
-                      <p className="truncate font-semibold text-[var(--foreground)]">
+                      <p className="truncate font-semibold text-ink">
                         {row.displayName || row.email || a.staff.unnamed}
                       </p>
                       {row.email ? (
-                        <p className="mt-0.5 truncate text-xs text-[var(--muted)]" dir="ltr">
+                        <p className="mt-0.5 truncate text-xs text-muted" dir="ltr">
                           {row.email}
                         </p>
                       ) : null}
@@ -319,8 +319,8 @@ export function StaffAdminView({ initialStaff }: Props) {
                             aria-label={`${perm.labelAr}: ${granted ? a.staff.permissionGranted : a.staff.permissionDenied}`}
                             className={`inline-flex h-7 w-7 items-center justify-center rounded-lg border ${
                               granted
-                                ? "border-emerald-400/30 bg-emerald-400/10 text-[var(--success)]"
-                                : "border-[var(--admin-border)] bg-[var(--fill)] text-[var(--muted)]/40"
+                                ? "border-emerald-400/30 bg-emerald-400/10 text-success"
+                                : "border-line bg-fill text-[var(--muted)]/40"
                             }`}
                           >
                             {granted ? <CheckIcon size={14} /> : <span className="text-xs">—</span>}
@@ -338,7 +338,7 @@ export function StaffAdminView({ initialStaff }: Props) {
                         <button
                           type="button"
                           onClick={() => openEdit(row)}
-                          className="rounded-lg border border-[var(--admin-border-strong)] px-3 py-1.5 text-xs font-semibold transition hover:bg-[var(--fill-strong)]"
+                          className="rounded-lg border border-line-strong px-3 py-1.5 text-xs font-semibold transition hover:bg-fill-strong"
                         >
                           {a.staff.edit}
                         </button>
@@ -346,7 +346,7 @@ export function StaffAdminView({ initialStaff }: Props) {
                           type="button"
                           disabled={pending}
                           onClick={() => onToggleSuspend(row)}
-                          className="rounded-lg border border-[var(--admin-border-strong)] px-3 py-1.5 text-xs font-semibold transition hover:bg-[var(--fill-strong)] disabled:opacity-60"
+                          className="rounded-lg border border-line-strong px-3 py-1.5 text-xs font-semibold transition hover:bg-fill-strong disabled:opacity-60"
                         >
                           {row.isActive ? a.staff.suspend : a.staff.reactivate}
                         </button>
@@ -369,25 +369,25 @@ export function StaffAdminView({ initialStaff }: Props) {
                   <span
                     className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                       row.isActive
-                        ? "border border-emerald-400/30 bg-emerald-400/10 text-[var(--success)]"
-                        : "border border-red-400/30 bg-red-400/10 text-[var(--danger)]"
+                        ? "border border-emerald-400/30 bg-emerald-400/10 text-success"
+                        : "border border-red-400/30 bg-red-400/10 text-danger"
                     }`}
                   >
                     {row.isActive ? a.staff.active : a.staff.suspended}
                   </span>
                 </div>
                 {row.email ? (
-                  <p className="mt-1 truncate text-sm text-[var(--muted)]" dir="ltr">
+                  <p className="mt-1 truncate text-sm text-muted" dir="ltr">
                     {row.email}
                   </p>
                 ) : null}
 
                 <div className="mt-3">
-                  <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--muted)]">
+                  <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted">
                     {a.staff.permissionsTitle}
                   </p>
                   {row.permissions.length === 0 ? (
-                    <span className="text-xs text-[var(--muted)]">{a.staff.noPermissions}</span>
+                    <span className="text-xs text-muted">{a.staff.noPermissions}</span>
                   ) : (
                     <PermissionMatrix permissions={row.permissions} />
                   )}
@@ -434,9 +434,9 @@ export function StaffAdminView({ initialStaff }: Props) {
           <div
             role="dialog"
             aria-modal="true"
-            className="relative z-10 flex max-h-[min(92dvh,900px)] w-full max-w-2xl flex-col rounded-t-2xl border border-[var(--admin-border-strong)] bg-[var(--admin-elevated)] shadow-[0_24px_60px_-24px_rgba(0,0,0,0.85)] sm:max-h-[90vh] sm:rounded-2xl"
+            className="relative z-10 flex max-h-[min(92dvh,900px)] w-full max-w-2xl flex-col rounded-t-2xl border border-line-strong bg-[var(--admin-elevated)] shadow-[0_24px_60px_-24px_rgba(0,0,0,0.85)] sm:max-h-[90vh] sm:rounded-2xl"
           >
-            <div className="border-b border-[var(--admin-border)] px-4 py-4 sm:px-6">
+            <div className="border-b border-line px-4 py-4 sm:px-6">
               <h2 className="text-lg font-bold">
                 {editingRow ? a.staff.editEmployee : a.staff.newEmployee}
               </h2>
@@ -478,7 +478,7 @@ export function StaffAdminView({ initialStaff }: Props) {
                 />
               </div>
               {editingId ? (
-                <label className="flex min-h-[44px] cursor-pointer items-center gap-3 rounded-xl border border-[var(--admin-border-strong)] px-3 py-2">
+                <label className="flex min-h-[44px] cursor-pointer items-center gap-3 rounded-xl border border-line-strong px-3 py-2">
                   <input
                     type="checkbox"
                     className="h-4 w-4 accent-[var(--accent)]"
@@ -496,8 +496,8 @@ export function StaffAdminView({ initialStaff }: Props) {
                 />
               </div>
             </div>
-            <div className="flex flex-col-reverse gap-2 border-t border-[var(--admin-border)] px-4 py-4 sm:flex-row sm:justify-end sm:px-6">
-              <button type="button" onClick={closeForm} className="min-h-[44px] rounded-xl border border-[var(--admin-border-strong)] px-4 py-2 text-sm font-semibold">
+            <div className="flex flex-col-reverse gap-2 border-t border-line px-4 py-4 sm:flex-row sm:justify-end sm:px-6">
+              <button type="button" onClick={closeForm} className="min-h-[44px] rounded-xl border border-line-strong px-4 py-2 text-sm font-semibold">
                 {a.staff.cancel}
               </button>
               <button

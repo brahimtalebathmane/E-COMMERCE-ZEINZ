@@ -71,15 +71,15 @@ export function AgentAccountView({
       <AdminCard>
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
-            <p className="text-xs font-semibold text-[var(--muted)]">{t.balanceAllTime}</p>
+            <p className="text-xs font-semibold text-muted">{t.balanceAllTime}</p>
             <BalanceFigure balance={b.balance} size="xl" />
           </div>
           <div className="min-w-0 text-end">
-            <p className="text-xs font-semibold text-[var(--muted)]">{t.cashHeld}</p>
-            <p className={`text-lg font-bold tabular-nums ${b.cashHeld > 0 ? "text-[var(--warning)]" : ""}`} dir="ltr">
+            <p className="text-xs font-semibold text-muted">{t.cashHeld}</p>
+            <p className={`text-lg font-bold tabular-nums ${b.cashHeld > 0 ? "text-warning" : ""}`} dir="ltr">
               {mru(b.cashHeld)}
             </p>
-            <p className="text-xs text-[var(--muted)]">{t.cashHeldInDebit.replace("{count}", String(b.cashOrders))}</p>
+            <p className="text-xs text-muted">{t.cashHeldInDebit.replace("{count}", String(b.cashOrders))}</p>
           </div>
         </div>
 
@@ -91,26 +91,26 @@ export function AgentAccountView({
           <button type="submit" className="admin-btn-primary flex-1 sm:flex-none">
             {t.apply}
           </button>
-          <Link href={base} aria-current={month ? undefined : "page"} className={`flex-1 sm:flex-none ${month ? "admin-btn-ghost" : "admin-btn-ghost font-bold text-[var(--accent)]"}`}>
+          <Link href={base} aria-current={month ? undefined : "page"} className={`flex-1 sm:flex-none ${month ? "admin-btn-ghost" : "admin-btn-ghost font-bold text-brand"}`}>
             {t.periodAll}
           </Link>
         </form>
 
         <dl className="mt-4 grid grid-cols-2 gap-2 text-center sm:grid-cols-3">
-          <div className="rounded-xl border border-[var(--admin-border)] p-2.5">
-            <dt className="text-xs text-[var(--muted)]">{t.colFor}</dt>
-            <dd className="break-words font-bold tabular-nums text-[var(--success)]" dir="ltr">
+          <div className="rounded-xl border border-line p-2.5">
+            <dt className="text-xs text-muted">{t.colFor}</dt>
+            <dd className="break-words font-bold tabular-nums text-success" dir="ltr">
               {mru(periodCredit)}
             </dd>
           </div>
-          <div className="rounded-xl border border-[var(--admin-border)] p-2.5">
-            <dt className="text-xs text-[var(--muted)]">{t.colOn}</dt>
-            <dd className="break-words font-bold tabular-nums text-[var(--danger)]" dir="ltr">
+          <div className="rounded-xl border border-line p-2.5">
+            <dt className="text-xs text-muted">{t.colOn}</dt>
+            <dd className="break-words font-bold tabular-nums text-danger" dir="ltr">
               {mru(periodDebit)}
             </dd>
           </div>
-          <div className="col-span-2 rounded-xl border border-[var(--admin-border)] p-2.5 sm:col-span-1">
-            <dt className="text-xs text-[var(--muted)]">{t.remaining}</dt>
+          <div className="col-span-2 rounded-xl border border-line p-2.5 sm:col-span-1">
+            <dt className="text-xs text-muted">{t.remaining}</dt>
             <dd className={`break-words font-bold tabular-nums ${balanceLabel(periodCredit - periodDebit).tone}`} dir="ltr">
               {mru(periodCredit - periodDebit)}
             </dd>
@@ -136,21 +136,21 @@ export function AgentAccountView({
 
       {missing.length > 0 ? (
         <AdminCard title={`${t.missingTitle} (${missing.length})`}>
-          <p className="text-xs text-[var(--muted)]">{t.missingHint}</p>
-          <ul className="mt-3 divide-y divide-[var(--admin-border)]">
+          <p className="text-xs text-muted">{t.missingHint}</p>
+          <ul className="mt-3 divide-y divide-line">
             {missing.map((o) => (
               <MissingFeeRow key={o.orderId} order={o} defaultFee={b.defaultFee} canManage={canManage} />
             ))}
           </ul>
-          {b.defaultFee == null ? <p className="mt-2 text-xs text-[var(--muted)]">{t.noDefaultFee}</p> : null}
+          {b.defaultFee == null ? <p className="mt-2 text-xs text-muted">{t.noDefaultFee}</p> : null}
         </AdminCard>
       ) : null}
 
       <AdminCard title={t.statement} noPadding>
         {lines.length === 0 && statement.length <= 1 && !statement.some((l) => l.balance !== 0) ? (
-          <p className="p-4 text-sm text-[var(--muted)]">{t.statementEmpty}</p>
+          <p className="p-4 text-sm text-muted">{t.statementEmpty}</p>
         ) : (
-          <ul className="divide-y divide-[var(--admin-border)]">
+          <ul className="divide-y divide-line">
             {newestFirst.map((line) => (
               <StatementRow
                 key={`${line.entryType}-${line.transactionId ?? line.orderId ?? "opening"}`}
@@ -187,19 +187,19 @@ function StatementRow({ line, onOpenTx }: { line: AgentStatementLine; onOpenTx: 
           {station}
           {line.feeMissing ? ` · ${t.noFee}` : ""}
         </span>
-        <span className="block break-words text-xs text-[var(--muted)]">
+        <span className="block break-words text-xs text-muted">
           {formatDateAr(line.occurredOn)}
           {line.accountName ? ` · ${line.accountName}` : ""}
         </span>
       </span>
       <span className="shrink-0 space-y-0.5 text-end">
         {line.credit ? (
-          <span className="block text-sm font-bold tabular-nums text-[var(--success)]" dir="ltr">
+          <span className="block text-sm font-bold tabular-nums text-success" dir="ltr">
             {t.colFor} {mru(line.credit)}
           </span>
         ) : null}
         {line.debit ? (
-          <span className={`block text-sm font-bold tabular-nums ${line.debit > 0 ? "text-[var(--danger)]" : "text-[var(--success)]"}`} dir="ltr">
+          <span className={`block text-sm font-bold tabular-nums ${line.debit > 0 ? "text-danger" : "text-success"}`} dir="ltr">
             {t.colOn} {mru(line.debit)}
           </span>
         ) : null}
@@ -254,7 +254,7 @@ function MissingFeeRow({ order: o, defaultFee, canManage }: { order: UnsettledOr
     <li className="flex flex-wrap items-center gap-2 py-2 text-sm">
       <span className="min-w-0 flex-1 basis-full break-words sm:basis-auto">
         <span className="font-semibold">{o.productName}</span>{" "}
-        <span className="text-xs text-[var(--muted)]">
+        <span className="text-xs text-muted">
           {o.customerName ?? "—"} · {formatDateAr(o.shippedAt ?? o.orderedAt)}
           {o.stationFee > 0 ? ` · ${t.station.replace("{amount}", mru(o.stationFee))}` : ""}
         </span>
@@ -350,7 +350,7 @@ function EntryDialog({
       closeLabel={t.cancel}
       footer={
         <div className="space-y-2">
-          {overpay ? <p className="text-sm font-semibold text-[var(--danger)]">{t.overpay.replace("{amount}", mru(-after))}</p> : null}
+          {overpay ? <p className="text-sm font-semibold text-danger">{t.overpay.replace("{amount}", mru(-after))}</p> : null}
           <AdminSheetActions>
             <AdminButton variant="ghost" disabled={busy} onClick={onClose}>
               {t.cancel}
@@ -367,9 +367,9 @@ function EntryDialog({
         </div>
       }
     >
-      <div className="rounded-xl border border-[var(--admin-border)] p-3">
+      <div className="rounded-xl border border-line p-3">
         <p className="break-words text-sm font-semibold">{b.name}</p>
-        <p className="mt-2 text-xs font-semibold text-[var(--muted)]">{t.dueNow}</p>
+        <p className="mt-2 text-xs font-semibold text-muted">{t.dueNow}</p>
         <BalanceFigure balance={b.balance} size="xl" />
       </div>
       <AdminInput
@@ -401,7 +401,7 @@ function EntryDialog({
       </AdminSelect>
       <AdminInput label={t.date} type="date" dir="ltr" max={today} value={occurredOn} disabled={busy} onChange={(e) => setOccurredOn(e.target.value)} />
       <AdminInput label={t.note} value={note} disabled={busy} onChange={(e) => setNote(e.target.value)} />
-      <p className="break-words rounded-xl border border-[var(--admin-border)] p-3 text-sm">
+      <p className="break-words rounded-xl border border-line p-3 text-sm">
         {t.nowAfter.replace("{now}", mru(b.balance)).replace("{after}", mru(after))}{" "}
         <span className={`text-xs font-semibold ${balanceLabel(after).tone}`}>({balanceLabel(after).label})</span>
       </p>

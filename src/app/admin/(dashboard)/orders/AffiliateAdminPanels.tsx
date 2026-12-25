@@ -87,7 +87,7 @@ function AwaitingCostRow({ order }: { order: AdminOrderRow }) {
   }
 
   return (
-    <div className="flex flex-col gap-2 rounded-lg border border-[var(--admin-border)] p-3 sm:flex-row sm:items-center sm:justify-between">
+    <div className="flex flex-col gap-2 rounded-lg border border-line p-3 sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0">
         <p className="truncate text-sm font-semibold text-[var(--admin-foreground)]">
           {order.products?.name_ar ?? "—"} — {order.customer_name ?? "—"}
@@ -133,7 +133,7 @@ function SheetFailureRowItem({ row }: { row: SheetFailureRow }) {
   }
 
   return (
-    <div className="flex flex-col gap-2 rounded-lg border border-[var(--admin-border)] p-3 sm:flex-row sm:items-center sm:justify-between">
+    <div className="flex flex-col gap-2 rounded-lg border border-line p-3 sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0">
         <p className="truncate text-sm font-semibold text-[var(--admin-foreground)]">
           {row.productName} — {row.customerName ?? "—"}

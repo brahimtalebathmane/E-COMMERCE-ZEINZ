@@ -18,9 +18,9 @@ import type { AffiliateAnalyticsData, LinkedCampaign } from "./data";
 import { CampaignManager } from "./charts-lazy";
 
 function profitToneClass(value: number): string {
-  if (value > 0) return "text-[var(--success)]";
-  if (value < 0) return "text-[var(--danger)]";
-  return "text-[var(--foreground)]";
+  if (value > 0) return "text-success";
+  if (value < 0) return "text-danger";
+  return "text-ink";
 }
 
 function formatPercent(pct: number): string {
@@ -111,20 +111,20 @@ export function AffiliateAnalyticsSection({
 
   return (
     <section className="admin-card overflow-hidden">
-      <div className="border-b border-[var(--admin-border)] px-4 py-4 sm:px-5">
-        <h2 className="text-base font-semibold text-[var(--foreground)]">
+      <div className="border-b border-line px-4 py-4 sm:px-5">
+        <h2 className="text-base font-semibold text-ink">
           أرباح المنتجات التابعة (COD Partner)
         </h2>
-        <p className="mt-1 text-xs text-[var(--muted)]">
+        <p className="mt-1 text-xs text-muted">
           كل عملة منفصلة تماماً عن غيرها ولا تُجمع مع أرباح المنتجات المملوكة (MRU).
         </p>
       </div>
 
-      <div className="divide-y divide-[var(--admin-border)]">
+      <div className="divide-y divide-line">
         {groups.map((group) => (
           <div key={group.currency} className="p-4 sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h3 className="text-sm font-bold text-[var(--foreground)]" dir="ltr">
+              <h3 className="text-sm font-bold text-ink" dir="ltr">
                 {group.currency}
               </h3>
               <span
@@ -150,13 +150,13 @@ export function AffiliateAnalyticsSection({
                     className={`rounded-xl border p-3 ${
                       row.adSpendUnavailable
                         ? "border-amber-400/30 bg-amber-400/5"
-                        : "border-[var(--admin-border)]"
+                        : "border-line"
                     }`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-semibold text-[var(--foreground)]">{row.name}</span>
+                      <span className="font-semibold text-ink">{row.name}</span>
                       <span
-                        className={`font-bold ${row.adSpendUnavailable ? "text-[var(--warning)]" : profitToneClass(profit)}`}
+                        className={`font-bold ${row.adSpendUnavailable ? "text-warning" : profitToneClass(profit)}`}
                         dir="ltr"
                       >
                         {row.adSpendUnavailable ? "غير متاح" : formatMoney(profit, row.currency)}
@@ -191,7 +191,7 @@ export function AffiliateAnalyticsSection({
                       ) : null}
                     </dl>
                     {row.adSpendUnavailable ? (
-                      <p className="mt-2 text-[11px] text-[var(--warning)]">
+                      <p className="mt-2 text-[11px] text-warning">
                         لا يوجد سعر صرف لعملة {row.currency || "هذا المنتج"} في currency_rates — تم استبعاد هذا الصف من إجمالي المجموعة.
                       </p>
                     ) : null}
@@ -213,7 +213,7 @@ export function AffiliateAnalyticsSection({
                         onClick={() =>
                           setExpandedCampaigns((cur) => (cur === row.productId ? null : row.productId))
                         }
-                        className="text-xs font-semibold text-[var(--accent)] underline-offset-2 hover:underline"
+                        className="text-xs font-semibold text-brand underline-offset-2 hover:underline"
                       >
                         {a.analytics.manageCampaigns} ({(campaignsByProduct.get(row.productId) ?? []).length})
                       </button>
@@ -239,11 +239,11 @@ export function AffiliateAnalyticsSection({
 function Stat({ label, value, muted }: { label: string; value: string; muted?: boolean }) {
   return (
     <div className="flex flex-col gap-0.5">
-      <dt className="text-[10px] font-semibold uppercase tracking-wide text-[var(--muted)]">
+      <dt className="text-[10px] font-semibold uppercase tracking-wide text-muted">
         {label}
       </dt>
       <dd
-        className={`tabular-nums ${muted ? "text-[var(--muted)]" : "text-[var(--foreground)]"}`}
+        className={`tabular-nums ${muted ? "text-muted" : "text-ink"}`}
         dir="ltr"
       >
         {value}

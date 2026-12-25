@@ -66,16 +66,16 @@ function UsageVideo({ row }: { row: BotProductRow }) {
   return (
     <div className="space-y-1 rounded-xl border border-[var(--border)] p-3 text-sm">
       <p className="font-semibold">فيديو طريقة الاستخدام</p>
-      <p className="text-xs text-[var(--muted)]">
+      <p className="text-xs text-muted">
         MP4 حتى 16 ميغابايت. يُرسل قبل ملخص الطلب، وعند طلب الزبون فيديو، فقط عند تفعيل مفتاح «فيديو طريقة الاستخدام» في الأتمتة.
       </p>
       {row.usage_video_url ? (
         <div className="flex flex-wrap items-center gap-3">
-          <a href={row.usage_video_url} target="_blank" rel="noreferrer" className="text-[var(--accent)] underline">
+          <a href={row.usage_video_url} target="_blank" rel="noreferrer" className="text-brand underline">
             مشاهدة الفيديو
           </a>
-          {row.usage_video_bytes ? <span className="text-xs text-[var(--muted)]">{(Number(row.usage_video_bytes) / 1024 / 1024).toFixed(1)} ميغابايت</span> : null}
-          <button type="button" onClick={remove} disabled={busy} className="text-xs text-[var(--danger)] underline">
+          {row.usage_video_bytes ? <span className="text-xs text-muted">{(Number(row.usage_video_bytes) / 1024 / 1024).toFixed(1)} ميغابايت</span> : null}
+          <button type="button" onClick={remove} disabled={busy} className="text-xs text-danger underline">
             حذف
           </button>
         </div>
@@ -91,7 +91,7 @@ function UsageVideo({ row }: { row: BotProductRow }) {
         }}
         className="block text-xs"
       />
-      {msg ? <p className={`text-xs ${msg.ok ? "text-[var(--muted)]" : "text-[var(--danger)]"}`}>{msg.text}</p> : null}
+      {msg ? <p className={`text-xs ${msg.ok ? "text-muted" : "text-danger"}`}>{msg.text}</p> : null}
     </div>
   );
 }
@@ -136,7 +136,7 @@ function ProductCard({ row }: { row: BotProductRow }) {
   return (
     <AdminCard>
       <div className="flex flex-col gap-4 sm:flex-row">
-        <div className="h-24 w-24 shrink-0 overflow-hidden rounded-xl bg-[var(--fill)]">
+        <div className="h-24 w-24 shrink-0 overflow-hidden rounded-xl bg-fill">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           {shownImage ? <img src={shownImage} alt="" className="h-full w-full object-cover" /> : null}
         </div>
@@ -145,14 +145,14 @@ function ProductCard({ row }: { row: BotProductRow }) {
             <h3 className="font-semibold">{row.name_ar}</h3>
             <span className="text-sm">
               {price} {row.currency}
-              {oldPrice ? <span className="ms-1 text-[var(--muted)] line-through">{oldPrice}</span> : null}
+              {oldPrice ? <span className="ms-1 text-muted line-through">{oldPrice}</span> : null}
             </span>
             <AdminBadge size="sm" hue={enabled ? "emerald" : "slate"}>{enabled ? "يعرضه البوت" : "لا يعرضه البوت"}</AdminBadge>
-            <Link href={`/admin/products/${row.id}/edit`} className="text-sm text-[var(--accent)] underline">
+            <Link href={`/admin/products/${row.id}/edit`} className="text-sm text-brand underline">
               تعديل المنتج
             </Link>
           </div>
-          {row.description_ar ? <p className="line-clamp-2 text-sm text-[var(--muted)]">{row.description_ar}</p> : null}
+          {row.description_ar ? <p className="line-clamp-2 text-sm text-muted">{row.description_ar}</p> : null}
           <label className="flex items-center gap-2 text-sm font-semibold">
             <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
             يمكن للبوت عرض هذا المنتج وبيعه
@@ -185,7 +185,7 @@ function ProductCard({ row }: { row: BotProductRow }) {
             <AdminButton onClick={save} disabled={pending || (!dirty && !lastDirty)}>
               {pending ? "جارٍ الحفظ…" : "حفظ"}
             </AdminButton>
-            {msg ? <span className={`text-sm ${msg.ok ? "text-[var(--muted)]" : "text-[var(--danger)]"}`}>{msg.text}</span> : null}
+            {msg ? <span className={`text-sm ${msg.ok ? "text-muted" : "text-danger"}`}>{msg.text}</span> : null}
           </div>
         </div>
       </div>
@@ -200,7 +200,7 @@ export function BotProductsView({ rows }: { rows: BotProductRow[] }) {
   const enabled = rows.filter((r) => r.bot_enabled).length;
   return (
     <div className="space-y-4">
-      <p className="text-sm text-[var(--muted)]">
+      <p className="text-sm text-muted">
         {enabled} من {rows.length} منتجات يعرضها البوت.
       </p>
       {rows.map((row) => (

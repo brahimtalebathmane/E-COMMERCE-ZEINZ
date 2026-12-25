@@ -93,7 +93,7 @@ export default async function OwnerAuditPage({
       {(data?.length ?? 0) > LIMIT ? <p className="admin-alert-warn">{t.auditTruncated}</p> : null}
 
       {rows.length === 0 ? (
-        <p className="text-[15px] text-[var(--muted)]">{t.auditEmpty}</p>
+        <p className="text-[15px] text-muted">{t.auditEmpty}</p>
       ) : (
         <ul className="space-y-3">
           {rows.map((r) => {
@@ -108,20 +108,20 @@ export default async function OwnerAuditPage({
                   <span className="text-[15px] font-semibold">
                     {t.auditEntities[r.entity as keyof typeof t.auditEntities] ?? r.entity}
                   </span>
-                  <span className="font-mono text-[13px] text-[var(--muted)]" dir="ltr">
+                  <span className="font-mono text-[13px] text-muted" dir="ltr">
                     #{String(r.entity_id).slice(0, 8)}
                   </span>
                 </div>
-                <p className="text-[13px] text-[var(--muted)]">
+                <p className="text-[13px] text-muted">
                   {formatDateTimeAr(String(r.created_at))} · {r.actor ? names.get(r.actor) || "—" : "—"}
                   {r.reason ? ` · ${r.reason}` : ""}
                 </p>
                 {changes.length > 0 ? (
-                  <ul className="divide-y divide-[var(--admin-border)] overflow-hidden rounded-[10px] bg-[var(--fill)] text-[13px]">
+                  <ul className="divide-y divide-line overflow-hidden rounded-[10px] bg-fill text-[13px]">
                     {changes.slice(0, 12).map((c) => (
                       <li key={c.key} className="flex flex-wrap items-center gap-2 px-3 py-2" dir="ltr">
-                        <span className="font-mono text-[var(--muted)]">{c.key}</span>
-                        <span className="text-[var(--muted)] line-through">{c.from}</span>
+                        <span className="font-mono text-muted">{c.key}</span>
+                        <span className="text-muted line-through">{c.from}</span>
                         <span aria-hidden>→</span>
                         <span className="font-semibold">{c.to}</span>
                       </li>

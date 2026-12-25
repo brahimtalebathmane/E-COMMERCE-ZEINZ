@@ -35,7 +35,7 @@ export default async function OwnerRestockEditPage({ params }: { params: Promise
 
   return (
     <div className="space-y-5">
-      <Link href="/admin/inventory" className="inline-flex min-h-[44px] items-center text-[15px] font-semibold text-[var(--accent)]">
+      <Link href="/admin/inventory" className="inline-flex min-h-[44px] items-center text-[15px] font-semibold text-brand">
         {a.inventory.backToInventory}
       </Link>
       <AdminPageHeader title={a.owner.editRestockTitle} />

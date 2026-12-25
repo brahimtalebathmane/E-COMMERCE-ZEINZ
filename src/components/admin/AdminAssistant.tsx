@@ -156,11 +156,11 @@ export function AdminAssistant() {
         onClick={() => setOpen(false)}
         className="absolute inset-0 bg-[var(--overlay)]"
       />
-      <div className="relative flex h-full w-full max-w-md flex-col border-e border-[var(--admin-border)] bg-[var(--admin-elevated)] shadow-[var(--admin-shadow-lg)]">
+      <div className="relative flex h-full w-full max-w-md flex-col border-e border-line bg-[var(--admin-elevated)] shadow-[var(--admin-shadow-lg)]">
         <header className="admin-glass flex items-center justify-between gap-3 border-b px-4 py-3.5">
           <div className="min-w-0">
-            <p className="truncate text-sm font-bold text-[var(--foreground)]">{a.assistant.title}</p>
-            <p className="truncate text-xs text-[var(--muted)]">
+            <p className="truncate text-sm font-bold text-ink">{a.assistant.title}</p>
+            <p className="truncate text-xs text-muted">
               {a.assistant.subtitle}
             </p>
           </div>
@@ -177,7 +177,7 @@ export function AdminAssistant() {
               type="button"
               onClick={() => setOpen(false)}
               aria-label={a.assistant.close}
-              className="inline-flex h-11 w-11 touch-manipulation items-center justify-center rounded-xl border border-[var(--admin-border-strong)] text-[var(--muted)] transition hover:text-[var(--foreground)]"
+              className="inline-flex h-11 w-11 touch-manipulation items-center justify-center rounded-xl border border-line-strong text-muted transition hover:text-ink"
             >
               <CloseIcon size={18} />
             </button>
@@ -190,8 +190,8 @@ export function AdminAssistant() {
         >
           {messages.length === 0 ? (
             <div className="admin-card p-4 text-sm">
-              <p className="font-semibold text-[var(--foreground)]">{a.assistant.emptyTitle}</p>
-              <p className="mt-2 text-xs leading-relaxed text-[var(--muted)]">
+              <p className="font-semibold text-ink">{a.assistant.emptyTitle}</p>
+              <p className="mt-2 text-xs leading-relaxed text-muted">
                 {a.assistant.emptyBody}
               </p>
             </div>
@@ -201,10 +201,10 @@ export function AdminAssistant() {
                 key={m.id}
                 className={
                   m.role === "user"
-                    ? "ms-auto max-w-[85%] rounded-2xl rounded-se-sm bg-[var(--accent)] px-4 py-2.5 text-sm text-white shadow-[0_6px_16px_-8px_rgba(34,197,94,0.6)]"
+                    ? "ms-auto max-w-[85%] rounded-2xl rounded-se-sm bg-brand px-4 py-2.5 text-sm text-white shadow-[0_6px_16px_-8px_rgba(34,197,94,0.6)]"
                     : m.role === "error"
-                      ? "me-auto max-w-[90%] rounded-2xl border border-red-400/35 bg-red-400/10 px-4 py-2.5 text-sm text-[var(--danger)]"
-                      : "me-auto max-w-[90%] rounded-2xl rounded-ss-sm border border-[var(--admin-border-strong)] bg-[var(--admin-surface)] px-4 py-2.5 text-sm"
+                      ? "me-auto max-w-[90%] rounded-2xl border border-red-400/35 bg-red-400/10 px-4 py-2.5 text-sm text-danger"
+                      : "me-auto max-w-[90%] rounded-2xl rounded-ss-sm border border-line-strong bg-[var(--admin-surface)] px-4 py-2.5 text-sm"
                 }
               >
                 <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide opacity-60">
@@ -217,13 +217,13 @@ export function AdminAssistant() {
             ))
           )}
           {sending && (
-            <div className="me-auto max-w-[90%] rounded-2xl border border-[var(--admin-border-strong)] bg-[var(--admin-surface)] px-4 py-2.5 text-sm text-[var(--muted)]">
+            <div className="me-auto max-w-[90%] rounded-2xl border border-line-strong bg-[var(--admin-surface)] px-4 py-2.5 text-sm text-muted">
               {a.assistant.sending}
             </div>
           )}
         </div>
 
-        <div className="border-t border-[var(--admin-border)] p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <div className="border-t border-line p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <div className="flex items-end gap-2">
             <textarea
               value={input}

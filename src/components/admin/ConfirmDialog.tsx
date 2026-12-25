@@ -65,12 +65,12 @@ export function ConfirmDialog({
         role="alertdialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="relative z-10 w-full max-w-sm rounded-2xl border border-[var(--admin-border-strong)] bg-[var(--admin-elevated)] p-5 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.85)]"
+        className="relative z-10 w-full max-w-sm rounded-2xl border border-line-strong bg-[var(--admin-elevated)] p-5 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.85)]"
       >
-        <h2 id={titleId} className="text-base font-semibold text-[var(--foreground)]">
+        <h2 id={titleId} className="text-base font-semibold text-ink">
           {title}
         </h2>
-        <p className="mt-2 text-sm leading-relaxed text-[var(--muted)]">{message}</p>
+        <p className="mt-2 text-sm leading-relaxed text-muted">{message}</p>
         <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <AdminButton type="button" variant="ghost" className="sm:w-auto" onClick={onCancel}>
             {cancelLabel}

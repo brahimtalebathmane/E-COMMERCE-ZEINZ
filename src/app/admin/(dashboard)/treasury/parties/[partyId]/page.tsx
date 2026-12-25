@@ -65,7 +65,7 @@ export default async function TreasuryPartyPage({
         <Link
           href={`/admin/treasury/parties/${partyId}`}
           aria-current={period ? undefined : "page"}
-          className={`flex-1 sm:flex-none ${period ? "admin-btn-ghost" : "admin-btn-ghost font-bold text-[var(--accent)]"}`}
+          className={`flex-1 sm:flex-none ${period ? "admin-btn-ghost" : "admin-btn-ghost font-bold text-brand"}`}
         >
           {a.treasury.agentBalance.allPeriods}
         </Link>
@@ -75,13 +75,13 @@ export default async function TreasuryPartyPage({
         noPadding
         title={a.treasury.nav.transactions}
         action={
-          <span className={`text-sm font-bold tabular-nums ${net < 0 ? "text-[var(--danger)]" : "text-[var(--success)]"}`} dir="ltr">
+          <span className={`text-sm font-bold tabular-nums ${net < 0 ? "text-danger" : "text-success"}`} dir="ltr">
             {formatMoney(net, "MRU")}
           </span>
         }
       >
         {transactions.rows.length === 0 ? (
-          <p className="p-4 text-sm text-[var(--muted)]">{a.treasury.statementEmpty}</p>
+          <p className="p-4 text-sm text-muted">{a.treasury.statementEmpty}</p>
         ) : (
           <TransactionsTable
             rows={transactions.rows}
@@ -91,7 +91,7 @@ export default async function TreasuryPartyPage({
         )}
         {transactions.count > transactions.rows.length ? (
           <div className="p-4 text-center">
-            <Link href={allHref} className="inline-flex min-h-[44px] items-center text-[15px] font-semibold text-[var(--accent)]">
+            <Link href={allHref} className="inline-flex min-h-[44px] items-center text-[15px] font-semibold text-brand">
               {a.treasury.viewAll} ({transactions.count})
             </Link>
           </div>

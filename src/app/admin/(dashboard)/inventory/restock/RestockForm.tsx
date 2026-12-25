@@ -102,12 +102,12 @@ export function RestockForm({
     <div className="space-y-5">
       {suggestions && suggestions.length > 0 ? (
         <AdminCard title={a.inventory.costSuggestionsTitle}>
-          <p className="text-xs text-[var(--muted)]">{a.inventory.costSuggestionsBody}</p>
+          <p className="text-xs text-muted">{a.inventory.costSuggestionsBody}</p>
           <ul className="mt-3 space-y-2">
             {suggestions.map((s) => (
               <li key={s.productId} className="flex flex-wrap items-center justify-between gap-2 text-sm">
                 <span className="font-semibold">{s.name}</span>
-                <span className="text-xs text-[var(--muted)]" dir="ltr">
+                <span className="text-xs text-muted" dir="ltr">
                   {a.inventory.costCurrent}: {s.currentCost == null ? a.inventory.costNone : formatMoney(s.currentCost, "MRU")} →{" "}
                   {a.inventory.costSuggested}: {formatMoney(s.suggestedCost, "MRU")}
                 </span>
@@ -168,7 +168,7 @@ export function RestockForm({
             const position = selectedLines.indexOf(line);
             const landedForLine = valid && position >= 0 ? landed[position] : null;
             return (
-              <li key={line.key} className="grid gap-2 rounded-xl border border-[var(--admin-border)] p-3 sm:grid-cols-[2fr_1fr_1fr_auto] sm:items-end">
+              <li key={line.key} className="grid gap-2 rounded-xl border border-line p-3 sm:grid-cols-[2fr_1fr_1fr_auto] sm:items-end">
                 <AdminSelect
                   label={a.inventory.restockProduct}
                   value={line.productId}
@@ -229,7 +229,7 @@ export function RestockForm({
           </AdminButton>
         </div>
 
-        <div className="mt-5 flex flex-col gap-3 border-t border-[var(--admin-border)] pt-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="mt-5 flex flex-col gap-3 border-t border-line pt-4 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-sm">
             {a.inventory.restockTotal}: <span className="font-bold" dir="ltr">{formatMoney(invoiceTotal, "MRU")}</span>
           </p>

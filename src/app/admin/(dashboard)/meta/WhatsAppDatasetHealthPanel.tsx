@@ -19,7 +19,7 @@ function PanelError({ label, error }: { label: string; error: unknown }) {
   const message = error instanceof Error ? error.message : String(error);
   return (
     <section className="rounded-xl border border-red-400/30 bg-red-400/5 p-4 sm:p-5">
-      <p className="text-sm text-[var(--danger)]">
+      <p className="text-sm text-danger">
         {label} {message}
       </p>
     </section>

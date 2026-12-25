@@ -63,7 +63,7 @@ export function RetryFallbacksButton() {
         {count !== null ? ` (${count})` : ""}
       </button>
       {message ? (
-        <span className={`text-sm ${message.ok ? "text-[var(--muted)]" : "text-[var(--danger)]"}`}>{message.text}</span>
+        <span className={`text-sm ${message.ok ? "text-muted" : "text-danger"}`}>{message.text}</span>
       ) : null}
       <ConfirmDialog
         open={asking}

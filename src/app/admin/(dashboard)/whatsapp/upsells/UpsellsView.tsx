@@ -127,7 +127,7 @@ function OfferForm({
         <div className="space-y-2">
           <span className="text-sm font-semibold">الصورة</span>
           <div className="flex flex-wrap items-center gap-3">
-            <div className="h-20 w-20 shrink-0 overflow-hidden rounded-xl bg-[var(--fill)]">
+            <div className="h-20 w-20 shrink-0 overflow-hidden rounded-xl bg-fill">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               {shownImage ? <img src={shownImage} alt="" className="h-full w-full object-cover" /> : null}
             </div>
@@ -151,7 +151,7 @@ function OfferForm({
               </AdminButton>
             ) : null}
           </div>
-          <p className="text-xs text-[var(--muted)]">بدون صورة مرفوعة يرسل البوت صورة المنتج المعروض.</p>
+          <p className="text-xs text-muted">بدون صورة مرفوعة يرسل البوت صورة المنتج المعروض.</p>
         </div>
         <fieldset className="space-y-2">
           <legend className="text-sm font-semibold">يُرسل العرض بعد طلب أحد هذه المنتجات</legend>
@@ -160,11 +160,11 @@ function OfferForm({
               <label key={p.id} className="flex items-center gap-2 text-sm">
                 <input type="checkbox" checked={d.triggerProductIds.includes(p.id)} onChange={() => toggleTrigger(p.id)} />
                 {p.name_ar}
-                {p.id === d.offerProductId ? <span className="text-xs text-[var(--muted)]">(المنتج المعروض نفسه)</span> : null}
+                {p.id === d.offerProductId ? <span className="text-xs text-muted">(المنتج المعروض نفسه)</span> : null}
               </label>
             ))}
           </div>
-          <p className="text-xs text-[var(--muted)]">عرض قطعة إضافية: يُرسل فقط لمن طلب قطعة واحدة</p>
+          <p className="text-xs text-muted">عرض قطعة إضافية: يُرسل فقط لمن طلب قطعة واحدة</p>
         </fieldset>
         <label className="flex items-center gap-2 text-sm font-semibold">
           <input type="checkbox" checked={d.isActive} onChange={(e) => set("isActive", e.target.checked)} />
@@ -177,7 +177,7 @@ function OfferForm({
           <AdminButton variant="ghost" onClick={onDone} disabled={pending}>
             إلغاء
           </AdminButton>
-          {msg ? <span className={`text-sm ${msg.ok ? "text-[var(--muted)]" : "text-[var(--danger)]"}`}>{msg.text}</span> : null}
+          {msg ? <span className={`text-sm ${msg.ok ? "text-muted" : "text-danger"}`}>{msg.text}</span> : null}
         </div>
       </div>
     </AdminCard>
@@ -204,7 +204,7 @@ function OfferCard({ offer, products, onEdit }: { offer: UpsellOfferView; produc
   return (
     <AdminCard>
       <div className="flex flex-col gap-4 sm:flex-row">
-        <div className="h-24 w-24 shrink-0 overflow-hidden rounded-xl bg-[var(--fill)]">
+        <div className="h-24 w-24 shrink-0 overflow-hidden rounded-xl bg-fill">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           {image ? <img src={image} alt="" className="h-full w-full object-cover" /> : null}
         </div>
@@ -217,13 +217,13 @@ function OfferCard({ offer, products, onEdit }: { offer: UpsellOfferView; produc
             {name(offer.offer_product_id)}
             {price !== null ? ` — ${price} ${product?.currency ?? "MRU"}` : ""}
             {offer.special_price !== null && product && product.price > offer.special_price ? (
-              <span className="ms-1 text-[var(--muted)] line-through">{product.price}</span>
+              <span className="ms-1 text-muted line-through">{product.price}</span>
             ) : null}
           </p>
-          <p className="whitespace-pre-line text-sm text-[var(--muted)]">{offer.message}</p>
-          <p className="text-xs text-[var(--muted)]">بعد طلب: {offer.trigger_product_ids.map(name).join("، ")}</p>
+          <p className="whitespace-pre-line text-sm text-muted">{offer.message}</p>
+          <p className="text-xs text-muted">بعد طلب: {offer.trigger_product_ids.map(name).join("، ")}</p>
           {offer.trigger_product_ids.includes(offer.offer_product_id) ? (
-            <p className="text-xs text-[var(--muted)]">عرض قطعة إضافية: يُرسل فقط لمن طلب قطعة واحدة</p>
+            <p className="text-xs text-muted">عرض قطعة إضافية: يُرسل فقط لمن طلب قطعة واحدة</p>
           ) : null}
           <div className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-5">
             <Stat label="أُرسل" value={s.sent} />
@@ -248,7 +248,7 @@ function OfferCard({ offer, products, onEdit }: { offer: UpsellOfferView; produc
             >
               حذف
             </AdminButton>
-            {err ? <span className="text-sm text-[var(--danger)]">{err}</span> : null}
+            {err ? <span className="text-sm text-danger">{err}</span> : null}
           </div>
         </div>
       </div>
@@ -258,8 +258,8 @@ function OfferCard({ offer, products, onEdit }: { offer: UpsellOfferView; produc
 
 function Stat({ label, value }: { label: string; value: string | number }) {
   return (
-    <div className="rounded-xl bg-[var(--fill)] px-3 py-2">
-      <div className="text-xs text-[var(--muted)]">{label}</div>
+    <div className="rounded-xl bg-fill px-3 py-2">
+      <div className="text-xs text-muted">{label}</div>
       <div className="font-semibold tabular-nums">{value}</div>
     </div>
   );
@@ -275,7 +275,7 @@ export function UpsellsView({ offers, products }: { offers: UpsellOfferView[]; p
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-[var(--muted)]">
+        <p className="text-sm text-muted">
           {offers.length} عروض — أُرسل {total.sent}، قُبل {total.accepted}
           {total.sent ? ` (${Math.round((total.accepted / total.sent) * 1000) / 10}%)` : ""}، إيراد مضاف {Math.round(total.revenue * 100) / 100} MRU
         </p>

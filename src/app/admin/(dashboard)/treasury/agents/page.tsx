@@ -37,14 +37,14 @@ export default async function TreasuryAgentsPage() {
 
       <div className="grid grid-cols-2 gap-3">
         <div className="admin-card min-w-0 p-4">
-          <p className="text-xs font-semibold text-[var(--muted)]">{t.totalForThem}</p>
-          <p className="mt-1 break-words text-lg font-bold tabular-nums text-[var(--success)] sm:text-xl" dir="ltr">
+          <p className="text-xs font-semibold text-muted">{t.totalForThem}</p>
+          <p className="mt-1 break-words text-lg font-bold tabular-nums text-success sm:text-xl" dir="ltr">
             {mru(forThem)}
           </p>
         </div>
         <div className="admin-card min-w-0 p-4">
-          <p className="text-xs font-semibold text-[var(--muted)]">{t.totalOnThem}</p>
-          <p className="mt-1 break-words text-lg font-bold tabular-nums text-[var(--danger)] sm:text-xl" dir="ltr">
+          <p className="text-xs font-semibold text-muted">{t.totalOnThem}</p>
+          <p className="mt-1 break-words text-lg font-bold tabular-nums text-danger sm:text-xl" dir="ltr">
             {mru(onThem)}
           </p>
         </div>
@@ -52,7 +52,7 @@ export default async function TreasuryAgentsPage() {
 
       {shown.length === 0 ? (
         <AdminCard>
-          <p className="text-sm text-[var(--muted)]">{t.noAgents}</p>
+          <p className="text-sm text-muted">{t.noAgents}</p>
         </AdminCard>
       ) : (
         <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -64,20 +64,20 @@ export default async function TreasuryAgentsPage() {
               >
                 <span className="flex items-center justify-between gap-2">
                   <span className="min-w-0 break-words text-base font-semibold">{b.name}</span>
-                  {!b.isActive ? <span className="text-xs text-[var(--muted)]">{t.inactive}</span> : null}
+                  {!b.isActive ? <span className="text-xs text-muted">{t.inactive}</span> : null}
                 </span>
                 <span className="mt-2 block">
                   <BalanceFigure balance={b.balance} size="xl" />
                 </span>
-                <span className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--muted)]">
+                <span className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
                   <span>
                     {t.cashHeld}:{" "}
-                    <span className={`font-bold tabular-nums ${b.cashHeld > 0 ? "text-[var(--warning)]" : ""}`} dir="ltr">
+                    <span className={`font-bold tabular-nums ${b.cashHeld > 0 ? "text-warning" : ""}`} dir="ltr">
                       {mru(b.cashHeld)}
                     </span>
                   </span>
                   {b.missingFeeOrders > 0 ? (
-                    <span className="font-semibold text-[var(--warning)]">
+                    <span className="font-semibold text-warning">
                       {t.missingFees.replace("{count}", String(b.missingFeeOrders))}
                     </span>
                   ) : null}

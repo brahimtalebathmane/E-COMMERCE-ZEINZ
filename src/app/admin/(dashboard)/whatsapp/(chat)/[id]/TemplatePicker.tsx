@@ -52,7 +52,7 @@ export function TemplatePicker({
         role="dialog"
         aria-modal="true"
         aria-label={t.templatesTitle}
-        className="flex max-h-[85dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-2xl bg-[var(--chat-panel)] text-[var(--foreground)] sm:rounded-2xl"
+        className="flex max-h-[85dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-2xl bg-[var(--chat-panel)] text-ink sm:rounded-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex shrink-0 items-center justify-between border-b border-[var(--chat-divider)] px-4 py-3">
@@ -63,15 +63,15 @@ export function TemplatePicker({
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto p-4">
           {error ? (
-            <p className="text-sm text-[var(--danger)]">{error}</p>
+            <p className="text-sm text-danger">{error}</p>
           ) : !templates ? (
-            <div className="flex flex-col items-center gap-2 py-6 text-sm text-[var(--muted)]">
+            <div className="flex flex-col items-center gap-2 py-6 text-sm text-muted">
               <ZeinaLoader size="sm" block={false} delayMs={0} />
               {t.templatesLoading}
             </div>
           ) : !picked ? (
             templates.length === 0 ? (
-              <p className="text-sm text-[var(--muted)]">{t.templatesEmpty}</p>
+              <p className="text-sm text-muted">{t.templatesEmpty}</p>
             ) : (
               <ul className="space-y-2">
                 {templates.map((tpl) => (
@@ -86,9 +86,9 @@ export function TemplatePicker({
                     >
                       <span className="flex items-center justify-between gap-2">
                         <span className="truncate text-[15px] font-semibold" dir="ltr">{tpl.name}</span>
-                        <span className="shrink-0 text-[11px] text-[var(--muted)]" dir="ltr">{tpl.language} · {tpl.category}</span>
+                        <span className="shrink-0 text-[11px] text-muted" dir="ltr">{tpl.language} · {tpl.category}</span>
                       </span>
-                      <span className="mt-1 line-clamp-3 block text-[13px] text-[var(--muted)]" dir="auto">{tpl.body}</span>
+                      <span className="mt-1 line-clamp-3 block text-[13px] text-muted" dir="auto">{tpl.body}</span>
                     </button>
                   </li>
                 ))}
@@ -101,10 +101,10 @@ export function TemplatePicker({
                   {preview}
                 </p>
               </div>
-              {needsHeader ? <p className="text-sm text-[var(--danger)]">{t.templateNeedsHeader}</p> : null}
+              {needsHeader ? <p className="text-sm text-danger">{t.templateNeedsHeader}</p> : null}
               {params.map((value, i) => (
                 <label key={i} className="block space-y-1">
-                  <span className="text-[13px] font-semibold text-[var(--muted)]">{t.templateVar.replace("{{n}}", `{{${i + 1}}}`)}</span>
+                  <span className="text-[13px] font-semibold text-muted">{t.templateVar.replace("{{n}}", `{{${i + 1}}}`)}</span>
                   <input
                     className="admin-input w-full"
                     value={value}

@@ -146,26 +146,26 @@ export function CampaignManager({
   }
 
   return (
-    <div className="mt-3 space-y-4 rounded-xl border border-[var(--admin-border)] bg-[var(--fill)] p-3">
+    <div className="mt-3 space-y-4 rounded-xl border border-line bg-fill p-3">
       {/* Linked */}
       <div>
-        <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">
+        <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">
           {a.analytics.campaignsTitle}
         </p>
         {links.length === 0 ? (
-          <p className="mt-2 text-xs text-[var(--muted)]">{a.analytics.noCampaignsLinked}</p>
+          <p className="mt-2 text-xs text-muted">{a.analytics.noCampaignsLinked}</p>
         ) : (
-          <ul className="mt-2 divide-y divide-[var(--admin-border)]">
+          <ul className="mt-2 divide-y divide-line">
             {[...adSets, ...campaigns].map((c) => (
               <li key={`${c.kind}-${c.id}`} className="flex min-h-11 items-center justify-between gap-3 py-1.5">
                 <div className="min-w-0 flex-1">
                   <AdminBadge hue={c.kind === "adset" ? "sky" : "slate"} size="sm" dot={false}>
                     {c.kind === "adset" ? a.analytics.linkKindAdSet : a.analytics.linkKindCampaign}
                   </AdminBadge>
-                  <p className="mt-0.5 truncate text-sm text-[var(--foreground)]" dir="auto">
+                  <p className="mt-0.5 truncate text-sm text-ink" dir="auto">
                     {c.label ?? (c.kind === "adset" ? c.metaAdSetId : c.metaCampaignId)}
                   </p>
-                  <p className="truncate font-mono text-[11px] text-[var(--muted)]" dir="ltr">
+                  <p className="truncate font-mono text-[11px] text-muted" dir="ltr">
                     {c.kind === "adset" ? `${c.metaAdSetId} · campaign ${c.metaCampaignId}` : c.metaCampaignId}
                   </p>
                 </div>
@@ -173,7 +173,7 @@ export function CampaignManager({
                   type="button"
                   disabled={unlinkingId === c.id}
                   onClick={() => void onUnlink(c)}
-                  className="min-h-11 shrink-0 px-2 text-xs font-semibold text-[var(--danger)] disabled:opacity-60"
+                  className="min-h-11 shrink-0 px-2 text-xs font-semibold text-danger disabled:opacity-60"
                 >
                   {a.analytics.unlinkCampaign}
                 </button>
@@ -184,9 +184,9 @@ export function CampaignManager({
       </div>
 
       {/* Link an ad set */}
-      <div className="border-t border-[var(--admin-border)] pt-3">
-        <p className="text-sm font-semibold text-[var(--foreground)]">{a.analytics.linkAdSetTitle}</p>
-        <p className="mt-1 rounded-lg bg-[var(--hue-amber-bg)] px-2.5 py-2 text-xs leading-relaxed text-[var(--foreground)]">
+      <div className="border-t border-line pt-3">
+        <p className="text-sm font-semibold text-ink">{a.analytics.linkAdSetTitle}</p>
+        <p className="mt-1 rounded-lg bg-[var(--hue-amber-bg)] px-2.5 py-2 text-xs leading-relaxed text-ink">
           {a.analytics.adSetHint}
         </p>
 
@@ -202,7 +202,7 @@ export function CampaignManager({
         ) : (
           <div className="mt-2">
             {options.length === 0 ? (
-              <p className="text-xs text-[var(--muted)]">{a.analytics.adSetPickerEmpty}</p>
+              <p className="text-xs text-muted">{a.analytics.adSetPickerEmpty}</p>
             ) : (
               <>
                 <input
@@ -212,7 +212,7 @@ export function CampaignManager({
                   placeholder={a.analytics.adSetPickerSearch}
                   className="admin-input w-full"
                 />
-                <ul className="mt-2 max-h-80 divide-y divide-[var(--admin-border)] overflow-y-auto overscroll-contain rounded-lg border border-[var(--admin-border)] bg-[var(--card)]">
+                <ul className="mt-2 max-h-80 divide-y divide-line overflow-y-auto overscroll-contain rounded-lg border border-line bg-surface">
                   {filteredOptions.map((o) => {
                     const blocked = Boolean(o.linkedTo || o.campaignLinkedWholeTo);
                     return (
@@ -223,21 +223,21 @@ export function CampaignManager({
                           onClick={() => void onLinkAdSet(o.id)}
                           className="block min-h-11 w-full px-3 py-2 text-start disabled:opacity-55"
                         >
-                          <span className="block truncate text-sm font-medium text-[var(--foreground)]" dir="auto">
+                          <span className="block truncate text-sm font-medium text-ink" dir="auto">
                             {o.name}
                           </span>
-                          <span className="block truncate text-xs text-[var(--muted)]" dir="auto">
+                          <span className="block truncate text-xs text-muted" dir="auto">
                             {a.analytics.campaignLabel.replace("{name}", o.campaignName ?? o.campaignId)}
                           </span>
-                          <span className="block font-mono text-[11px] text-[var(--muted)]" dir="ltr">
+                          <span className="block font-mono text-[11px] text-muted" dir="ltr">
                             {o.id}
                           </span>
                           {o.linkedTo ? (
-                            <span className="mt-0.5 block text-[11px] font-semibold text-[var(--success)]">
+                            <span className="mt-0.5 block text-[11px] font-semibold text-success">
                               {a.analytics.adSetLinkedTo.replace("{product}", o.linkedTo)}
                             </span>
                           ) : o.campaignLinkedWholeTo ? (
-                            <span className="mt-0.5 block text-[11px] font-semibold text-[var(--warning)]">
+                            <span className="mt-0.5 block text-[11px] font-semibold text-warning">
                               {a.analytics.adSetCampaignWholeTo.replace("{product}", o.campaignLinkedWholeTo)}
                             </span>
                           ) : null}
@@ -247,7 +247,7 @@ export function CampaignManager({
                   })}
                 </ul>
                 {optionsTruncated ? (
-                  <p className="mt-1 text-[11px] text-[var(--warning)]">{a.analytics.adSetPickerTruncated}</p>
+                  <p className="mt-1 text-[11px] text-warning">{a.analytics.adSetPickerTruncated}</p>
                 ) : null}
               </>
             )}
@@ -257,7 +257,7 @@ export function CampaignManager({
         <button
           type="button"
           onClick={() => setShowManualAdSet((v) => !v)}
-          className="mt-2 min-h-11 text-xs font-semibold text-[var(--accent)]"
+          className="mt-2 min-h-11 text-xs font-semibold text-brand"
         >
           {a.analytics.adSetManualToggle}
         </button>
@@ -292,9 +292,9 @@ export function CampaignManager({
       </div>
 
       {/* Link a whole campaign */}
-      <div className="border-t border-[var(--admin-border)] pt-3">
-        <p className="text-sm font-semibold text-[var(--foreground)]">{a.analytics.linkWholeCampaignTitle}</p>
-        <p className="mt-1 text-xs text-[var(--muted)]">{a.analytics.campaignHint}</p>
+      <div className="border-t border-line pt-3">
+        <p className="text-sm font-semibold text-ink">{a.analytics.linkWholeCampaignTitle}</p>
+        <p className="mt-1 text-xs text-muted">{a.analytics.campaignHint}</p>
         <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center">
           <input
             type="text"

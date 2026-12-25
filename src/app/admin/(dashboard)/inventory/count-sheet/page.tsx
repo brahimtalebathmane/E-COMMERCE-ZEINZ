@@ -47,7 +47,7 @@ export default async function InventoryCountSheetPage() {
         <h1 className="text-xl font-bold">{title}</h1>
         <table className="w-full text-sm">
           <thead>
-            <tr className="border-b border-[var(--admin-border)] text-start">
+            <tr className="border-b border-line text-start">
               <th className="py-2 text-start">#</th>
               <th className="py-2 text-start">{a.inventory.colProduct}</th>
               <th className="py-2 text-start">{a.inventory.countSheetCost}</th>
@@ -57,7 +57,7 @@ export default async function InventoryCountSheetPage() {
           </thead>
           <tbody>
             {rows.map((r, i) => (
-              <tr key={r.productId} className="border-b border-[var(--admin-border)]">
+              <tr key={r.productId} className="border-b border-line">
                 <td className="py-3 tabular-nums">{i + 1}</td>
                 <td className="py-3 font-semibold">{r.name}</td>
                 <td className="py-3 tabular-nums" dir="ltr">

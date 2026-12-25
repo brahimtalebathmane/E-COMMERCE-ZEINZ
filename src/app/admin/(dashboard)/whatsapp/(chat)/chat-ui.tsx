@@ -60,7 +60,7 @@ export function tickState(status: string | null | undefined, local?: "sending" |
 export function StatusTicks({ state, size = 16 }: { state: TickState; size?: number }) {
   if (!state) return null;
   if (state === "sending") return <ClockIcon size={size - 3} aria-label={t.sending} role="img" className="text-[var(--bubble-meta)]" />;
-  if (state === "failed") return <AlertIcon size={size - 2} aria-label={t.statusFailed} role="img" className="text-[var(--danger)]" />;
+  if (state === "failed") return <AlertIcon size={size - 2} aria-label={t.statusFailed} role="img" className="text-danger" />;
   if (state === "sent") return <CheckIcon size={size} aria-label={t.statusSent} role="img" className="text-[var(--bubble-meta)]" />;
   return (
     <DoubleCheckIcon

@@ -188,7 +188,7 @@ export function TransactionsExplorer({
           {form.settlementId ? (
             <p className="flex flex-wrap items-center gap-3 text-sm font-semibold">
               {t.settlementOnly.replace("{id}", form.settlementId.slice(0, 8).toUpperCase())}
-              <button type="button" className="min-h-[44px] text-[var(--accent)]" onClick={() => set({ settlementId: null })}>
+              <button type="button" className="min-h-[44px] text-brand" onClick={() => set({ settlementId: null })}>
                 {a.treasury.filters.reset}
               </button>
             </p>
@@ -201,17 +201,17 @@ export function TransactionsExplorer({
           <span className="font-bold">{busy ? t.searching : t.count.replace("{count}", page.count.toLocaleString("en-US"))}</span>
           <span>
             {t.sum}:{" "}
-            <span dir="ltr" className={`font-bold tabular-nums ${page.sum < 0 ? "text-[var(--danger)]" : "text-[var(--success)]"}`}>
+            <span dir="ltr" className={`font-bold tabular-nums ${page.sum < 0 ? "text-danger" : "text-success"}`}>
               {formatMoney(page.sum, "MRU")}
             </span>
           </span>
-          <span className="text-xs text-[var(--muted)]">
+          <span className="text-xs text-muted">
             {t.sumIn} <span dir="ltr">{formatMoney(page.sumIn, "MRU")}</span> · {t.sumOut} <span dir="ltr">{formatMoney(page.sumOut, "MRU")}</span>
           </span>
           {isOwner ? (
             <button
               type="button"
-              className="min-h-[44px] text-[15px] font-semibold text-[var(--accent)] sm:ms-auto"
+              className="min-h-[44px] text-[15px] font-semibold text-brand sm:ms-auto"
               onClick={() => set({ showDeleted: !form.showDeleted })}
             >
               {form.showDeleted ? a.owner.hideDeleted : a.owner.showDeleted}
@@ -221,7 +221,7 @@ export function TransactionsExplorer({
 
         <div className={busy ? "opacity-60 transition-opacity" : ""}>
           {rows.length === 0 ? (
-            <p className="p-4 text-sm text-[var(--muted)]">{query ? t.noResults : a.treasury.noTransactions}</p>
+            <p className="p-4 text-sm text-muted">{query ? t.noResults : a.treasury.noTransactions}</p>
           ) : (
             <TransactionsTable rows={rows} canReverse={isOwner} owner={isOwner ? { accounts, categories, parties } : undefined} />
           )}
@@ -229,7 +229,7 @@ export function TransactionsExplorer({
 
         {rows.length > 0 ? (
           <div ref={sentinel} className="flex flex-wrap items-center justify-center gap-3 p-4 text-sm">
-            <span className="text-[var(--muted)]">
+            <span className="text-muted">
               {t.shown.replace("{shown}", rows.length.toLocaleString("en-US")).replace("{count}", page.count.toLocaleString("en-US"))}
             </span>
             {more && !showAll ? (
@@ -242,7 +242,7 @@ export function TransactionsExplorer({
                 </AdminButton>
               </>
             ) : null}
-            {more && showAll ? <span className="text-[var(--muted)]">{t.loadingMore}</span> : null}
+            {more && showAll ? <span className="text-muted">{t.loadingMore}</span> : null}
           </div>
         ) : null}
       </AdminCard>

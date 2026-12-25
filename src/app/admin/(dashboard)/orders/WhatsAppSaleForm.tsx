@@ -71,8 +71,8 @@ const SEARCH_MIN_CHARS = 2;
 function segClass(active: boolean): string {
   return `flex-1 px-3 py-2 text-xs font-semibold transition ${
     active
-      ? "bg-[var(--accent)] text-white"
-      : "bg-transparent text-[var(--muted)] hover:text-[var(--foreground)]"
+      ? "bg-brand text-white"
+      : "bg-transparent text-muted hover:text-ink"
   }`;
 }
 
@@ -437,19 +437,19 @@ export function WhatsAppSaleForm({ open, onClose, initialPhone = null }: Props) 
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="relative z-10 flex max-h-[min(92dvh,900px)] w-full max-w-lg flex-col rounded-t-2xl border border-[var(--admin-border-strong)] bg-[var(--admin-elevated)] shadow-[0_24px_60px_-24px_rgba(0,0,0,0.85)] sm:max-h-[90vh] sm:rounded-2xl"
+        className="relative z-10 flex max-h-[min(92dvh,900px)] w-full max-w-lg flex-col rounded-t-2xl border border-line-strong bg-[var(--admin-elevated)] shadow-[0_24px_60px_-24px_rgba(0,0,0,0.85)] sm:max-h-[90vh] sm:rounded-2xl"
       >
         <div className="flex shrink-0 items-start justify-between gap-3 border-b border-[var(--accent-muted)] px-4 py-4 sm:px-5">
           <div className="min-w-0">
             <h2 id={titleId} className="text-lg font-semibold leading-snug">
               {a.manualSale.title}
             </h2>
-            <p className="mt-1 text-xs text-[var(--muted)]">{a.manualSale.subtitle}</p>
+            <p className="mt-1 text-xs text-muted">{a.manualSale.subtitle}</p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl border border-[var(--accent-muted)] bg-[var(--card)] text-sm font-medium text-[var(--foreground)] transition hover:bg-[var(--accent-muted)]/20"
+            className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl border border-[var(--accent-muted)] bg-surface text-sm font-medium text-ink transition hover:bg-[var(--accent-muted)]/20"
           >
             {a.manualSale.close}
           </button>
@@ -458,7 +458,7 @@ export function WhatsAppSaleForm({ open, onClose, initialPhone = null }: Props) 
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5">
           <div className="space-y-3">
             <div>
-              <span className="text-xs font-semibold text-[var(--foreground)]">
+              <span className="text-xs font-semibold text-ink">
                 {a.manualSale.conversation}
               </span>
 
@@ -497,24 +497,24 @@ export function WhatsAppSaleForm({ open, onClose, initialPhone = null }: Props) 
                   />
 
                   {searchError ? (
-                    <p className="mt-1.5 text-sm text-[var(--danger)]">{a.manualSale.conversationsFailed}</p>
+                    <p className="mt-1.5 text-sm text-danger">{a.manualSale.conversationsFailed}</p>
                   ) : showResultsList ? (
                     <div
                       role="listbox"
                       className="mt-1.5 max-h-[15rem] overflow-y-auto rounded-xl border border-[var(--accent-muted)]"
                     >
                       {searching ? (
-                        <p className="px-3 py-2.5 text-xs text-[var(--muted)]">{a.manualSale.searching}</p>
+                        <p className="px-3 py-2.5 text-xs text-muted">{a.manualSale.searching}</p>
                       ) : (searchResults ?? []).length === 0 ? (
                         <div className="px-3 py-3 text-center">
-                          <p className="text-xs text-[var(--muted)]">
+                          <p className="text-xs text-muted">
                             {query.trim() ? a.manualSale.noSearchResults : a.manualSale.noConversations}
                           </p>
                           {query.trim() ? (
                             <button
                               type="button"
                               onClick={useManualInstead}
-                              className="mt-2 text-xs font-semibold text-[var(--accent)] underline-offset-2 hover:underline"
+                              className="mt-2 text-xs font-semibold text-brand underline-offset-2 hover:underline"
                             >
                               {a.manualSale.useManualInstead}
                             </button>
@@ -528,15 +528,15 @@ export function WhatsAppSaleForm({ open, onClose, initialPhone = null }: Props) 
                             role="option"
                             aria-selected={pickedConversation?.phone === c.phone}
                             onClick={() => pickConversation(c)}
-                            className={`flex w-full flex-col items-start gap-0.5 border-b border-[var(--admin-border)] px-3 py-2 text-start text-xs transition last:border-b-0 ${
+                            className={`flex w-full flex-col items-start gap-0.5 border-b border-line px-3 py-2 text-start text-xs transition last:border-b-0 ${
                               i === activeIndex ? "bg-[var(--accent-muted)]/25" : "hover:bg-[var(--accent-muted)]/10"
                             } ${pickedConversation?.phone === c.phone ? "bg-[var(--accent-muted)]/20" : ""}`}
                           >
-                            <span className="font-medium text-[var(--foreground)]">
+                            <span className="font-medium text-ink">
                               {c.displayName ?? c.phone}
                               {c.adSourceId ? " · ★" : ""}
                             </span>
-                            <span className="flex w-full items-center justify-between gap-2 text-[var(--muted)]">
+                            <span className="flex w-full items-center justify-between gap-2 text-muted">
                               <span className="font-mono" dir="ltr">
                                 +{c.phone}
                               </span>
@@ -563,11 +563,11 @@ export function WhatsAppSaleForm({ open, onClose, initialPhone = null }: Props) 
                   />
                   {manualValidation.valid ? (
                     manualLookupPending ? (
-                      <p className="mt-1.5 text-xs text-[var(--muted)]">{a.manualSale.searching}</p>
+                      <p className="mt-1.5 text-xs text-muted">{a.manualSale.searching}</p>
                     ) : manualContact ? (
-                      <p className="mt-1.5 text-xs text-[var(--success)]">{a.manualSale.manualContactFound}</p>
+                      <p className="mt-1.5 text-xs text-success">{a.manualSale.manualContactFound}</p>
                     ) : (
-                      <p className="mt-1.5 text-xs text-[var(--warning)]">{a.manualSale.manualContactMissing}</p>
+                      <p className="mt-1.5 text-xs text-warning">{a.manualSale.manualContactMissing}</p>
                     )
                   ) : null}
                 </div>
@@ -577,23 +577,23 @@ export function WhatsAppSaleForm({ open, onClose, initialPhone = null }: Props) 
             {selectedConversation ? (
               <div className="rounded-xl border border-[var(--accent-muted)] bg-[var(--card)]/40 px-4 py-3 text-xs">
                 <div className="flex items-center justify-between gap-3">
-                  <span className="text-[var(--muted)]">{a.manualSale.phone}</span>
+                  <span className="text-muted">{a.manualSale.phone}</span>
                   <span className="font-mono" dir="ltr">
                     +{selectedConversation.phone}
                   </span>
                 </div>
                 <div className="mt-2 flex items-center justify-between gap-3">
-                  <span className="text-[var(--muted)]">{a.manualSale.adSource}</span>
+                  <span className="text-muted">{a.manualSale.adSource}</span>
                   {selectedConversation.adSourceId ? (
                     <span className="font-mono" dir="ltr">
                       {selectedConversation.adSourceId}
                     </span>
                   ) : (
-                    <span className="text-[var(--muted)]">{a.manualSale.adSourceNone}</span>
+                    <span className="text-muted">{a.manualSale.adSourceNone}</span>
                   )}
                 </div>
                 {selectedConversation.adSourceId && !selectedConversation.adAttributable ? (
-                  <p className="mt-2 text-[var(--warning)]">{a.manualSale.adWindowExpired}</p>
+                  <p className="mt-2 text-warning">{a.manualSale.adWindowExpired}</p>
                 ) : null}
               </div>
             ) : null}
@@ -618,8 +618,8 @@ export function WhatsAppSaleForm({ open, onClose, initialPhone = null }: Props) 
           </div>
 
           <div className="space-y-3">
-            <span className="text-xs font-semibold text-[var(--foreground)]">{a.manualSale.deliveryPlace}</span>
-            <div className="flex overflow-hidden rounded-xl border border-[var(--admin-border-strong)]">
+            <span className="text-xs font-semibold text-ink">{a.manualSale.deliveryPlace}</span>
+            <div className="flex overflow-hidden rounded-xl border border-line-strong">
               <button
                 type="button"
                 className={segClass(deliveryKind === "nouakchott")}
@@ -720,11 +720,11 @@ export function WhatsAppSaleForm({ open, onClose, initialPhone = null }: Props) 
           </div>
 
           <div className="space-y-3">
-            <span className="text-xs font-semibold text-[var(--foreground)]">
+            <span className="text-xs font-semibold text-ink">
               {a.manualSale.product}
             </span>
             {loadError ? (
-              <p className="text-sm text-[var(--danger)]">{a.manualSale.loadProductsFailed}</p>
+              <p className="text-sm text-danger">{a.manualSale.loadProductsFailed}</p>
             ) : null}
             {lines.map((line) => {
               const product = productMap.get(line.productId);
@@ -763,13 +763,13 @@ export function WhatsAppSaleForm({ open, onClose, initialPhone = null }: Props) 
                   type="button"
                   disabled={submitting || lines.length <= 1}
                   onClick={() => removeLine(line.key)}
-                  className="min-h-[44px] shrink-0 rounded-xl border border-red-400/30 px-3 text-xs font-semibold text-[var(--danger)] transition hover:bg-red-400/10 disabled:cursor-not-allowed disabled:opacity-40"
+                  className="min-h-[44px] shrink-0 rounded-xl border border-red-400/30 px-3 text-xs font-semibold text-danger transition hover:bg-red-400/10 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   {a.manualSale.removeLine}
                 </button>
               </div>
               {overStock && product ? (
-                <p className="text-xs font-semibold text-[var(--warning)]" role="status">
+                <p className="text-xs font-semibold text-warning" role="status">
                   {a.inventory.stockExceedsWarning
                     .replace("{qty}", String(wanted))
                     .replace("{available}", String(product.available))}
@@ -784,7 +784,7 @@ export function WhatsAppSaleForm({ open, onClose, initialPhone = null }: Props) 
           </div>
 
           <div className="flex items-center justify-between rounded-xl border border-[var(--accent-muted)] bg-[var(--card)]/40 px-4 py-3">
-            <span className="text-sm font-semibold text-[var(--foreground)]">
+            <span className="text-sm font-semibold text-ink">
               {a.manualSale.total}
             </span>
             <span className="font-mono text-sm font-semibold" dir="ltr">
@@ -794,7 +794,7 @@ export function WhatsAppSaleForm({ open, onClose, initialPhone = null }: Props) 
 
           <div className="grid grid-cols-1 gap-3">
             <div>
-              <span className="text-xs font-semibold text-[var(--foreground)]">
+              <span className="text-xs font-semibold text-ink">
                 {a.manualSale.initialStatus}
               </span>
               <select

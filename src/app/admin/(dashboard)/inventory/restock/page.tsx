@@ -27,7 +27,7 @@ export default async function InventoryRestockPage() {
     return (
       <div className="space-y-4">
         <AdminPageHeader title={a.inventory.restockTitle} />
-        <p className="text-sm text-[var(--muted)]">{a.inventory.notLiveBody}</p>
+        <p className="text-sm text-muted">{a.inventory.notLiveBody}</p>
         {ctx.isOwner ? <AdminLinkButton href="/admin/inventory/opening">{a.inventory.enterOpeningCount}</AdminLinkButton> : null}
       </div>
     );
@@ -47,7 +47,7 @@ export default async function InventoryRestockPage() {
 
   return (
     <div className="space-y-5">
-      <Link href="/admin/inventory" className="text-xs font-semibold text-[var(--accent)]">
+      <Link href="/admin/inventory" className="text-xs font-semibold text-brand">
         {a.inventory.backToInventory}
       </Link>
       <AdminPageHeader title={a.inventory.restockTitle} />

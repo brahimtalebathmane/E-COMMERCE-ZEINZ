@@ -63,14 +63,14 @@ export function TreasuryDashboard({
           }
         >
           {accounts.length === 0 ? (
-            <p className="text-sm text-[var(--muted)]">{a.treasury.noAccounts}</p>
+            <p className="text-sm text-muted">{a.treasury.noAccounts}</p>
           ) : (
-            <ul className="divide-y divide-[var(--admin-border)]">
+            <ul className="divide-y divide-line">
               {accounts.map((acc) => (
                 <li key={acc.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
                   <span className="min-w-0 break-words">
                     <span className="font-semibold">{acc.name}</span>{" "}
-                    <span className="text-xs text-[var(--muted)]">{a.treasury.accountTypes[acc.type]}</span>
+                    <span className="text-xs text-muted">{a.treasury.accountTypes[acc.type]}</span>
                     {!acc.isActive ? (
                       <span className="ms-2">
                         <AdminBadge hue="neutral" size="sm">
@@ -80,14 +80,14 @@ export function TreasuryDashboard({
                     ) : null}
                   </span>
                   <span className="flex items-center gap-3">
-                    <span className={`font-bold tabular-nums ${acc.balance < 0 ? "text-[var(--danger)]" : ""}`} dir="ltr">
+                    <span className={`font-bold tabular-nums ${acc.balance < 0 ? "text-danger" : ""}`} dir="ltr">
                       {formatMoney(acc.balance, "MRU")}
                     </span>
                     {isOwner && acc.isActive ? (
                       <button
                         type="button"
                         onClick={() => setDialog({ kind: "count", account: acc })}
-                        className="inline-flex min-h-[44px] items-center text-xs font-semibold text-[var(--accent)] underline-offset-2 hover:underline md:min-h-0"
+                        className="inline-flex min-h-[44px] items-center text-xs font-semibold text-brand underline-offset-2 hover:underline md:min-h-0"
                       >
                         {a.treasury.cashCount}
                       </button>
@@ -108,24 +108,24 @@ export function TreasuryDashboard({
         <AdminCard
           title={a.treasury.agentAccount.title}
           action={
-            <Link href="/admin/treasury/agents" className="inline-flex min-h-[44px] items-center text-xs font-semibold text-[var(--accent)] underline-offset-2 hover:underline md:min-h-0">
+            <Link href="/admin/treasury/agents" className="inline-flex min-h-[44px] items-center text-xs font-semibold text-brand underline-offset-2 hover:underline md:min-h-0">
               {a.treasury.viewAll}
             </Link>
           }
         >
           {agentRows.length === 0 && !unassigned ? (
-            <p className="text-sm text-[var(--muted)]">{a.treasury.noAgents}</p>
+            <p className="text-sm text-muted">{a.treasury.noAgents}</p>
           ) : (
-            <ul className="divide-y divide-[var(--admin-border)]">
+            <ul className="divide-y divide-line">
               {agentRows.map((b) => {
                 const tone = balanceLabel(b.balance);
                 return (
                   <li key={b.partyId} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
                     <Link href={`/admin/treasury/agents/${b.partyId}`} className="min-w-0 break-words">
                       <span className="block font-semibold">{b.name}</span>
-                      <span className="block text-xs text-[var(--muted)]">
+                      <span className="block text-xs text-muted">
                         {a.treasury.agentAccount.cashHeld}:{" "}
-                        <span className={`font-bold tabular-nums ${b.cashHeld > 0 ? "text-[var(--warning)]" : ""}`} dir="ltr">
+                        <span className={`font-bold tabular-nums ${b.cashHeld > 0 ? "text-warning" : ""}`} dir="ltr">
                           {formatMoney(b.cashHeld, "MRU")}
                         </span>
                         {b.missingFeeOrders > 0
@@ -143,7 +143,7 @@ export function TreasuryDashboard({
                       {canManage && b.cashHeld > 0 ? (
                         <Link
                           href={`/admin/treasury/settle?agent=${b.partyId}`}
-                          className="inline-flex min-h-[44px] items-center text-xs font-semibold text-[var(--accent)] underline-offset-2 hover:underline md:min-h-0"
+                          className="inline-flex min-h-[44px] items-center text-xs font-semibold text-brand underline-offset-2 hover:underline md:min-h-0"
                         >
                           {a.treasury.agentAccount.collectCash}
                         </Link>
@@ -156,11 +156,11 @@ export function TreasuryDashboard({
                 <li className="flex flex-wrap items-center justify-between gap-2 py-2.5">
                   <span>
                     <span className="font-semibold">{a.treasury.unassigned}</span>{" "}
-                    <span className="text-xs text-[var(--muted)]">
+                    <span className="text-xs text-muted">
                       {a.treasury.agentOrders.replace("{count}", String(unassigned.unsettledOrders))}
                     </span>
                   </span>
-                  <Link href="/admin/treasury/settle" className="inline-flex min-h-[44px] items-center text-xs font-semibold text-[var(--accent)] md:min-h-0">
+                  <Link href="/admin/treasury/settle" className="inline-flex min-h-[44px] items-center text-xs font-semibold text-brand md:min-h-0">
                     {a.treasury.assignTo}
                   </Link>
                 </li>
@@ -338,14 +338,14 @@ function QuickAddForm({
             accept="image/jpeg,image/png,image/webp,application/pdf"
             disabled={saving || uploading}
             onChange={(e) => void upload(e.target.files?.[0])}
-            className="block w-full min-w-0 text-xs max-md:file:me-3 max-md:file:min-h-[44px] max-md:file:rounded-xl max-md:file:border-0 max-md:file:bg-[var(--fill)] max-md:file:px-4 max-md:file:text-sm max-md:file:font-semibold max-md:file:text-[var(--accent)]"
+            className="block w-full min-w-0 text-xs max-md:file:me-3 max-md:file:min-h-[44px] max-md:file:rounded-xl max-md:file:border-0 max-md:file:bg-fill max-md:file:px-4 max-md:file:text-sm max-md:file:font-semibold max-md:file:text-brand"
           />
-          {uploading ? <span className="text-xs text-[var(--muted)]">{a.treasury.receiptUploading}</span> : null}
-          {receiptPath ? <span className="text-xs text-[var(--success)]">✓</span> : null}
+          {uploading ? <span className="text-xs text-muted">{a.treasury.receiptUploading}</span> : null}
+          {receiptPath ? <span className="text-xs text-success">✓</span> : null}
         </label>
       </div>
       {agentBalance && category && affectsAgent ? (
-        <p className="mt-3 rounded-xl border border-[var(--admin-border)] p-3 text-sm font-semibold">
+        <p className="mt-3 rounded-xl border border-line p-3 text-sm font-semibold">
           {a.treasury.agentAccount.deductLine
             .replace("{name}", agentBalance.name)
             .replace("{now}", formatMoney(agentBalance.balance, "MRU"))
@@ -353,7 +353,7 @@ function QuickAddForm({
         </p>
       ) : null}
       {category?.agentKind && !partyIsAgent ? (
-        <p className="mt-3 text-xs text-[var(--warning)]">{a.treasury.agentAccount.generalHint}</p>
+        <p className="mt-3 text-xs text-warning">{a.treasury.agentAccount.generalHint}</p>
       ) : null}
       <div className="mt-4 flex justify-end">
         <AdminButton className="w-full sm:w-auto" disabled={saving || uploading || !category || !Number(amount) || !accountId || Boolean(category?.agentKind && !partyIsAgent)} onClick={() => void submit()}>
@@ -407,7 +407,7 @@ function CashCountDialog({ account, onClose }: { account: TreasuryAccount; onClo
         </AdminSheetActions>
       }
     >
-      <p className="text-xs text-[var(--muted)]">{a.treasury.cashCountHint}</p>
+      <p className="text-xs text-muted">{a.treasury.cashCountHint}</p>
       <p className="text-sm">
         {a.treasury.systemBalance}: <span dir="ltr">{formatMoney(account.balance, "MRU")}</span>
       </p>
@@ -423,7 +423,7 @@ function CashCountDialog({ account, onClose }: { account: TreasuryAccount; onClo
         onChange={(e) => setCounted(e.target.value)}
       />
       {diff != null ? (
-        <p className={`text-sm font-semibold ${diff === 0 ? "text-[var(--success)]" : "text-[var(--warning)]"}`}>
+        <p className={`text-sm font-semibold ${diff === 0 ? "text-success" : "text-warning"}`}>
           {a.treasury.difference}: <span dir="ltr">{formatMoney(diff, "MRU")}</span>
         </p>
       ) : null}

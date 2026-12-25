@@ -19,7 +19,7 @@ const MONTH_RE = /^\d{4}-\d{2}$/;
 
 function money(value: number) {
   return (
-    <span className={`shrink-0 tabular-nums ${value < 0 ? "text-[var(--danger)]" : ""}`} dir="ltr">
+    <span className={`shrink-0 tabular-nums ${value < 0 ? "text-danger" : ""}`} dir="ltr">
       {formatMoney(value, "MRU")}
     </span>
   );
@@ -30,7 +30,7 @@ function Row({ label, value, strong, hint }: { label: string; value: number; str
     <li className={`flex items-start justify-between gap-3 py-2 ${strong ? "font-bold" : ""}`}>
       <span className="min-w-0 break-words">
         {label}
-        {hint ? <span className="mt-0.5 block text-xs font-normal text-[var(--muted)]">{hint}</span> : null}
+        {hint ? <span className="mt-0.5 block text-xs font-normal text-muted">{hint}</span> : null}
       </span>
       {money(value)}
     </li>
@@ -95,8 +95,8 @@ export default async function TreasuryReconciliationPage({
       aria-current={active ? "page" : undefined}
       className={`inline-flex min-h-[44px] shrink-0 items-center whitespace-nowrap rounded-xl border px-3 py-1.5 text-xs font-semibold md:min-h-0 ${
         active
-          ? "border-[var(--accent)] bg-[var(--accent-muted)]/30 text-[var(--foreground)]"
-          : "border-[var(--admin-border)] text-[var(--muted)] hover:text-[var(--foreground)]"
+          ? "border-[var(--accent)] bg-[var(--accent-muted)]/30 text-ink"
+          : "border-line text-muted hover:text-ink"
       }`}
       dir="ltr"
     >
@@ -158,15 +158,15 @@ function Report({ report, period }: { report: ReconciliationReport; period: Peri
 
   return (
     <>
-      <p className="break-words text-xs text-[var(--muted)]" dir="rtl">
+      <p className="break-words text-xs text-muted" dir="rtl">
         <span dir="ltr">{r.range.replace("{from}", report.range.startKey).replace("{to}", report.range.endKey)}</span>
         {clipped ? ` — ${r.rangeClipped.replace("{date}", report.goLiveOn)}` : null} {r.adSpendNote}
       </p>
 
       <div className="grid gap-5 lg:grid-cols-2">
         <AdminCard title={r.bridgeTitle}>
-          <p className="text-xs text-[var(--muted)]">{r.bridgeHint}</p>
-          <ul className="mt-3 divide-y divide-[var(--admin-border)] text-sm">
+          <p className="text-xs text-muted">{r.bridgeHint}</p>
+          <ul className="mt-3 divide-y divide-line text-sm">
             <Row label={r.orderNet} value={bridge.orderNetProfit} />
             <Row label={r.opex} value={-bridge.opex} />
             <Row label={r.netAfterOpex} value={bridge.netAfterOpex} strong />
@@ -181,8 +181,8 @@ function Report({ report, period }: { report: ReconciliationReport; period: Peri
         </AdminCard>
 
         <AdminCard title={r.revenueTitle}>
-          <p className="text-xs text-[var(--muted)]">{r.revenueHint.replace("{count}", String(report.profit.ordersCount))}</p>
-          <ul className="mt-3 divide-y divide-[var(--admin-border)] text-sm">
+          <p className="text-xs text-muted">{r.revenueHint.replace("{count}", String(report.profit.ordersCount))}</p>
+          <ul className="mt-3 divide-y divide-line text-sm">
             <Row label={r.shippedRevenue} value={report.profit.grossRevenue} strong />
             <Row label={`${r.settled} (${revenue.settled.count})`} value={revenue.settled.amount} />
             <Row label={`${r.withAgents} (${revenue.withAgents.count})`} value={revenue.withAgents.amount} />
@@ -207,9 +207,9 @@ function Report({ report, period }: { report: ReconciliationReport; period: Peri
 
         <AdminCard title={r.opexTitle}>
           {report.opex.byCategory.length === 0 ? (
-            <p className="text-sm text-[var(--muted)]">{a.treasury.opex.none}</p>
+            <p className="text-sm text-muted">{a.treasury.opex.none}</p>
           ) : (
-            <ul className="divide-y divide-[var(--admin-border)] text-sm">
+            <ul className="divide-y divide-line text-sm">
               {report.opex.byCategory.map((l) => (
                 <Row key={l.categoryId} label={l.name} value={-l.amount} />
               ))}
@@ -220,9 +220,9 @@ function Report({ report, period }: { report: ReconciliationReport; period: Peri
 
         <AdminCard title={r.agentsTitle}>
           {report.agents.length === 0 ? (
-            <p className="text-sm text-[var(--muted)]">{a.treasury.noAgents}</p>
+            <p className="text-sm text-muted">{a.treasury.noAgents}</p>
           ) : (
-            <ul className="divide-y divide-[var(--admin-border)] text-sm">
+            <ul className="divide-y divide-line text-sm">
               {report.agents.map((ag) => (
                 <li key={ag.partyId ?? "none"} className="flex items-center justify-between gap-3 py-2">
                   <span className="min-w-0 break-words">
@@ -233,7 +233,7 @@ function Report({ report, period }: { report: ReconciliationReport; period: Peri
                     ) : (
                       a.treasury.unassigned
                     )}
-                    <span className="mt-0.5 block text-xs text-[var(--muted)]">
+                    <span className="mt-0.5 block text-xs text-muted">
                       {a.treasury.agentOrders.replace("{count}", String(ag.unsettledOrders))}
                       {ag.interiorAwaitingOrders > 0
                         ? ` · ${a.treasury.interiorAwaitingLine
@@ -252,9 +252,9 @@ function Report({ report, period }: { report: ReconciliationReport; period: Peri
 
       <AdminCard title={r.flagsTitle}>
         {flagItems.length === 0 ? (
-          <p className="text-sm text-[var(--success)]">{r.noFlags}</p>
+          <p className="text-sm text-success">{r.noFlags}</p>
         ) : (
-          <ul className="space-y-2 text-sm text-[var(--warning)]">
+          <ul className="space-y-2 text-sm text-warning">
             {flagItems.map((f) => (
               <li key={f}>⚠ {f}</li>
             ))}
@@ -271,7 +271,7 @@ function Report({ report, period }: { report: ReconciliationReport; period: Peri
         ) : null}
         {flags.missingDeliveryCost.length > 0 ? (
           <details className="mt-3 text-xs">
-            <summary className="cursor-pointer py-3 text-[var(--muted)] md:py-0">{r.showOrders}</summary>
+            <summary className="cursor-pointer py-3 text-muted md:py-0">{r.showOrders}</summary>
             <ul className="mt-2 space-y-1 break-words" dir="ltr">
               {flags.missingDeliveryCost.slice(0, 50).map((o) => (
                 <li key={o.id}>

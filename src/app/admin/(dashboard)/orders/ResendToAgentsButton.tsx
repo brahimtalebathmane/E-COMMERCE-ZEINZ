@@ -134,12 +134,12 @@ export function ResendToAgentsButton({
         disabled={disabled}
         onClick={() => void resend(false)}
         title={cooldown ? "يمكن إعادة الإرسال بعد دقيقة" : undefined}
-        className={`${compact ? "min-h-[32px] px-2.5 py-1 text-[11px]" : "min-h-[40px] px-3 py-2 text-xs"} rounded-xl border border-[var(--accent)] bg-[var(--accent)] font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:border-[var(--accent-muted)] disabled:bg-[var(--fill)] disabled:text-[var(--muted)]`}
+        className={`${compact ? "min-h-[32px] px-2.5 py-1 text-[11px]" : "min-h-[40px] px-3 py-2 text-xs"} rounded-xl border border-[var(--accent)] bg-brand font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:border-[var(--accent-muted)] disabled:bg-fill disabled:text-muted`}
       >
         🛵 {label}
       </button>
       {!none && count !== null ? (
-        <span className="text-[11px] text-[var(--muted)]">
+        <span className="text-[11px] text-muted">
           {count} متاح الآن يتحدث {LANGUAGE_LABEL[language]}
         </span>
       ) : null}
@@ -147,7 +147,7 @@ export function ResendToAgentsButton({
         <button
           type="button"
           onClick={() => void resend(true)}
-          className={`${compact ? "min-h-[32px] px-2.5 py-1 text-[11px]" : "min-h-[40px] px-3 py-2 text-xs"} rounded-xl border border-[var(--danger)] font-semibold text-[var(--danger)] transition hover:bg-[var(--fill)]`}
+          className={`${compact ? "min-h-[32px] px-2.5 py-1 text-[11px]" : "min-h-[40px] px-3 py-2 text-xs"} rounded-xl border border-[var(--danger)] font-semibold text-danger transition hover:bg-fill`}
         >
           إرسال لكل المندوبين رغم اللغة ({others})
         </button>

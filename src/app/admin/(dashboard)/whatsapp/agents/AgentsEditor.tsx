@@ -39,7 +39,7 @@ function AgentCard({ agent, stats }: { agent: AgentRow; stats: AgentCancelStats 
       else toast.error(r.error);
     });
 
-  const input = "min-h-[40px] w-full rounded-xl border border-[var(--accent-muted)] bg-[var(--background)] px-3 py-2 text-sm";
+  const input = "min-h-[40px] w-full rounded-xl border border-[var(--accent-muted)] bg-canvas px-3 py-2 text-sm";
   return (
     <AdminCard>
       <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -101,7 +101,7 @@ export function AgentsEditor({ agents, stats }: { agents: AgentRow[]; stats: Rec
   if (!agents.length) {
     return (
       <AdminCard>
-        <p className="text-sm text-[var(--muted)]">لا يوجد مندوب. أضف المندوبين من الخزينة (الأطراف) أولاً.</p>
+        <p className="text-sm text-muted">لا يوجد مندوب. أضف المندوبين من الخزينة (الأطراف) أولاً.</p>
       </AdminCard>
     );
   }

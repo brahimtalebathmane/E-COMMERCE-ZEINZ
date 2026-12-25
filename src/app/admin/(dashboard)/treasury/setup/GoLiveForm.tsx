@@ -115,11 +115,11 @@ export function GoLiveForm({ shippedOrders, today }: { shippedOrders: UnsettledO
       </AdminCard>
 
       <AdminCard title={a.treasury.carriedStep}>
-        <p className="text-xs text-[var(--muted)]">{a.treasury.carriedHint}</p>
+        <p className="text-xs text-muted">{a.treasury.carriedHint}</p>
         {shippedOrders.length === 0 ? (
-          <p className="mt-3 text-sm text-[var(--muted)]">{a.treasury.carriedNone}</p>
+          <p className="mt-3 text-sm text-muted">{a.treasury.carriedNone}</p>
         ) : (
-          <ul className="mt-3 max-h-[28rem] divide-y divide-[var(--admin-border)] overflow-y-auto">
+          <ul className="mt-3 max-h-[28rem] divide-y divide-line overflow-y-auto">
             {shippedOrders.map((o) => (
               <li key={o.orderId}>
                 <label className="flex min-h-[44px] cursor-pointer items-center gap-3 py-2 text-sm">
@@ -138,7 +138,7 @@ export function GoLiveForm({ shippedOrders, today }: { shippedOrders: UnsettledO
                   />
                   <span className="min-w-0 flex-1">
                     <span className="font-semibold">{o.productName}</span>{" "}
-                    <span className="text-xs text-[var(--muted)]">
+                    <span className="text-xs text-muted">
                       {o.customerName ?? "—"} · {formatDateAr(o.orderedAt)}
                     </span>
                   </span>
@@ -151,7 +151,7 @@ export function GoLiveForm({ shippedOrders, today }: { shippedOrders: UnsettledO
           </ul>
         )}
         {unpaid.size > 0 ? (
-          <p className="mt-2 text-sm font-semibold text-[var(--warning)]" dir="rtl">
+          <p className="mt-2 text-sm font-semibold text-warning" dir="rtl">
             {unpaid.size} · <span dir="ltr">{formatMoney(unpaidTotal, "MRU")}</span>
           </p>
         ) : null}

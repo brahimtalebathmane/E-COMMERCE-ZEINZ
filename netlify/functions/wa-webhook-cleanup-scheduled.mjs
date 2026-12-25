@@ -4,6 +4,8 @@
  * through public.wa_webhook_events_cleanup() (migration 125). Unprocessed
  * events are never deleted. There is no pg_cron on the database.
  */
+import { heartbeat } from "../lib/heartbeat.mjs";
+
 export default async function handler() {
   const base = (process.env.NEXT_PUBLIC_SUPABASE_URL || "").trim().replace(/^['"]|['"]$/g, "").replace(/\/$/, "");
   const key = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim().replace(/^['"]|['"]$/g, "");
@@ -21,11 +23,13 @@ export default async function handler() {
       signal: AbortSignal.timeout(25_000),
     });
     const body = await res.text();
+    await heartbeat("wa-webhook-cleanup", res.ok, res.status, res.ok ? null : body.slice(0, 300));
     if (!res.ok) console.error("[wa-webhook-cleanup]", res.status, body.slice(0, 300));
     else console.log("[wa-webhook-cleanup] deleted", body);
     return { statusCode: res.status, body };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    await heartbeat("wa-webhook-cleanup", false, null, message);
     console.error("[wa-webhook-cleanup]", message);
     return { statusCode: 500, body: JSON.stringify({ ok: false, error: message }) };
   }

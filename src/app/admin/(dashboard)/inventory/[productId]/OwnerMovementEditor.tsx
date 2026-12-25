@@ -159,7 +159,7 @@ export function OwnerSetStockSheet({
         return res;
       }}
     >
-      <p className="text-[15px] text-[var(--muted)]">{t.setStockCurrent.replace("{qty}", String(onHand))}</p>
+      <p className="text-[15px] text-muted">{t.setStockCurrent.replace("{qty}", String(onHand))}</p>
       <AdminInput label={a.inventory.colOnHand} type="text" inputMode="numeric" dir="ltr" value={qty} onChange={(e) => setQty(e.target.value)} />
     </OwnerEditSheet>
   );

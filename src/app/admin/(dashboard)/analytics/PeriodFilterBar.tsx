@@ -32,8 +32,8 @@ export function PeriodFilterBar({ period, monthsWithData, onChange, syncing }: P
   function segClass(active: boolean): string {
     return `px-3 py-1.5 text-xs font-semibold transition ${
       active
-        ? "bg-[var(--accent)] text-white"
-        : "bg-transparent text-[var(--muted)] hover:text-[var(--foreground)]"
+        ? "bg-brand text-white"
+        : "bg-transparent text-muted hover:text-ink"
     }`;
   }
 
@@ -81,7 +81,7 @@ export function PeriodFilterBar({ period, monthsWithData, onChange, syncing }: P
         ) : null}
 
         {syncing ? (
-          <span className="text-xs text-[var(--muted)]">{a.analytics.periodSyncing}</span>
+          <span className="text-xs text-muted">{a.analytics.periodSyncing}</span>
         ) : null}
       </div>
     </section>

@@ -39,7 +39,7 @@ export function WhatsAppTabs({ active, hide = [] }: { active: WhatsAppTab; hide?
           className={`shrink-0 rounded-xl px-3 py-2 text-sm font-semibold transition ${
             t.key === active
               ? "bg-[var(--foreground)] text-[var(--background)]"
-              : "bg-[var(--fill)] text-[var(--foreground)] hover:bg-[var(--fill-strong)]"
+              : "bg-fill text-ink hover:bg-fill-strong"
           }`}
         >
           {t.label}

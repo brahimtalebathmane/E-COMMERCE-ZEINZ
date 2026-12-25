@@ -52,12 +52,12 @@ export function TestChat() {
       <AdminCard noPadding>
         <div className="flex max-h-[60vh] min-h-[320px] flex-col gap-3 overflow-y-auto p-4">
           {bubbles.length === 0 ? (
-            <p className="m-auto text-sm text-[var(--muted)]">اكتب رسالة كأنك عميل، مثلاً: «السلام عليكم، بكم الساعة؟»</p>
+            <p className="m-auto text-sm text-muted">اكتب رسالة كأنك عميل، مثلاً: «السلام عليكم، بكم الساعة؟»</p>
           ) : null}
           {bubbles.map((b, i) => (
             <div key={i} className={`flex flex-col gap-1 ${b.role === "customer" ? "items-start" : "items-end"}`}>
               {b.images?.map((img) => (
-                <figure key={img.url} className="max-w-[220px] overflow-hidden rounded-xl border border-[var(--admin-border)]">
+                <figure key={img.url} className="max-w-[220px] overflow-hidden rounded-xl border border-line">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={img.url} alt="" className="w-full" />
                   <figcaption className="px-2 py-1 text-xs">{img.caption}</figcaption>
@@ -65,7 +65,7 @@ export function TestChat() {
               ))}
               <div
                 className={`max-w-[85%] whitespace-pre-wrap rounded-2xl px-3 py-2 text-sm ${
-                  b.role === "customer" ? "bg-[var(--fill)]" : "bg-[var(--hue-emerald-bg)]"
+                  b.role === "customer" ? "bg-fill" : "bg-[var(--hue-emerald-bg)]"
                 }`}
               >
                 {b.text}
@@ -86,18 +86,18 @@ export function TestChat() {
                     </AdminBadge>
                   ))}
                   {b.meta.order ? <AdminBadge size="sm" hue="emerald">طلب تجريبي: {b.meta.order.total}</AdminBadge> : null}
-                  <span className="text-xs text-[var(--muted)]" dir="ltr">
+                  <span className="text-xs text-muted" dir="ltr">
                     ${b.meta.costUsd.toFixed(5)} · {b.meta.modelCalls} call(s) · cache {b.meta.usage.cache_read_input_tokens}
                   </span>
-                  {b.meta.error ? <span className="w-full text-end text-xs text-[var(--danger)]" dir="ltr">{b.meta.error}</span> : null}
+                  {b.meta.error ? <span className="w-full text-end text-xs text-danger" dir="ltr">{b.meta.error}</span> : null}
                 </div>
               ) : null}
             </div>
           ))}
-          {pending ? <p className="self-end text-sm text-[var(--muted)]">البوت يكتب…</p> : null}
+          {pending ? <p className="self-end text-sm text-muted">البوت يكتب…</p> : null}
         </div>
         <form
-          className="flex gap-2 border-t border-[var(--admin-border)] p-3"
+          className="flex gap-2 border-t border-line p-3"
           onSubmit={(e) => {
             e.preventDefault();
             send();
@@ -119,10 +119,10 @@ export function TestChat() {
       <AdminCard title="خيارات">
         <div className="space-y-3">
           <AdminInput label="اسم العميل (اختياري)" value={name} onChange={(e) => setName(e.target.value)} />
-          <p className="text-sm text-[var(--muted)]" dir="ltr">
+          <p className="text-sm text-muted" dir="ltr">
             Total: ${totalCost.toFixed(5)}
           </p>
-          {error ? <p className="text-sm text-[var(--danger)]">{error}</p> : null}
+          {error ? <p className="text-sm text-danger">{error}</p> : null}
           <AdminButton
             variant="ghost"
             onClick={() => {

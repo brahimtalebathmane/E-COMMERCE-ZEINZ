@@ -33,8 +33,8 @@ const UUID_IN_PATH = /\/admin\/whatsapp\/([0-9a-f-]{36})/i;
 const chip = (active: boolean) =>
   `min-h-[32px] shrink-0 rounded-full px-3 py-1 text-[13px] font-medium transition ${
     active
-      ? "bg-[var(--accent-muted)] text-[var(--accent)]"
-      : "bg-[var(--chat-bar)] text-[var(--muted)] hover:text-[var(--foreground)]"
+      ? "bg-[var(--accent-muted)] text-brand"
+      : "bg-[var(--chat-bar)] text-muted hover:text-ink"
   }`;
 
 export function ConversationsView({
@@ -220,7 +220,7 @@ export function ConversationsView({
     <div className="flex h-full min-h-0 flex-col bg-[var(--chat-panel)]">
       <header className="shrink-0 space-y-2 border-b border-[var(--chat-divider)] px-3 pb-2 pt-[calc(env(safe-area-inset-top)+0.5rem)]">
         <div className="flex items-center justify-between gap-2">
-          <h1 className="text-[22px] font-bold text-[var(--foreground)]">{t.title}</h1>
+          <h1 className="text-[22px] font-bold text-ink">{t.title}</h1>
           <button
             type="button"
             aria-pressed={sound.enabled}
@@ -233,10 +233,10 @@ export function ConversationsView({
         {tabs}
         {extra}
         <label className="flex min-h-[40px] items-center gap-2 rounded-xl bg-[var(--chat-bar)] px-3">
-          <SearchIcon size={18} className="shrink-0 text-[var(--muted)]" />
+          <SearchIcon size={18} className="shrink-0 text-muted" />
           <input
             type="search"
-            className="min-w-0 flex-1 bg-transparent text-[15px] text-[var(--foreground)] outline-none placeholder:text-[var(--muted)]"
+            className="min-w-0 flex-1 bg-transparent text-[15px] text-ink outline-none placeholder:text-muted"
             placeholder={t.searchPlaceholder}
             aria-label={t.searchPlaceholder}
             value={query}
@@ -255,11 +255,11 @@ export function ConversationsView({
 
       <ul className="min-h-0 flex-1 overflow-y-auto overscroll-contain" aria-label={t.title}>
         {loadError ? (
-          <li className="p-6 text-center text-sm text-[var(--danger)]">{t.loadError}</li>
+          <li className="p-6 text-center text-sm text-danger">{t.loadError}</li>
         ) : rows.length === 0 ? (
-          <li className="p-6 text-center text-sm text-[var(--muted)]">{t.empty}</li>
+          <li className="p-6 text-center text-sm text-muted">{t.empty}</li>
         ) : visible.length === 0 ? (
-          <li className="p-6 text-center text-sm text-[var(--muted)]">{t.noMatch}</li>
+          <li className="p-6 text-center text-sm text-muted">{t.noMatch}</li>
         ) : (
           visible.map((row) => (
             <ConversationRow
@@ -276,7 +276,7 @@ export function ConversationsView({
             {loadingMore ? <ZeinaLoader size="sm" block={false} delayMs={0} /> : null}
             <button
               type="button"
-              className="text-xs font-semibold text-[var(--accent)] disabled:opacity-60"
+              className="text-xs font-semibold text-brand disabled:opacity-60"
               disabled={loadingMore}
               onClick={() => void loadMore()}
             >
@@ -341,15 +341,15 @@ const ConversationRow = memo(function ConversationRow({
         <Avatar name={row.customer_name} waId={row.wa_id} seed={row.wa_id ?? row.wa_user_id ?? row.id} size={48} />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5 self-stretch justify-center border-b border-[var(--chat-divider)] py-2">
           <div className="flex items-baseline gap-2">
-            <span className="min-w-0 flex-1 truncate text-[16px] font-medium text-[var(--foreground)]">{name}</span>
+            <span className="min-w-0 flex-1 truncate text-[16px] font-medium text-ink">{name}</span>
             <span
-              className={`shrink-0 text-[12px] ${row.needs_attention ? "font-semibold text-[var(--chat-brand)]" : "text-[var(--muted)]"}`}
+              className={`shrink-0 text-[12px] ${row.needs_attention ? "font-semibold text-[var(--chat-brand)]" : "text-muted"}`}
             >
               {waListTime(row.last_message_at, nowMs, c.yesterday)}
             </span>
           </div>
           <div className="flex items-center gap-1.5">
-            <p className="flex min-w-0 flex-1 items-center gap-1 truncate text-[14px] text-[var(--muted)]" dir="auto">
+            <p className="flex min-w-0 flex-1 items-center gap-1 truncate text-[14px] text-muted" dir="auto">
               {out ? <CheckIcon size={15} className="shrink-0" aria-hidden /> : null}
               {kind ? <PreviewIcon kind={kind} /> : null}
               <span className="truncate">

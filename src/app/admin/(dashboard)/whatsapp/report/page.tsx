@@ -63,7 +63,7 @@ function Items({ title, rows, render, chat, always, wa, call }: { title: string;
   return (
     <div>
       <h3 className="mb-1 text-sm font-semibold">
-        {title} <span className="text-[var(--muted)]">({rows?.length ?? 0})</span>
+        {title} <span className="text-muted">({rows?.length ?? 0})</span>
       </h3>
       {rows?.length ? (
         <ul className="space-y-1 text-sm">
@@ -87,7 +87,7 @@ function Items({ title, rows, render, chat, always, wa, call }: { title: string;
           })}
         </ul>
       ) : (
-        <p className="text-sm text-[var(--muted)]">لا شيء.</p>
+        <p className="text-sm text-muted">لا شيء.</p>
       )}
     </div>
   );
@@ -161,7 +161,7 @@ export default async function DailyReportPage({ searchParams }: { searchParams: 
       </form>
       {error || !r?.summary ? (
         <AdminCard>
-          <p className="text-sm text-[var(--danger)]">تعذّر تحميل التقرير{error ? `: ${error.message}` : ""}.</p>
+          <p className="text-sm text-danger">تعذّر تحميل التقرير{error ? `: ${error.message}` : ""}.</p>
         </AdminCard>
       ) : (
         <ReportBody r={r} wa={wa} />
@@ -190,7 +190,7 @@ function ReportBody({ r, wa }: { r: Report; wa: WaIds }) {
       </Section>
 
       <Section n={2} title={`المشاكل المفتوحة (${p.total})`}>
-        {p.total === 0 ? <p className="text-sm text-[var(--muted)]">لا مشاكل مفتوحة.</p> : null}
+        {p.total === 0 ? <p className="text-sm text-muted">لا مشاكل مفتوحة.</p> : null}
         <Items title="محادثات تنتظر شخصاً" rows={p.needs_attention} chat wa={wa} render={(x) => <>{String(x.name ?? "")} — {String(x.reason ?? "")} · {when(x.since)}</>} />
         <Items title="رسائل صوتية بلا رد" rows={p.voice} chat wa={wa} render={(x) => <>{String(x.name ?? "")} · {when(x.since)}</>} />
         <Items title="قائمة الاتصال (لم يُتصل بهم)" rows={p.call_list} wa={wa} call render={(x) => <>{code(x)} {x.product} — {String(x.customer ?? "")} · {when(x.since)}</>} />
@@ -215,13 +215,13 @@ function ReportBody({ r, wa }: { r: Report; wa: WaIds }) {
         <Items title="شُحن دون خصم من المخزون" rows={st.stock_missing} render={(x) => <>{code(x)} {x.product}</>} />
         <Items title={`نقد عند المندوب أكثر من ${t.cash_days} يوم`} rows={st.agent_cash_late} render={(x) => <>{String(x.agent ?? "")} — {money(x.amount)} ({String(x.orders)} طلب) · منذ {when(x.oldest)}</>} />
         <Items title={`بلا تحديث أكثر من ${t.stale_h} ساعة`} rows={st.stale} render={(x) => <>{code(x)} {x.product} — {STATUS[String(x.status)] ?? String(x.status)} · {String(x.hours)} ساعة</>} />
-        {Object.values(st).every((v) => !v?.length) ? <p className="text-sm text-[var(--muted)]">لا أخطاء ولا تأخيرات.</p> : null}
+        {Object.values(st).every((v) => !v?.length) ? <p className="text-sm text-muted">لا أخطاء ولا تأخيرات.</p> : null}
       </Section>
 
       <Section n={4} title="المندوبون">
         <div className="overflow-x-auto">
           <table className="w-full min-w-[640px] text-sm">
-            <thead className="text-xs text-[var(--muted)]">
+            <thead className="text-xs text-muted">
               <tr>
                 {["المندوب", "قبل", "سلّم", "ألغى", "لا يرد", "أجّل", "النقد المستحق عليه", "رسومه"].map((h) => (
                   <th key={h} className="p-2 text-start">
@@ -250,7 +250,7 @@ function ReportBody({ r, wa }: { r: Report; wa: WaIds }) {
 
       <Section n={5} title="الإلغاءات حسب السبب">
         {Object.keys(r.cancellations.by_reason ?? {}).length === 0 ? (
-          <p className="text-sm text-[var(--muted)]">لا إلغاءات.</p>
+          <p className="text-sm text-muted">لا إلغاءات.</p>
         ) : (
           <ul className="flex flex-wrap gap-2 text-sm">
             {Object.entries(r.cancellations.by_reason).map(([k, n]) => (
@@ -268,7 +268,7 @@ function ReportBody({ r, wa }: { r: Report; wa: WaIds }) {
               {code(x)} {x.product} — {REASON[String(x.reason)] ?? String(x.reason)}
               {x.source ? ` · ${SOURCE[String(x.source)] ?? String(x.source)}` : ""}
               {x.agent ? ` · ${String(x.agent)}` : ""}
-              {x.note ? <span className="block text-[var(--muted)]">«{String(x.note)}»</span> : <span className="block text-[var(--danger)]">بلا ملاحظة</span>}
+              {x.note ? <span className="block text-muted">«{String(x.note)}»</span> : <span className="block text-danger">بلا ملاحظة</span>}
             </>
           )}
         />
@@ -276,7 +276,7 @@ function ReportBody({ r, wa }: { r: Report; wa: WaIds }) {
 
       <Section n={6} title="التفاوض">
         {r.negotiation.length === 0 ? (
-          <p className="text-sm text-[var(--muted)]">لا طلبات مخفّضة.</p>
+          <p className="text-sm text-muted">لا طلبات مخفّضة.</p>
         ) : (
           <ul className="space-y-1 text-sm">
             {r.negotiation.map((d) => (
@@ -293,7 +293,7 @@ function ReportBody({ r, wa }: { r: Report; wa: WaIds }) {
 
       <Section n={7} title="مقارنة فيديو الاستخدام">
         {!r.video?.length ? (
-          <p className="text-sm text-[var(--muted)]">لا بيانات (يعمل بعد تفعيل مفتاح فيديو الاستخدام).</p>
+          <p className="text-sm text-muted">لا بيانات (يعمل بعد تفعيل مفتاح فيديو الاستخدام).</p>
         ) : (
           <ul className="space-y-1 text-sm">
             {r.video.map((v) => (

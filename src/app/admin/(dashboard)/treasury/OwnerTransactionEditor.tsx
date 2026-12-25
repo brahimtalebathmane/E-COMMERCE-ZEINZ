@@ -292,8 +292,8 @@ export function OwnerTransactionEditor({
               onChange={(e) => void upload(e.target.files?.[0])}
               className="block w-full text-sm"
             />
-            {uploading ? <span className="text-xs text-[var(--muted)]">{a.treasury.receiptUploading}</span> : null}
-            {newReceipt ? <span className="text-xs text-[var(--success)]">✓</span> : null}
+            {uploading ? <span className="text-xs text-muted">{a.treasury.receiptUploading}</span> : null}
+            {newReceipt ? <span className="text-xs text-success">✓</span> : null}
           </label>
           {txn.receiptPath && !newReceipt ? (
             <label className="flex min-h-[44px] items-center gap-3 text-[15px]">

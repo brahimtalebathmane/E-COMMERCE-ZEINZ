@@ -27,7 +27,7 @@ export default async function AutomationPage() {
       <WhatsAppTabs active="automation" />
       {error || !data ? (
         <AdminCard>
-          <p className="text-sm text-[var(--danger)]">تعذّر تحميل إعدادات الأتمتة{error ? `: ${error.message}` : " (الترحيل 098 غير مطبّق)"}.</p>
+          <p className="text-sm text-danger">تعذّر تحميل إعدادات الأتمتة{error ? `: ${error.message}` : " (الترحيل 098 غير مطبّق)"}.</p>
         </AdminCard>
       ) : (
         <AutomationSettingsForm settings={data as AutomationSettingsRow} whitelist={whitelist} />

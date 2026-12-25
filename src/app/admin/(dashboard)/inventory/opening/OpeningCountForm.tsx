@@ -51,9 +51,9 @@ export function OpeningCountForm({ products }: { products: Product[] }) {
 
   return (
     <AdminCard>
-      <p className="text-sm text-[var(--muted)]">{a.inventory.openingBody}</p>
-      <p className="mt-1 text-xs text-[var(--muted)]">{a.inventory.openingEmptyHint}</p>
-      <ul className="mt-4 divide-y divide-[var(--admin-border)]">
+      <p className="text-sm text-muted">{a.inventory.openingBody}</p>
+      <p className="mt-1 text-xs text-muted">{a.inventory.openingEmptyHint}</p>
+      <ul className="mt-4 divide-y divide-line">
         {products.map((p) => (
           <li key={p.productId} className="flex items-center justify-between gap-3 py-2">
             <label htmlFor={`count-${p.productId}`} className="text-sm font-semibold">
@@ -76,7 +76,7 @@ export function OpeningCountForm({ products }: { products: Product[] }) {
         ))}
       </ul>
       <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-sm text-[var(--muted)]" dir="rtl">
+        <p className="text-sm text-muted" dir="rtl">
           {parsed.lines.length} / {products.length} · <span dir="ltr">{parsed.total}</span>
         </p>
         <AdminButton disabled={saving || parsed.invalid} onClick={() => setConfirming(true)}>

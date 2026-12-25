@@ -111,7 +111,7 @@ function SenderStatusBadge() {
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <span className="text-xs font-semibold text-[var(--muted)]">{a.marketing.senderStatusLabel}</span>
+      <span className="text-xs font-semibold text-muted">{a.marketing.senderStatusLabel}</span>
       {checking ? (
         <AdminBadge hue="slate" size="sm">…</AdminBadge>
       ) : status?.connected ? (
@@ -133,7 +133,7 @@ function SenderStatusBadge() {
         type="button"
         onClick={check}
         aria-label="↻"
-        className="text-xs font-semibold text-[var(--accent)] underline-offset-2 hover:underline"
+        className="text-xs font-semibold text-brand underline-offset-2 hover:underline"
       >
         ↻
       </button>
@@ -382,11 +382,11 @@ export function MarketingView({ data }: { data: MarketingData }) {
       ) : null}
 
       <AdminCard className="space-y-6">
-        <h2 className="text-base font-semibold text-[var(--foreground)]">{a.marketing.newCampaign}</h2>
+        <h2 className="text-base font-semibold text-ink">{a.marketing.newCampaign}</h2>
 
         <div className="space-y-2">
           {templates === null ? (
-            <p className="text-sm text-[var(--muted)]">{a.marketing.templatesLoading}</p>
+            <p className="text-sm text-muted">{a.marketing.templatesLoading}</p>
           ) : templates.length === 0 ? (
             <p className="admin-alert-error">{templatesError ? `${a.marketing.templatesError} ${templatesError}` : a.marketing.templatesEmpty}</p>
           ) : (
@@ -429,7 +429,7 @@ export function MarketingView({ data }: { data: MarketingData }) {
 
             {selectedTemplate.headerFormat?.toUpperCase() === "IMAGE" ? (
               <div className="space-y-2">
-                <span className="text-xs font-semibold text-[var(--foreground)]">{a.marketing.headerImage}</span>
+                <span className="text-xs font-semibold text-ink">{a.marketing.headerImage}</span>
                 {imageUrl ? (
                   <div className="flex items-center gap-3">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -447,33 +447,33 @@ export function MarketingView({ data }: { data: MarketingData }) {
                     className="admin-input"
                   />
                 )}
-                {imageUploading ? <p className="text-xs text-[var(--muted)]">{a.marketing.uploadingImage}</p> : null}
+                {imageUploading ? <p className="text-xs text-muted">{a.marketing.uploadingImage}</p> : null}
               </div>
             ) : null}
 
-            <div className="rounded-xl border border-[var(--admin-border)] bg-[var(--fill)] p-3">
-              <p className="text-xs font-semibold text-[var(--muted)]">{a.marketing.templatePreview}</p>
+            <div className="rounded-xl border border-line bg-fill p-3">
+              <p className="text-xs font-semibold text-muted">{a.marketing.templatePreview}</p>
               <p className="mt-2 whitespace-pre-wrap text-sm" dir="auto">{renderTemplateBody(selectedTemplate.body, params)}</p>
-              {selectedTemplate.footer ? <p className="mt-2 text-xs text-[var(--muted)]">{selectedTemplate.footer}</p> : null}
+              {selectedTemplate.footer ? <p className="mt-2 text-xs text-muted">{selectedTemplate.footer}</p> : null}
               {selectedTemplate.buttons.length ? (
                 <div className="mt-2 flex flex-wrap gap-2">
                   {selectedTemplate.buttons.map((b, i) => (
-                    <span key={i} className="rounded-full border border-[var(--admin-border)] px-3 py-1 text-xs">{b.text}</span>
+                    <span key={i} className="rounded-full border border-line px-3 py-1 text-xs">{b.text}</span>
                   ))}
                 </div>
               ) : null}
               {stopIndex !== null ? (
-                <p className="mt-2 text-xs text-[var(--muted)]">
+                <p className="mt-2 text-xs text-muted">
                   {a.marketing.stopButtonNote.replace("{button}", selectedTemplate.buttons[stopIndex]?.text ?? "")}
                 </p>
               ) : null}
             </div>
-            {templateIssue ? <p className="text-xs text-[var(--danger)]">{templateIssue}</p> : null}
+            {templateIssue ? <p className="text-xs text-danger">{templateIssue}</p> : null}
           </div>
         ) : null}
 
         <div className="space-y-3">
-          <span className="text-xs font-semibold text-[var(--foreground)]">{a.marketing.audienceType}</span>
+          <span className="text-xs font-semibold text-ink">{a.marketing.audienceType}</span>
           <div className="flex flex-wrap gap-2">
             {(["all_confirmed", "by_product", "manual"] as AudienceType[]).map((type) => (
               <button
@@ -521,19 +521,19 @@ export function MarketingView({ data }: { data: MarketingData }) {
               </div>
 
               {manualSearchResults.length > 0 ? (
-                <ul className="max-h-56 space-y-1 overflow-y-auto rounded-xl border border-[var(--admin-border)] p-2">
+                <ul className="max-h-56 space-y-1 overflow-y-auto rounded-xl border border-line p-2">
                   {manualSearchResults.map((r) => {
                     const alreadyAdded = manualSelected.some((s) => s.phone === r.phone);
                     return (
                       <li key={r.phone} className="flex items-center justify-between gap-2 px-2 py-1.5 text-sm">
                         <span className="min-w-0 truncate">
-                          {r.customerName ?? "—"} <span className="text-[var(--muted)]" dir="ltr">{r.phone}</span>
+                          {r.customerName ?? "—"} <span className="text-muted" dir="ltr">{r.phone}</span>
                         </span>
                         <button
                           type="button"
                           disabled={alreadyAdded}
                           onClick={() => addManualRecipient(r)}
-                          className="shrink-0 text-xs font-semibold text-[var(--accent)] underline-offset-2 hover:underline disabled:cursor-not-allowed disabled:opacity-50"
+                          className="shrink-0 text-xs font-semibold text-brand underline-offset-2 hover:underline disabled:cursor-not-allowed disabled:opacity-50"
                         >
                           {alreadyAdded ? a.marketing.added : a.marketing.addCustomer}
                         </button>
@@ -545,19 +545,19 @@ export function MarketingView({ data }: { data: MarketingData }) {
 
               {manualSelected.length > 0 ? (
                 <div>
-                  <p className="text-xs font-semibold text-[var(--foreground)]">
+                  <p className="text-xs font-semibold text-ink">
                     {a.marketing.manualSelectedTitle}
                   </p>
-                  <ul className="mt-2 space-y-1 rounded-xl border border-[var(--admin-border)] p-2">
+                  <ul className="mt-2 space-y-1 rounded-xl border border-line p-2">
                     {manualSelected.map((r) => (
                       <li key={r.phone} className="flex items-center justify-between gap-2 px-2 py-1.5 text-sm">
                         <span className="min-w-0 truncate">
-                          {r.customerName ?? "—"} <span className="text-[var(--muted)]" dir="ltr">{r.phone}</span>
+                          {r.customerName ?? "—"} <span className="text-muted" dir="ltr">{r.phone}</span>
                         </span>
                         <button
                           type="button"
                           onClick={() => removeManualRecipient(r.phone)}
-                          className="shrink-0 text-xs font-semibold text-[var(--danger)] underline-offset-2 hover:underline"
+                          className="shrink-0 text-xs font-semibold text-danger underline-offset-2 hover:underline"
                         >
                           {a.marketing.removeRecipient}
                         </button>
@@ -569,9 +569,9 @@ export function MarketingView({ data }: { data: MarketingData }) {
             </div>
           ) : null}
 
-          <div className="rounded-xl border border-[var(--admin-border)] p-3">
-            <p className="text-xs font-semibold text-[var(--foreground)]">{a.marketing.excludeShippedTitle}</p>
-            <p className="mt-0.5 text-xs text-[var(--muted)]">{a.marketing.excludeShippedHint}</p>
+          <div className="rounded-xl border border-line p-3">
+            <p className="text-xs font-semibold text-ink">{a.marketing.excludeShippedTitle}</p>
+            <p className="mt-0.5 text-xs text-muted">{a.marketing.excludeShippedHint}</p>
             <ul className="mt-2 max-h-40 space-y-1 overflow-y-auto">
               {data.products.map((p) => (
                 <li key={p.id}>
@@ -589,7 +589,7 @@ export function MarketingView({ data }: { data: MarketingData }) {
             </ul>
           </div>
 
-          <p className="text-sm font-medium text-[var(--foreground)]">
+          <p className="text-sm font-medium text-ink">
             {previewLoading
               ? a.marketing.loadingRecipients
               : recipientCount !== null
@@ -597,11 +597,11 @@ export function MarketingView({ data }: { data: MarketingData }) {
                 : ""}
           </p>
           {!previewLoading && recipientCount === 0 ? (
-            <p className="text-xs text-[var(--muted)]">{a.marketing.noRecipients}</p>
+            <p className="text-xs text-muted">{a.marketing.noRecipients}</p>
           ) : null}
         </div>
 
-        <div className="border-t border-[var(--admin-border)] pt-4">
+        <div className="border-t border-line pt-4">
           <AdminButton type="button" disabled={!canSend} onClick={() => setConfirmOpen(true)}>
             {creating ? a.marketing.sending : a.marketing.send}
           </AdminButton>
@@ -609,8 +609,8 @@ export function MarketingView({ data }: { data: MarketingData }) {
       </AdminCard>
 
       <AdminCard className="overflow-hidden" noPadding>
-        <div className="border-b border-[var(--admin-border)] px-4 py-4 sm:px-5">
-          <h2 className="text-base font-semibold text-[var(--foreground)]">{a.marketing.historyTitle}</h2>
+        <div className="border-b border-line px-4 py-4 sm:px-5">
+          <h2 className="text-base font-semibold text-ink">{a.marketing.historyTitle}</h2>
         </div>
         {data.campaigns.length === 0 ? (
           <AdminEmptyState title={a.marketing.historyEmpty} />
@@ -636,7 +636,7 @@ export function MarketingView({ data }: { data: MarketingData }) {
                     {c.channel === "template" ? (
                       <span dir="ltr">{c.templateName}</span>
                     ) : (
-                      <span className="text-[var(--muted)]">{a.marketing.oldCampaign}</span>
+                      <span className="text-muted">{a.marketing.oldCampaign}</span>
                     )}
                   </AdminTd>
                   <AdminTd>{AUDIENCE_LABEL[c.audienceType]}</AdminTd>
@@ -655,7 +655,7 @@ export function MarketingView({ data }: { data: MarketingData }) {
                           type="button"
                           disabled={resumingId === c.id}
                           onClick={() => void onResume(c.id)}
-                          className="text-xs font-semibold text-[var(--accent)] underline-offset-2 hover:underline disabled:opacity-60"
+                          className="text-xs font-semibold text-brand underline-offset-2 hover:underline disabled:opacity-60"
                         >
                           {resumingId === c.id ? a.marketing.resuming : a.marketing.resume}
                         </button>
@@ -663,7 +663,7 @@ export function MarketingView({ data }: { data: MarketingData }) {
                       <button
                         type="button"
                         onClick={() => void onOpenRecipients(c.id)}
-                        className="text-xs font-semibold text-[var(--accent)] underline-offset-2 hover:underline"
+                        className="text-xs font-semibold text-brand underline-offset-2 hover:underline"
                       >
                         {a.marketing.recipientsListTitle}
                       </button>
@@ -715,29 +715,29 @@ function RecipientsDrawer({
   return (
     <div className="admin-shell fixed inset-0 z-[100] flex items-end justify-center p-0 sm:items-center sm:p-4" dir="rtl" lang="ar">
       <button type="button" className="absolute inset-0 bg-[var(--overlay)] md:backdrop-blur-[2px]" onClick={onClose} aria-label={a.marketing.close} />
-      <div className="relative z-10 flex max-h-[min(92dvh,900px)] w-full max-w-lg flex-col rounded-t-2xl border border-[var(--admin-border-strong)] bg-[var(--admin-elevated)] shadow-[0_24px_60px_-24px_rgba(0,0,0,0.85)] sm:max-h-[85vh] sm:rounded-2xl">
+      <div className="relative z-10 flex max-h-[min(92dvh,900px)] w-full max-w-lg flex-col rounded-t-2xl border border-line-strong bg-[var(--admin-elevated)] shadow-[0_24px_60px_-24px_rgba(0,0,0,0.85)] sm:max-h-[85vh] sm:rounded-2xl">
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--accent-muted)] px-4 py-4 sm:px-5">
           <div className="min-w-0">
             <h2 className="text-lg font-semibold">{a.marketing.recipientsListTitle}</h2>
-            <p className="mt-0.5 truncate text-xs text-[var(--muted)]">
+            <p className="mt-0.5 truncate text-xs text-muted">
               {AUDIENCE_LABEL[campaign.audienceType]} · {STATUS_LABEL[campaign.status]}
             </p>
           </div>
-          <button type="button" onClick={onClose} className="min-h-[40px] shrink-0 rounded-xl border border-[var(--accent-muted)] bg-[var(--card)] px-3 py-2 text-sm font-medium">
+          <button type="button" onClick={onClose} className="min-h-[40px] shrink-0 rounded-xl border border-[var(--accent-muted)] bg-surface px-3 py-2 text-sm font-medium">
             {a.marketing.close}
           </button>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">
           {loading || !rows ? (
-            <p className="text-sm text-[var(--muted)]">…</p>
+            <p className="text-sm text-muted">…</p>
           ) : rows.length === 0 ? (
             <AdminEmptyState title={a.marketing.historyEmpty} />
           ) : (
             <ul className="space-y-2">
               {rows.map((r) => (
-                <li key={r.id} className="flex items-center justify-between gap-2 rounded-lg border border-[var(--admin-border)] px-3 py-2 text-sm">
+                <li key={r.id} className="flex items-center justify-between gap-2 rounded-lg border border-line px-3 py-2 text-sm">
                   <span className="min-w-0 truncate">
-                    {r.customerName ?? "—"} <span className="text-[var(--muted)]" dir="ltr">{r.phone}</span>
+                    {r.customerName ?? "—"} <span className="text-muted" dir="ltr">{r.phone}</span>
                   </span>
                   <AdminBadge hue={(RECIPIENT_STATUS[r.status] ?? RECIPIENT_STATUS.pending).hue} size="sm">
                     {(RECIPIENT_STATUS[r.status] ?? RECIPIENT_STATUS.pending).label}

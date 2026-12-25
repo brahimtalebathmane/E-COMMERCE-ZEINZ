@@ -56,7 +56,7 @@ export default async function DeletedOrdersPage({ searchParams }: Props) {
     return (
       <div>
         <h1 className="text-2xl font-semibold">{a.deletedOrders.title}</h1>
-        <p className="mt-4 text-sm text-[var(--danger)]">{a.deletedOrders.forbidden}</p>
+        <p className="mt-4 text-sm text-danger">{a.deletedOrders.forbidden}</p>
       </div>
     );
   }
@@ -89,7 +89,7 @@ export default async function DeletedOrdersPage({ searchParams }: Props) {
     return (
       <div>
         <h1 className="text-2xl font-semibold">{a.deletedOrders.title}</h1>
-        <p className="mt-4 text-sm text-[var(--danger)]">
+        <p className="mt-4 text-sm text-danger">
           {a.deletedOrders.loadError} {error.message}
         </p>
       </div>
@@ -134,13 +134,13 @@ export default async function DeletedOrdersPage({ searchParams }: Props) {
       <p className="text-sm">
         <Link
           href="/admin/orders"
-          className="text-[var(--accent)] underline-offset-2 hover:underline"
+          className="text-brand underline-offset-2 hover:underline"
         >
           {a.deletedOrders.backToOrders}
         </Link>
       </p>
       {outsideScopeCount > 0 ? (
-        <p className="rounded-xl border border-amber-400/30 bg-amber-400/5 px-4 py-3 text-xs text-[var(--warning)]">
+        <p className="rounded-xl border border-amber-400/30 bg-amber-400/5 px-4 py-3 text-xs text-warning">
           {a.deletedOrders.outsideScope.replace("{count}", String(outsideScopeCount))}{" "}
           <Link
             href="/admin/orders/deleted?allCountries=1"
@@ -151,11 +151,11 @@ export default async function DeletedOrdersPage({ searchParams }: Props) {
         </p>
       ) : null}
       {showAllCountries ? (
-        <p className="text-xs text-[var(--muted)]">
+        <p className="text-xs text-muted">
           {a.deletedOrders.showingAllCountries}{" "}
           <Link
             href="/admin/orders/deleted"
-            className="font-semibold text-[var(--accent)] underline-offset-2 hover:underline"
+            className="font-semibold text-brand underline-offset-2 hover:underline"
           >
             {a.deletedOrders.backToScoped}
           </Link>

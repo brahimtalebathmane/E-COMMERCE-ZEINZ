@@ -36,16 +36,16 @@ export function SettlementsList({ settlements, canVoid }: { settlements: Settlem
     }
   }
 
-  if (settlements.length === 0) return <p className="text-sm text-[var(--muted)]">—</p>;
+  if (settlements.length === 0) return <p className="text-sm text-muted">—</p>;
 
   return (
     <>
-      <ul className="divide-y divide-[var(--admin-border)]">
+      <ul className="divide-y divide-line">
         {settlements.map((s) => (
           <li key={s.id} className={`flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm ${s.voidedAt ? "opacity-60" : ""}`}>
             <span className="min-w-0 break-words">
               <span className="font-semibold">{formatDateAr(s.settledOn)}</span>{" "}
-              <span className="text-xs text-[var(--muted)]">
+              <span className="text-xs text-muted">
                 {a.treasury.agentOrders.replace("{count}", String(s.orders))} · {s.accountName}
               </span>
               {s.voidedAt ? (
@@ -58,15 +58,15 @@ export function SettlementsList({ settlements, canVoid }: { settlements: Settlem
             </span>
             <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs" dir="ltr">
               <span>{formatMoney(s.collected, "MRU")}</span>
-              <span className="text-[var(--muted)]">− {formatMoney(s.fees, "MRU")}</span>
+              <span className="text-muted">− {formatMoney(s.fees, "MRU")}</span>
               <span className="font-bold">= {formatMoney(s.received, "MRU")}</span>
-              {s.difference !== 0 ? <span className="text-[var(--warning)]">({formatMoney(s.difference, "MRU")})</span> : null}
+              {s.difference !== 0 ? <span className="text-warning">({formatMoney(s.difference, "MRU")})</span> : null}
             </span>
             {canVoid && !s.voidedAt ? (
               <button
                 type="button"
                 onClick={() => setVoiding(s)}
-                className="inline-flex min-h-[44px] items-center text-xs font-semibold text-[var(--danger)] underline-offset-2 hover:underline md:min-h-0"
+                className="inline-flex min-h-[44px] items-center text-xs font-semibold text-danger underline-offset-2 hover:underline md:min-h-0"
               >
                 {a.treasury.voidSettlement}
               </button>
@@ -91,7 +91,7 @@ export function SettlementsList({ settlements, canVoid }: { settlements: Settlem
             </AdminSheetActions>
           }
         >
-          <p className="text-xs text-[var(--muted)]">{a.treasury.voidHint}</p>
+          <p className="text-xs text-muted">{a.treasury.voidHint}</p>
           <AdminInput label={a.treasury.reason} value={reason} disabled={busy} onChange={(e) => setReason(e.target.value)} />
         </AdminSheet>
       ) : null}

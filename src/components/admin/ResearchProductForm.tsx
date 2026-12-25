@@ -133,13 +133,13 @@ export function ResearchProductForm({ mode, initial }: Props) {
 
   return (
     <form onSubmit={onSubmit} className="mx-auto max-w-xl space-y-6 text-start" dir="rtl">
-      <div className="rounded-xl border border-[var(--accent-muted)] bg-[var(--card)] p-4">
+      <div className="rounded-xl border border-[var(--accent-muted)] bg-surface p-4">
         <h2 className="text-base font-bold">
           {mode === "create" ? a.researchForm.title : a.editResearch.title}
         </h2>
-        <p className="mt-1 text-xs text-[var(--muted)]">{a.researchForm.hint}</p>
+        <p className="mt-1 text-xs text-muted">{a.researchForm.hint}</p>
         {mode === "edit" && initial ? (
-          <p className="mt-2 text-xs text-[var(--muted)]">
+          <p className="mt-2 text-xs text-muted">
             {a.productForm.slugFixed}{" "}
             <code className="font-mono" dir="ltr">
               {initial.slug}
@@ -171,7 +171,7 @@ export function ResearchProductForm({ mode, initial }: Props) {
         <input
           type="file"
           accept="image/*"
-          className="mt-2 block w-full text-sm file:rounded-lg file:border file:border-[var(--accent-muted)] file:bg-[var(--card)] file:px-3 file:py-2"
+          className="mt-2 block w-full text-sm file:rounded-lg file:border file:border-[var(--accent-muted)] file:bg-surface file:px-3 file:py-2"
           onChange={(e) => {
             const f = e.target.files?.[0];
             if (f) void uploadMainImage(f);
@@ -179,7 +179,7 @@ export function ResearchProductForm({ mode, initial }: Props) {
           }}
         />
         {uploading ? (
-          <p className="mt-1 text-xs text-[var(--muted)]">{a.researchForm.uploading}</p>
+          <p className="mt-1 text-xs text-muted">{a.researchForm.uploading}</p>
         ) : null}
         {mediaUrl.trim() ? (
           // eslint-disable-next-line @next/next/no-img-element
@@ -223,13 +223,13 @@ export function ResearchProductForm({ mode, initial }: Props) {
       {marginPct != null ? (
         <p
           className={`text-sm font-semibold ${
-            marginPct > 60 ? "text-[var(--success)]" : "text-[var(--warning)]"
+            marginPct > 60 ? "text-success" : "text-warning"
           }`}
           dir="ltr"
         >
           {a.pipeline.marginLabel}: {Math.round(marginPct * 10) / 10}%
           {Number.isFinite(priceNum) ? (
-            <span className="ms-2 font-normal text-[var(--muted)]">
+            <span className="ms-2 font-normal text-muted">
               ({formatPrice(priceNum)})
             </span>
           ) : null}
@@ -264,12 +264,12 @@ export function ResearchProductForm({ mode, initial }: Props) {
       </div>
 
       {error ? (
-        <p className="text-sm text-[var(--danger)]" role="alert">
+        <p className="text-sm text-danger" role="alert">
           {error}
         </p>
       ) : null}
 
-      <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-10 -mx-4 flex flex-col gap-2 border-t border-[var(--admin-border)] bg-[var(--background)]/95 px-4 py-3 md:backdrop-blur sm:flex-row sm:flex-wrap sm:gap-3 lg:static lg:mx-0 lg:border-0 lg:bg-transparent lg:px-0 lg:py-0 lg:backdrop-blur-none">
+      <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-10 -mx-4 flex flex-col gap-2 border-t border-line bg-[var(--background)]/95 px-4 py-3 md:backdrop-blur sm:flex-row sm:flex-wrap sm:gap-3 lg:static lg:mx-0 lg:border-0 lg:bg-transparent lg:px-0 lg:py-0 lg:backdrop-blur-none">
         <button
           type="submit"
           disabled={busy}

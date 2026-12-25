@@ -12,6 +12,7 @@ import type { OrderStatus } from "@/types";
 import { parseProductTestStatus } from "@/lib/product-test-status";
 import { DashboardHome, type DashboardData, type DashboardVisibility } from "./DashboardHome";
 import { enforceAdminRoute } from "@/lib/auth/route-guard";
+import { SystemHealthCard } from "@/components/admin/SystemHealthCard";
 
 export const dynamic = "force-dynamic";
 
@@ -75,7 +76,7 @@ export default async function AdminHomePage() {
     return (
       <div>
         <h1 className="text-2xl font-bold">{a.dashboard.title}</h1>
-        <p className="mt-4 text-sm text-[var(--danger)]">
+        <p className="mt-4 text-sm text-danger">
           {a.dashboard.loadError} {productsRes.error.message}
         </p>
       </div>
@@ -85,7 +86,7 @@ export default async function AdminHomePage() {
     return (
       <div>
         <h1 className="text-2xl font-bold">{a.dashboard.title}</h1>
-        <p className="mt-4 text-sm text-[var(--danger)]">
+        <p className="mt-4 text-sm text-danger">
           {a.dashboard.loadError} {summaryRes.error.message}
         </p>
       </div>
@@ -161,6 +162,7 @@ export default async function AdminHomePage() {
 
   return (
     <div>
+      {access?.isOwner ? <SystemHealthCard /> : null}
       <DashboardHome
         data={data}
         visibility={visibility}

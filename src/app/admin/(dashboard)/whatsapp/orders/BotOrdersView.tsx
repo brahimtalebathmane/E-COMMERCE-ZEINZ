@@ -73,7 +73,7 @@ function OrderCard({ row, canConfirm, canCancel }: { row: BotOrderRow; canConfir
             </AdminBadge>
           ) : null}
         </div>
-        <p className="text-sm text-[var(--muted)]">
+        <p className="text-sm text-muted">
           {row.delivery_area ?? "—"}
           {row.delivery_address ? ` — ${row.delivery_address}` : ""} · <span dir="ltr">{when(row.created_at)}</span>
         </p>
@@ -104,14 +104,14 @@ function OrderCard({ row, canConfirm, canCancel }: { row: BotOrderRow; canConfir
               <AdminButton variant="ghost" onClick={() => run(() => markBotOrderNoAnswerAction(row.id, notify))} disabled={pending}>
                 لم يرد
               </AdminButton>
-              <label className="flex items-center gap-1.5 text-xs text-[var(--muted)]">
+              <label className="flex items-center gap-1.5 text-xs text-muted">
                 <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} />
                 أرسل له رسالة واتساب
               </label>
             </>
           ) : null}
         </div>
-        {msg ? <p className={`text-sm ${msg.ok ? "text-[var(--muted)]" : "text-[var(--danger)]"}`}>{msg.text}</p> : null}
+        {msg ? <p className={`text-sm ${msg.ok ? "text-muted" : "text-danger"}`}>{msg.text}</p> : null}
       </div>
     </AdminCard>
   );
@@ -137,17 +137,17 @@ export function BotOrdersView({
       )}
       {recent.length ? (
         <AdminCard title="آخر الطلبات المعالجة">
-          <ul className="divide-y divide-[var(--admin-border)] text-sm">
+          <ul className="divide-y divide-line text-sm">
             {recent.map((row) => (
               <li key={row.id} className="flex flex-wrap items-center gap-2 py-2">
                 <AdminBadge size="sm" hue={row.status === "cancelled" ? "red" : "emerald"}>
                   {STATUS_LABEL[row.status] ?? row.status}
                 </AdminBadge>
                 <span>{row.customer_name || "عميل"}</span>
-                <span className="text-[var(--muted)]">
+                <span className="text-muted">
                   {row.products?.name_ar ?? "منتج"} × {row.quantity}{upsellLabel(row)} — {Number(row.total_price)} {row.currency}
                 </span>
-                <span className="text-[var(--muted)]" dir="ltr">{when(row.created_at)}</span>
+                <span className="text-muted" dir="ltr">{when(row.created_at)}</span>
               </li>
             ))}
           </ul>

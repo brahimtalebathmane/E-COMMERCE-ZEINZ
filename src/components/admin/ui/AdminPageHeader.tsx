@@ -13,7 +13,7 @@ export function AdminPageHeader({ title, subtitle, actions }: Props) {
       <div className="min-w-0">
         <h1 className="admin-page-title">{title}</h1>
         {subtitle ? (
-          <p className="mt-1 text-sm text-[var(--muted)]">{subtitle}</p>
+          <p className="mt-1 text-sm text-muted">{subtitle}</p>
         ) : null}
       </div>
       {actions ? (

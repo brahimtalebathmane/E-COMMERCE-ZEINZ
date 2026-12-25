@@ -107,8 +107,8 @@ export function DeletedOrdersView({
 
   return (
     <AdminCard title={a.deletedOrders.title} noPadding>
-      <div className="flex items-center justify-between gap-3 border-b border-[var(--admin-border)] px-4 py-3 sm:px-5">
-        <p className="text-xs text-[var(--muted)]">
+      <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3 sm:px-5">
+        <p className="text-xs text-muted">
           {a.deletedOrders.countLabel.replace("{count}", String(total))}
         </p>
         {selected.size > 0 ? (
@@ -192,19 +192,19 @@ export function DeletedOrdersView({
           </div>
 
           {totalPages > 1 ? (
-            <div className="flex items-center justify-between gap-3 border-t border-[var(--admin-border)] px-4 py-3 sm:px-5">
+            <div className="flex items-center justify-between gap-3 border-t border-line px-4 py-3 sm:px-5">
               <Link
                 href={`/admin/orders/deleted?page=${Math.max(1, page - 1)}`}
                 aria-disabled={page <= 1}
                 className={`text-xs font-semibold ${
                   page <= 1
-                    ? "pointer-events-none text-[var(--muted)] opacity-50"
-                    : "text-[var(--accent)] hover:underline"
+                    ? "pointer-events-none text-muted opacity-50"
+                    : "text-brand hover:underline"
                 }`}
               >
                 {a.deletedOrders.prevPage}
               </Link>
-              <span className="text-xs text-[var(--muted)]">
+              <span className="text-xs text-muted">
                 {a.deletedOrders.pageInfo.replace("{page}", String(page)).replace("{totalPages}", String(totalPages))}
               </span>
               <Link
@@ -212,8 +212,8 @@ export function DeletedOrdersView({
                 aria-disabled={page >= totalPages}
                 className={`text-xs font-semibold ${
                   page >= totalPages
-                    ? "pointer-events-none text-[var(--muted)] opacity-50"
-                    : "text-[var(--accent)] hover:underline"
+                    ? "pointer-events-none text-muted opacity-50"
+                    : "text-brand hover:underline"
                 }`}
               >
                 {a.deletedOrders.nextPage}

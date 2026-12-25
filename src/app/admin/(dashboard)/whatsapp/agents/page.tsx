@@ -82,7 +82,7 @@ export default async function AgentsPage({ searchParams }: { searchParams: Promi
       <WhatsAppTabs active="agents" />
       {agentsRes.error ? (
         <AdminCard>
-          <p className="text-sm text-[var(--danger)]">تعذّر تحميل المندوبين: {agentsRes.error.message}</p>
+          <p className="text-sm text-danger">تعذّر تحميل المندوبين: {agentsRes.error.message}</p>
         </AdminCard>
       ) : (
         <>
@@ -93,12 +93,12 @@ export default async function AgentsPage({ searchParams }: { searchParams: Promi
                 key={p.key}
                 href={linkFor({ f: filter, period: p.key })}
                 aria-current={period === p.key ? "page" : undefined}
-                className={`rounded-xl px-3 py-1.5 text-xs font-semibold ${period === p.key ? "bg-[var(--foreground)] text-[var(--background)]" : "bg-[var(--fill)]"}`}
+                className={`rounded-xl px-3 py-1.5 text-xs font-semibold ${period === p.key ? "bg-[var(--foreground)] text-[var(--background)]" : "bg-fill"}`}
               >
                 {p.label}
               </Link>
             ))}
-            {statsRes.error ? <span className="text-xs text-[var(--danger)]">تعذّر حساب معدل الإلغاء: {statsRes.error.message}</span> : null}
+            {statsRes.error ? <span className="text-xs text-danger">تعذّر حساب معدل الإلغاء: {statsRes.error.message}</span> : null}
           </div>
           <AgentsEditor
             stats={statsRes.error ? null : statsByAgent} agents={agents.map((a) => ({ ...a, default_delivery_fee: a.default_delivery_fee === null ? null : Number(a.default_delivery_fee) }))}
@@ -114,18 +114,18 @@ export default async function AgentsPage({ searchParams }: { searchParams: Promi
               key={f.key}
               href={linkFor({ f: f.key, period })}
               aria-current={filter === f.key ? "page" : undefined}
-              className={`rounded-xl px-3 py-1.5 text-xs font-semibold ${filter === f.key ? "bg-[var(--foreground)] text-[var(--background)]" : "bg-[var(--fill)]"}`}
+              className={`rounded-xl px-3 py-1.5 text-xs font-semibold ${filter === f.key ? "bg-[var(--foreground)] text-[var(--background)]" : "bg-fill"}`}
             >
               {f.label}
             </Link>
           ))}
         </div>
         {rows.length === 0 ? (
-          <p className="text-sm text-[var(--muted)]">لا توجد طلبات.</p>
+          <p className="text-sm text-muted">لا توجد طلبات.</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
-              <thead className="text-xs text-[var(--muted)]">
+              <thead className="text-xs text-muted">
                 <tr>
                   <th className="p-2 text-start">المنتج</th>
                   <th className="p-2 text-start">الزبون / المنطقة</th>
@@ -145,7 +145,7 @@ export default async function AgentsPage({ searchParams }: { searchParams: Promi
                       {o.delivery_state === "offered" && !o.treasury_parties ? "غير مقبول" : (DELIVERY_STATE_LABEL[o.delivery_state] ?? o.delivery_state)}
                       {o.delivery_state === "postponed" && o.postponed_until ? ` — ${o.postponed_until.slice(0, 16).replace("T", " ")}` : ""}
                       {o.call_attempts ? ` · ${o.call_attempts} محاولة` : ""}
-                      {o.automation_alert ? <span className="block text-xs text-[var(--danger)]">⚠️ {o.automation_alert}</span> : null}
+                      {o.automation_alert ? <span className="block text-xs text-danger">⚠️ {o.automation_alert}</span> : null}
                     </td>
                     <td className="p-2">{o.treasury_parties?.name ?? "—"}</td>
                     <td className="p-2 tabular-nums">{Number(o.total_price)}</td>

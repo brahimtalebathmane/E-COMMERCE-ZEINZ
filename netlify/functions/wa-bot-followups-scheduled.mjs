@@ -5,6 +5,8 @@
  * while bot_settings.followups_enabled is false, at night (22:00–07:59
  * Nouakchott), or when no chat is due.
  */
+import { heartbeat } from "../lib/heartbeat.mjs";
+
 export default async function handler() {
   const base = (process.env.NEXT_PUBLIC_SUPABASE_URL || "").trim().replace(/^['"]|['"]$/g, "").replace(/\/$/, "");
   const key = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim().replace(/^['"]|['"]$/g, "");
@@ -22,10 +24,12 @@ export default async function handler() {
       signal: AbortSignal.timeout(25_000),
     });
     const body = await res.text();
+    await heartbeat("wa-bot-followups", res.ok, res.status, res.ok ? null : body.slice(0, 300));
     if (!res.ok) console.error("[wa-bot-followups]", res.status, body.slice(0, 300));
     return { statusCode: res.status, body };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    await heartbeat("wa-bot-followups", false, null, message);
     console.error("[wa-bot-followups]", message);
     return { statusCode: 500, body: JSON.stringify({ ok: false, error: message }) };
   }

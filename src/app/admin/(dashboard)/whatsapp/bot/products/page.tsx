@@ -46,7 +46,7 @@ export default async function BotProductsPage() {
       <WhatsAppTabs active="products" />
       {error ? (
         <AdminCard>
-          <p className="text-sm text-[var(--danger)]">تعذّر تحميل المنتجات.</p>
+          <p className="text-sm text-danger">تعذّر تحميل المنتجات.</p>
         </AdminCard>
       ) : (
         <BotProductsView rows={rows as BotProductRow[]} />

@@ -56,7 +56,7 @@ export default async function BotOrdersPage() {
       <WhatsAppTabs active="orders" />
       {pending.error || recent.error ? (
         <AdminCard>
-          <p className="text-sm text-[var(--danger)]">تعذّر تحميل الطلبات.</p>
+          <p className="text-sm text-danger">تعذّر تحميل الطلبات.</p>
         </AdminCard>
       ) : (
         <>

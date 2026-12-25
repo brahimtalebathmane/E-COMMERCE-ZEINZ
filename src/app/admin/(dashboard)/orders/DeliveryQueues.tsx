@@ -26,10 +26,10 @@ export function DeliveryQueues({ queues, onOpen }: { queues: Queues; onOpen: (or
       onClick={() => setTab((t) => (t === key ? null : key))}
       aria-pressed={tab === key}
       className={`rounded-full border px-3 py-1.5 text-sm font-semibold ${
-        tab === key ? "border-[var(--accent)] bg-[var(--accent-muted)]" : "border-[var(--border)] bg-[var(--card)]"
+        tab === key ? "border-[var(--accent)] bg-[var(--accent-muted)]" : "border-[var(--border)] bg-surface"
       }`}
     >
-      {label} <span className="text-[var(--muted)]">({count})</span>
+      {label} <span className="text-muted">({count})</span>
       {alert > 0 ? <span className="ms-1 rounded-full bg-[var(--danger)] px-1.5 text-xs text-white">{alert} متأخر</span> : null}
     </button>
   );
@@ -49,10 +49,10 @@ export function DeliveryQueues({ queues, onOpen }: { queues: Queues; onOpen: (or
             <span className="font-semibold">{o.shortCode ? `#${o.shortCode}` : `#${o.id.slice(0, 6).toUpperCase()}`}</span>{" "}
             {o.productName} — {o.customerName ?? "—"} — {o.area ?? "—"}
           </span>
-          <span className="text-xs text-[var(--muted)]">
+          <span className="text-xs text-muted">
             {o.agentName ? `🛵 ${o.agentName}` : "بلا مندوب"} · {o.deliveryState ? (DELIVERY_STATE_LABEL[o.deliveryState] ?? o.deliveryState) : "لم يُرسل للمندوبين"} ·{" "}
             {tab === "postponed" && o.postponedUntil ? (
-              <span className={late ? "font-semibold text-[var(--danger)]" : ""}>{late ? "⏰ " : ""}{fmt(o.postponedUntil)}</span>
+              <span className={late ? "font-semibold text-danger" : ""}>{late ? "⏰ " : ""}{fmt(o.postponedUntil)}</span>
             ) : (
               ageLabel(o.confirmedAt, now)
             )}
@@ -72,7 +72,7 @@ export function DeliveryQueues({ queues, onOpen }: { queues: Queues; onOpen: (or
         list.length ? (
           <ul className="admin-card mt-2 max-h-[60vh] space-y-2 overflow-y-auto p-3">{list.map(row)}</ul>
         ) : (
-          <p className="mt-2 text-sm text-[var(--muted)]">لا يوجد.</p>
+          <p className="mt-2 text-sm text-muted">لا يوجد.</p>
         )
       ) : null}
     </div>

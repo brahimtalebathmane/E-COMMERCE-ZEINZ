@@ -153,7 +153,7 @@ export function MetaMonitoringView({
         </div>
 
         {rows.length === 0 ? (
-          <p className="px-1 py-10 text-center text-sm text-[var(--muted)]">{a.meta.noRows}</p>
+          <p className="px-1 py-10 text-center text-sm text-muted">{a.meta.noRows}</p>
         ) : (
           <>
             {/* Mobile cards */}
@@ -161,16 +161,16 @@ export function MetaMonitoringView({
               {rows.map((row) => (
                 <article
                   key={row.id}
-                  className={`rounded-2xl border border-[var(--admin-border)] bg-[var(--fill)] p-4 ${
+                  className={`rounded-2xl border border-line bg-fill p-4 ${
                     highlightedIds.has(row.id) ? "bg-sky-400/10 ring-1 ring-sky-400/30" : ""
                   }`}
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="text-sm font-semibold text-[var(--foreground)]">
+                      <p className="text-sm font-semibold text-ink">
                         {eventTypeLabel(row.event_type)}
                       </p>
-                      <p className="mt-1 font-mono text-xs text-[var(--muted)]" dir="ltr">
+                      <p className="mt-1 font-mono text-xs text-muted" dir="ltr">
                         {formatTime(row.created_at)}
                       </p>
                     </div>
@@ -179,35 +179,35 @@ export function MetaMonitoringView({
                     </AdminBadge>
                   </div>
                   {row.reason ? (
-                    <p className="mt-3 break-words text-sm leading-relaxed text-[var(--muted)]">
+                    <p className="mt-3 break-words text-sm leading-relaxed text-muted">
                       {row.reason}
                     </p>
                   ) : null}
                   <dl className="mt-3 grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
                     <div>
-                      <dt className="font-semibold uppercase tracking-wide text-[var(--muted)]">
+                      <dt className="font-semibold uppercase tracking-wide text-muted">
                         {a.meta.colOrder}
                       </dt>
                       <dd className="mt-0.5">
                         {row.order_id ? (
                           <Link
                             href={`/admin/orders?highlight=${row.order_id}`}
-                            className="inline-flex min-h-[44px] items-center font-mono text-[var(--accent)] underline-offset-2 hover:underline"
+                            className="inline-flex min-h-[44px] items-center font-mono text-brand underline-offset-2 hover:underline"
                             dir="ltr"
                           >
                             {row.order_id.slice(0, 8)}…
                           </Link>
                         ) : (
-                          <span className="text-[var(--muted)]">—</span>
+                          <span className="text-muted">—</span>
                         )}
                       </dd>
                     </div>
                     <div className="min-w-0">
-                      <dt className="font-semibold uppercase tracking-wide text-[var(--muted)]">
+                      <dt className="font-semibold uppercase tracking-wide text-muted">
                         {a.meta.colEventId}
                       </dt>
                       <dd
-                        className="mt-0.5 truncate font-mono text-[var(--foreground)]"
+                        className="mt-0.5 truncate font-mono text-ink"
                         title={row.event_id ?? undefined}
                         dir="ltr"
                       >
@@ -255,7 +255,7 @@ export function MetaMonitoringView({
                         {row.order_id ? (
                           <Link
                             href={`/admin/orders?highlight=${row.order_id}`}
-                            className="font-mono text-xs text-[var(--accent)] hover:underline"
+                            className="font-mono text-xs text-brand hover:underline"
                             dir="ltr"
                           >
                             {row.order_id.slice(0, 8)}…
@@ -285,7 +285,7 @@ export function MetaMonitoringView({
         )}
 
         <div className="flex flex-col gap-3 text-sm sm:flex-row sm:items-center sm:justify-between">
-          <span className="text-[var(--muted)]">{a.meta.pageInfo(page, totalPages, total)}</span>
+          <span className="text-muted">{a.meta.pageInfo(page, totalPages, total)}</span>
           <div className="grid grid-cols-2 gap-2 sm:flex">
             <AdminButton
               variant="ghost"

@@ -160,7 +160,7 @@ export function OneSignalAdminInit() {
       {/* Only the actionable state floats over the page. "Blocked" can only be
           fixed in the phone settings, so it is not shown on every screen. */}
       {state === "default" && !dismissed && (
-        <div className="fixed bottom-[calc(5.5rem+env(safe-area-inset-bottom))] start-3 z-40 flex max-w-[min(100%-1.5rem,20rem)] items-center gap-1 rounded-full bg-[var(--accent)] shadow-lg lg:bottom-4 lg:start-4">
+        <div className="fixed bottom-[calc(5.5rem+env(safe-area-inset-bottom))] start-3 z-40 flex max-w-[min(100%-1.5rem,20rem)] items-center gap-1 rounded-full bg-brand shadow-lg lg:bottom-4 lg:start-4">
           <button
             type="button"
             onClick={handleEnable}

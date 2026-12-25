@@ -86,12 +86,12 @@ export function TreasurySettings({
   return (
     <div className="grid gap-5 lg:grid-cols-2">
       <AdminCard title={a.treasury.accountsTitle}>
-        <ul className="divide-y divide-[var(--admin-border)]">
+        <ul className="divide-y divide-line">
           {accounts.map((acc) => (
             <li key={acc.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
               <span className="min-w-0 break-words">
                 <span className="font-semibold">{acc.name}</span>{" "}
-                <span className="text-xs text-[var(--muted)]">{a.treasury.accountTypes[acc.type]}</span>
+                <span className="text-xs text-muted">{a.treasury.accountTypes[acc.type]}</span>
                 {!acc.isActive ? (
                   <span className="ms-2">
                     <AdminBadge hue="neutral" size="sm">
@@ -109,7 +109,7 @@ export function TreasurySettings({
                     type="button"
                     disabled={busy}
                     onClick={() => void guarded(() => run(() => updateAccountAction({ accountId: acc.id, isActive: !acc.isActive }), refresh))}
-                    className="inline-flex min-h-[44px] items-center text-xs font-semibold text-[var(--accent)] underline-offset-2 hover:underline md:min-h-0"
+                    className="inline-flex min-h-[44px] items-center text-xs font-semibold text-brand underline-offset-2 hover:underline md:min-h-0"
                   >
                     {acc.isActive ? a.treasury.archive : a.treasury.unarchive}
                   </button>
@@ -119,7 +119,7 @@ export function TreasurySettings({
           ))}
         </ul>
         {isOwner ? (
-          <div className="mt-4 grid gap-2 border-t border-[var(--admin-border)] pt-4 sm:grid-cols-3 sm:items-end">
+          <div className="mt-4 grid gap-2 border-t border-line pt-4 sm:grid-cols-3 sm:items-end">
             <AdminInput label={a.treasury.newAccount} value={accName} disabled={busy} onChange={(e) => setAccName(e.target.value)} />
             <AdminSelect label={a.treasury.accountType} value={accType} disabled={busy} onChange={(e) => setAccType(e.target.value as AccountType)}>
               {(["cash", "bank", "mobile_wallet", "person_custody"] as const).map((t) => (
@@ -160,14 +160,14 @@ export function TreasurySettings({
       </AdminCard>
 
       <AdminCard title={a.treasury.partiesTitle}>
-        <ul className="divide-y divide-[var(--admin-border)]">
+        <ul className="divide-y divide-line">
           {parties.map((p) => (
             <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
               <span className="min-w-0 break-words">
                 <Link href={`/admin/treasury/parties/${p.id}`} className="font-semibold hover:underline">
                   {p.name}
                 </Link>{" "}
-                <span className="text-xs text-[var(--muted)]">
+                <span className="text-xs text-muted">
                   {a.treasury.partyTypes[p.type]}
                   {p.type === "delivery_agent" ? (
                     <>
@@ -192,7 +192,7 @@ export function TreasurySettings({
                   type="button"
                   disabled={busy}
                   onClick={() => void guarded(() => run(() => setDefaultAgentAction(p.id), refresh))}
-                  className="inline-flex min-h-[44px] items-center text-xs font-semibold text-[var(--accent)] underline-offset-2 hover:underline md:min-h-0"
+                  className="inline-flex min-h-[44px] items-center text-xs font-semibold text-brand underline-offset-2 hover:underline md:min-h-0"
                 >
                   {a.treasury.setDefault}
                 </button>
@@ -201,7 +201,7 @@ export function TreasurySettings({
           ))}
         </ul>
         {canManage ? (
-          <div className="mt-4 grid gap-2 border-t border-[var(--admin-border)] pt-4 sm:grid-cols-3 sm:items-end">
+          <div className="mt-4 grid gap-2 border-t border-line pt-4 sm:grid-cols-3 sm:items-end">
             <AdminInput label={a.treasury.partyName} value={partyName} disabled={busy} onChange={(e) => setPartyName(e.target.value)} />
             <AdminSelect label={a.treasury.partyType} value={partyType} disabled={busy} onChange={(e) => setPartyType(e.target.value as PartyType)}>
               {(["delivery_agent", "supplier", "employee", "other"] as const).map((t) => (
@@ -244,9 +244,9 @@ export function TreasurySettings({
       <AdminCard title={a.treasury.categoriesTitle} className="lg:col-span-2">
         <ul className="grid gap-x-6 sm:grid-cols-2">
           {roots.map((root) => (
-            <li key={root.id} className="break-words border-b border-[var(--admin-border)] py-2 text-sm">
+            <li key={root.id} className="break-words border-b border-line py-2 text-sm">
               <span className="font-semibold">{root.name}</span>{" "}
-              <span className="text-xs text-[var(--muted)]">
+              <span className="text-xs text-muted">
                 {a.treasury.directions[root.direction]} · {a.treasury.counted[root.countedInProfitBy]}
               </span>
               {root.systemKey ? (
@@ -260,7 +260,7 @@ export function TreasurySettings({
                 {categories
                   .filter((c) => c.parentId === root.id)
                   .map((c) => (
-                    <li key={c.id} className="text-xs text-[var(--muted)]">
+                    <li key={c.id} className="text-xs text-muted">
                       — {c.name}
                     </li>
                   ))}
@@ -269,7 +269,7 @@ export function TreasurySettings({
           ))}
         </ul>
         {canManage ? (
-          <div className="mt-4 grid gap-2 border-t border-[var(--admin-border)] pt-4 sm:grid-cols-4 sm:items-end">
+          <div className="mt-4 grid gap-2 border-t border-line pt-4 sm:grid-cols-4 sm:items-end">
             <AdminInput label={a.treasury.newCategory} value={catName} disabled={busy} onChange={(e) => setCatName(e.target.value)} />
             <AdminSelect label={a.treasury.parentCategory} value={catParent} disabled={busy} onChange={(e) => setCatParent(e.target.value)}>
               <option value="">—</option>

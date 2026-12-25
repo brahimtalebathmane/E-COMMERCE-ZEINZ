@@ -86,7 +86,7 @@ export function AutomationSettingsForm({ settings, whitelist }: { settings: Auto
           <span>
             <span className="font-semibold">وضع الاختبار</span>{" "}
             <AdminBadge hue={testMode ? "amber" : "emerald"}>{testMode ? "مفعّل" : "متوقف"}</AdminBadge>
-            <span className="mt-1 block text-sm text-[var(--muted)]">
+            <span className="mt-1 block text-sm text-muted">
               لا يُرسل أي سلوك جديد إلا لأرقام القائمة البيضاء للبوت: {whitelist.length ? whitelist.join("، ") : "لا يوجد رقم بعد"}. أوقفه فقط بعد التجربة.
             </span>
           </span>
@@ -106,7 +106,7 @@ export function AutomationSettingsForm({ settings, whitelist }: { settings: Auto
               />
               <span>
                 <span className="font-semibold">{s.label}</span>
-                <span className="block text-sm text-[var(--muted)]">{s.hint}</span>
+                <span className="block text-sm text-muted">{s.hint}</span>
               </span>
             </label>
           ))}
@@ -133,7 +133,7 @@ export function AutomationSettingsForm({ settings, whitelist }: { settings: Auto
       {settings.invoice_delay_minutes !== undefined ? (
         <AdminCard>
           <h2 className="mb-1 font-semibold">الفاتورة ورسالة المتابعة</h2>
-          <p className="mb-3 text-sm text-[var(--muted)]">
+          <p className="mb-3 text-sm text-muted">
             {settings.invoice_enabled_at
               ? `تشمل فقط الطلبات المسلَّمة بعد ${settings.invoice_enabled_at.slice(0, 16).replace("T", " ")}.`
               : "لم تُفعَّل بعد. عند أول تفعيل للمفتاح أعلاه تبدأ من تلك اللحظة، ولا يصل شيء للطلبات المسلَّمة قبلها."}
@@ -154,7 +154,7 @@ export function AutomationSettingsForm({ settings, whitelist }: { settings: Auto
         <>
           <AdminCard>
             <h2 className="mb-1 font-semibold">الإشعارات</h2>
-            <p className="mb-3 text-sm text-[var(--muted)]">كل إشعار يفتح طلبه أو محادثته. ما لم يُذكر هنا لا يُرسل.</p>
+            <p className="mb-3 text-sm text-muted">كل إشعار يفتح طلبه أو محادثته. ما لم يُذكر هنا لا يُرسل.</p>
             <div className="grid gap-2 sm:grid-cols-2">
               {NOTIFY_KINDS.map((k) => (
                 <label key={k.kind} className="flex items-start gap-3 text-sm">
@@ -192,7 +192,7 @@ export function AutomationSettingsForm({ settings, whitelist }: { settings: Auto
         <AdminButton onClick={save} disabled={pending}>
           {pending ? "جارٍ الحفظ…" : "حفظ"}
         </AdminButton>
-        {message ? <span className={`text-sm ${message.ok ? "text-[var(--success)]" : "text-[var(--danger)]"}`}>{message.text}</span> : null}
+        {message ? <span className={`text-sm ${message.ok ? "text-success" : "text-danger"}`}>{message.text}</span> : null}
       </div>
     </div>
   );

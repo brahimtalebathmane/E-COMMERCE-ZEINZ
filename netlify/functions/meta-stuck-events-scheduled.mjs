@@ -2,6 +2,8 @@
  * Netlify scheduled function — runs every 30 minutes.
  * Calls the Next.js cron route with CRON_SECRET.
  */
+import { heartbeat } from "../lib/heartbeat.mjs";
+
 export default async function handler() {
   const siteUrl = (process.env.URL || process.env.NEXT_PUBLIC_SITE_URL || "").replace(/\/$/, "");
   const secret = process.env.CRON_SECRET?.trim();
@@ -20,12 +22,14 @@ export default async function handler() {
       headers: { Authorization: `Bearer ${secret}` },
     });
     const body = await res.text();
+    await heartbeat("meta-stuck-events", res.ok, res.status, res.ok ? null : body.slice(0, 300));
     return {
       statusCode: res.status,
       body,
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    await heartbeat("meta-stuck-events", false, null, message);
     console.error("[meta-stuck-events-scheduled]", message);
     return {
       statusCode: 500,

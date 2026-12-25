@@ -22,9 +22,9 @@ import type { PurchaseRow, StockRow } from "@/lib/inventory/data";
 type Filter = "all" | "low" | "negative";
 
 function availableClass(level: StockRow["level"]): string {
-  if (level === "negative") return "font-bold text-[var(--danger)]";
-  if (level === "low") return "font-bold text-[var(--warning)]";
-  return "text-[var(--foreground)]";
+  if (level === "negative") return "font-bold text-danger";
+  if (level === "low") return "font-bold text-warning";
+  return "text-ink";
 }
 
 export function InventoryView({
@@ -64,7 +64,7 @@ export function InventoryView({
 
       {!goLiveAt ? (
         <AdminCard title={a.inventory.notLiveTitle}>
-          <p className="text-sm text-[var(--muted)]">{a.inventory.notLiveBody}</p>
+          <p className="text-sm text-muted">{a.inventory.notLiveBody}</p>
           {isOwner ? (
           <div className="mt-4 flex flex-col gap-2 sm:flex-row">
             <AdminLinkButton href="/admin/inventory/count-sheet" variant="ghost">
@@ -80,7 +80,7 @@ export function InventoryView({
         <p className="admin-alert-error">{a.inventory.negativeCount.replace("{count}", String(negativeCount))}</p>
       ) : null}
       {lowCount > 0 ? (
-        <p className="text-sm font-semibold text-[var(--warning)]">
+        <p className="text-sm font-semibold text-warning">
           {a.inventory.lowCount.replace("{count}", String(lowCount))}
         </p>
       ) : null}
@@ -101,8 +101,8 @@ export function InventoryView({
             onClick={() => setFilter(id)}
             className={`min-h-[40px] rounded-xl border px-3 text-sm font-semibold transition ${
               filter === id
-                ? "border-[var(--accent)] bg-[var(--accent-muted)]/30 text-[var(--foreground)]"
-                : "border-[var(--admin-border)] text-[var(--muted)] hover:text-[var(--foreground)]"
+                ? "border-[var(--accent)] bg-[var(--accent-muted)]/30 text-ink"
+                : "border-line text-muted hover:text-ink"
             }`}
           >
             {label} ({count})
@@ -111,9 +111,9 @@ export function InventoryView({
       </div>
 
       {rows.length === 0 ? (
-        <p className="text-sm text-[var(--muted)]">{a.inventory.noProducts}</p>
+        <p className="text-sm text-muted">{a.inventory.noProducts}</p>
       ) : visible.length === 0 ? (
-        <p className="text-sm text-[var(--muted)]">{a.inventory.noneInFilter}</p>
+        <p className="text-sm text-muted">{a.inventory.noneInFilter}</p>
       ) : (
         <AdminTable>
           <AdminTableHead>
@@ -154,7 +154,7 @@ export function InventoryView({
                 <AdminTd align="end">
                   <Link
                     href={`/admin/inventory/${row.productId}`}
-                    className="text-xs font-semibold text-[var(--accent)] underline-offset-2 hover:underline"
+                    className="text-xs font-semibold text-brand underline-offset-2 hover:underline"
                   >
                     {a.inventory.viewHistory}
                   </Link>
@@ -164,7 +164,7 @@ export function InventoryView({
           </AdminTableBody>
         </AdminTable>
       )}
-      <p className="text-xs text-[var(--muted)]">{a.inventory.reservedHint}</p>
+      <p className="text-xs text-muted">{a.inventory.reservedHint}</p>
 
       {goLiveAt ? (
         <AdminCard
@@ -173,7 +173,7 @@ export function InventoryView({
             isOwner ? (
               <Link
                 href={showDeletedPurchases ? "/admin/inventory" : "/admin/inventory?purchases=deleted"}
-                className="inline-flex min-h-[44px] items-center text-[15px] font-semibold text-[var(--accent)]"
+                className="inline-flex min-h-[44px] items-center text-[15px] font-semibold text-brand"
               >
                 {showDeletedPurchases ? a.owner.hideDeleted : a.owner.showDeleted}
               </Link>
@@ -181,14 +181,14 @@ export function InventoryView({
           }
         >
           {purchases.length === 0 ? (
-            <p className="text-sm text-[var(--muted)]">{a.inventory.noPurchases}</p>
+            <p className="text-sm text-muted">{a.inventory.noPurchases}</p>
           ) : (
             <ul className="space-y-3">
               {purchases.map((p) => (
-                <li key={p.id} className="rounded-xl border border-[var(--admin-border)] p-3 text-sm">
+                <li key={p.id} className="rounded-xl border border-line p-3 text-sm">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-semibold">{p.supplier || "—"}</span>
-                    <span className="text-xs text-[var(--muted)]">{formatDateAr(p.purchasedOn)}</span>
+                    <span className="text-xs text-muted">{formatDateAr(p.purchasedOn)}</span>
                   </div>
                   <ul className="mt-2 space-y-1 text-xs">
                     {p.lines.map((l, i) => (
@@ -196,21 +196,21 @@ export function InventoryView({
                         <span>
                           {l.productName} × <span dir="ltr">{l.quantity}</span>
                         </span>
-                        <span className="text-[var(--muted)]" dir="ltr">
+                        <span className="text-muted" dir="ltr">
                           {formatMoney(l.unitCost, "MRU")} → {formatMoney(l.landedUnitCost, "MRU")}
                         </span>
                       </li>
                     ))}
                   </ul>
                   {p.extraCosts > 0 ? (
-                    <p className="mt-1 text-xs text-[var(--muted)]">
+                    <p className="mt-1 text-xs text-muted">
                       {a.inventory.extraCosts}: <span dir="ltr">{formatMoney(p.extraCosts, "MRU")}</span>
                     </p>
                   ) : null}
                   {isOwner ? (
                     <Link
                       href={`/admin/inventory/restock/${p.id}`}
-                      className="mt-1 inline-flex min-h-[44px] items-center text-[15px] font-semibold text-[var(--accent)]"
+                      className="mt-1 inline-flex min-h-[44px] items-center text-[15px] font-semibold text-brand"
                     >
                       {p.deletedAt ? a.owner.restore : a.owner.editRestock}
                     </Link>

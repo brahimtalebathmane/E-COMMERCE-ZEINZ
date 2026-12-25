@@ -13,7 +13,7 @@ const SOURCES: CancelSource[] = ["agent", "customer", "admin"];
 export function AgentCancelRate({ stats }: { stats: AgentCancelStats | null }) {
   const view = cancelRateView(stats);
   if (view.kind === "empty" || !stats) {
-    return <p className="mt-3 rounded-xl bg-[var(--fill)] px-3 py-2 text-sm text-[var(--muted)]">معدل الإلغاء: لا توجد بيانات</p>;
+    return <p className="mt-3 rounded-xl bg-fill px-3 py-2 text-sm text-muted">معدل الإلغاء: لا توجد بيانات</p>;
   }
   const bySource: Record<CancelSource, number> = {
     agent: stats.cancelled_by_agent,
@@ -21,16 +21,16 @@ export function AgentCancelRate({ stats }: { stats: AgentCancelStats | null }) {
     admin: stats.cancelled_by_admin,
   };
   return (
-    <details className="mt-3 rounded-xl bg-[var(--fill)] px-3 py-2 text-sm">
+    <details className="mt-3 rounded-xl bg-fill px-3 py-2 text-sm">
       <summary className="cursor-pointer list-none">
         <div className="flex flex-wrap items-center gap-2">
           <AdminBadge hue={view.hue}>
             معدل الإلغاء <span dir="ltr">{view.rate}%</span> ({view.bad} من {view.finished})
           </AdminBadge>
-          {view.few ? <span className="text-xs text-[var(--muted)]">عدد قليل</span> : null}
-          <span className="text-xs text-[var(--muted)]">▾ التفاصيل</span>
+          {view.few ? <span className="text-xs text-muted">عدد قليل</span> : null}
+          <span className="text-xs text-muted">▾ التفاصيل</span>
         </div>
-        <p className="mt-1 text-xs text-[var(--muted)]">
+        <p className="mt-1 text-xs text-muted">
           {stats.cancelled} ملغاة + {stats.returned} مرتجعة · {stats.delivered} مسلَّمة
         </p>
       </summary>
@@ -49,7 +49,7 @@ export function AgentCancelRate({ stats }: { stats: AgentCancelStats | null }) {
                     {CANCEL_SOURCE_TITLE[src]}: {bySource[src]}
                   </span>
                   {reasons.length ? (
-                    <span className="block text-xs text-[var(--muted)]">
+                    <span className="block text-xs text-muted">
                       {reasons.map((r) => `${cancelReasonAr(r.reason)} (${r.count})`).join("، ")}
                     </span>
                   ) : null}

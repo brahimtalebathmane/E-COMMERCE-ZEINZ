@@ -38,8 +38,8 @@ export function TreasuryTabs() {
             aria-current={active ? "page" : undefined}
             className={`inline-flex min-h-[44px] shrink-0 items-center whitespace-nowrap rounded-xl border px-3 py-2 text-sm font-semibold transition md:min-h-[40px] ${
               active
-                ? "border-[var(--accent)] bg-[var(--accent-muted)]/30 text-[var(--foreground)]"
-                : "border-[var(--admin-border)] text-[var(--muted)] hover:text-[var(--foreground)]"
+                ? "border-[var(--accent)] bg-[var(--accent-muted)]/30 text-ink"
+                : "border-line text-muted hover:text-ink"
             }`}
           >
             {tab.label}

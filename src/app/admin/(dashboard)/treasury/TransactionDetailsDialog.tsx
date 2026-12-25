@@ -55,9 +55,9 @@ export function TransactionDetailsDialog({
 
 function Section({ title, children }: { title?: string; children: ReactNode }) {
   return (
-    <section className="rounded-[14px] bg-[var(--card)] px-4 py-2">
-      {title ? <h3 className="pt-1 text-[13px] font-semibold text-[var(--muted)]">{title}</h3> : null}
-      <dl className="divide-y divide-[var(--admin-border)]">{children}</dl>
+    <section className="rounded-[14px] bg-surface px-4 py-2">
+      {title ? <h3 className="pt-1 text-[13px] font-semibold text-muted">{title}</h3> : null}
+      <dl className="divide-y divide-line">{children}</dl>
     </section>
   );
 }
@@ -66,7 +66,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   if (children == null || children === "" || children === false) return null;
   return (
     <div className="flex items-start justify-between gap-4 py-2 text-sm">
-      <dt className="shrink-0 text-[var(--muted)]">{label}</dt>
+      <dt className="shrink-0 text-muted">{label}</dt>
       <dd className="min-w-0 break-words text-end font-medium">{children}</dd>
     </div>
   );
@@ -98,10 +98,10 @@ function Details({ d, isOwner, onOpen }: { d: TransactionDetails; isOwner: boole
   return (
     <>
       <div className="py-1 text-center">
-        <p className={`text-3xl font-bold tabular-nums ${d.amount < 0 ? "text-[var(--danger)]" : "text-[var(--success)]"}`} dir="ltr">
+        <p className={`text-3xl font-bold tabular-nums ${d.amount < 0 ? "text-danger" : "text-success"}`} dir="ltr">
           {mru(d.amount)}
         </p>
-        <p className="mt-1 text-sm text-[var(--muted)]">{d.category_name}</p>
+        <p className="mt-1 text-sm text-muted">{d.category_name}</p>
       </div>
 
       {(o && !o.deleted) || d.purchase ? (
@@ -130,7 +130,7 @@ function Details({ d, isOwner, onOpen }: { d: TransactionDetails; isOwner: boole
         <Row label={a.treasury.account}>{d.account_name}</Row>
         <Row label={a.treasury.colParty}>
           {d.party_id ? (
-            <Link href={`/admin/treasury/parties/${d.party_id}`} className="text-[var(--accent)] hover:underline">
+            <Link href={`/admin/treasury/parties/${d.party_id}`} className="text-brand hover:underline">
               {d.party_name}
             </Link>
           ) : null}
@@ -144,7 +144,7 @@ function Details({ d, isOwner, onOpen }: { d: TransactionDetails; isOwner: boole
 
       {d.receiptUrl ? (
         <Section title={t.receipt}>
-          <a href={d.receiptUrl} target="_blank" rel="noopener noreferrer" className="block py-2 text-sm font-semibold text-[var(--accent)]">
+          <a href={d.receiptUrl} target="_blank" rel="noopener noreferrer" className="block py-2 text-sm font-semibold text-brand">
             {/\.pdf$/i.test(d.receipt_path ?? "") ? null : (
               // eslint-disable-next-line @next/next/no-img-element -- short-lived signed URL of a private bucket
               <img src={d.receiptUrl} alt={t.receipt} className="mb-2 max-h-72 w-full rounded-lg object-contain" />
@@ -191,9 +191,9 @@ function Details({ d, isOwner, onOpen }: { d: TransactionDetails; isOwner: boole
                 .replace("{id}", shortId(d.settlement.id))
                 .replace("{date}", formatDateAr(d.settlement.settled_on))
                 .replace("{name}", d.settlement.party_name)}
-              {d.settlement.voided ? <span className="text-[var(--danger)]"> · {a.treasury.voided}</span> : null}
+              {d.settlement.voided ? <span className="text-danger"> · {a.treasury.voided}</span> : null}
             </span>
-            <a href={`/admin/treasury/transactions?settlement=${d.settlement.id}`} className="min-h-[44px] content-center font-semibold text-[var(--accent)]">
+            <a href={`/admin/treasury/transactions?settlement=${d.settlement.id}`} className="min-h-[44px] content-center font-semibold text-brand">
               {t.openSettlement}
             </a>
           </div>
@@ -232,7 +232,7 @@ function Details({ d, isOwner, onOpen }: { d: TransactionDetails; isOwner: boole
                 key={label}
                 type="button"
                 onClick={() => onOpen(l.id)}
-                className="flex min-h-[44px] w-full flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2 text-start text-sm font-semibold text-[var(--accent)]"
+                className="flex min-h-[44px] w-full flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2 text-start text-sm font-semibold text-brand"
               >
                 <span>{label}</span>
                 <span className="min-w-0 break-words text-end">
@@ -244,22 +244,22 @@ function Details({ d, isOwner, onOpen }: { d: TransactionDetails; isOwner: boole
         </Section>
       ) : null}
 
-      <section className="rounded-[14px] bg-[var(--card)] px-4 py-2">
-        <h3 className="pt-1 text-[13px] font-semibold text-[var(--muted)]">{t.audit}</h3>
-        {d.audit.length === 0 ? <p className="py-2 text-sm text-[var(--muted)]">—</p> : null}
-        <ul className="divide-y divide-[var(--admin-border)]">
+      <section className="rounded-[14px] bg-surface px-4 py-2">
+        <h3 className="pt-1 text-[13px] font-semibold text-muted">{t.audit}</h3>
+        {d.audit.length === 0 ? <p className="py-2 text-sm text-muted">—</p> : null}
+        <ul className="divide-y divide-line">
           {d.audit.map((e, n) => (
             <li key={n} className="py-2 text-sm">
               <span className="font-semibold">{t.auditActions[e.action as keyof typeof t.auditActions] ?? e.action}</span>{" "}
-              <span className="text-xs text-[var(--muted)]">{whoWhen(e.at, e.by)}</span>
+              <span className="text-xs text-muted">{whoWhen(e.at, e.by)}</span>
               {e.changes?.map((c) => (
                 <p key={c.field} className="mt-1 text-xs">
-                  {FIELD_LABELS[c.field] ?? c.field}: <span className="text-[var(--muted)] line-through">{auditValue(c.field, c.from)}</span> ←{" "}
+                  {FIELD_LABELS[c.field] ?? c.field}: <span className="text-muted line-through">{auditValue(c.field, c.from)}</span> ←{" "}
                   <span className="font-semibold">{auditValue(c.field, c.to)}</span>
                 </p>
               ))}
               {e.reason ? (
-                <p className="mt-1 text-xs text-[var(--muted)]">
+                <p className="mt-1 text-xs text-muted">
                   {a.treasury.reason}: {e.reason}
                 </p>
               ) : null}

@@ -65,14 +65,14 @@ export function OrderFiltersBar({
   const chip = (active: boolean) =>
     `min-h-[44px] rounded-full md:min-h-[36px] border px-3 py-1 text-xs font-semibold transition disabled:opacity-60 ${
       active
-        ? "border-[var(--accent)] bg-[var(--accent-muted)]/30 text-[var(--foreground)]"
-        : "border-[var(--admin-border)] text-[var(--muted)] hover:text-[var(--foreground)]"
+        ? "border-[var(--accent)] bg-[var(--accent-muted)]/30 text-ink"
+        : "border-line text-muted hover:text-ink"
     }`;
 
   const panel = (inSheet: boolean) => (
     <>
       <div className="flex flex-wrap items-center gap-2">
-        <span className="me-1 text-xs font-semibold text-[var(--muted)]">{f.status}</span>
+        <span className="me-1 text-xs font-semibold text-muted">{f.status}</span>
         {FILTER_STATUSES.map((status) => (
           <button
             key={status}
@@ -89,7 +89,7 @@ export function OrderFiltersBar({
           type="button"
           aria-pressed={filters.feedback === "problem"}
           disabled={pending}
-          className={`${chip(filters.feedback === "problem")} ${problemCount > 0 ? "text-[var(--danger)]" : ""}`}
+          className={`${chip(filters.feedback === "problem")} ${problemCount > 0 ? "text-danger" : ""}`}
           onClick={() => apply({ feedback: filters.feedback === "problem" ? null : "problem" })}
         >
           شكاوى الزبائن ({problemCount})
@@ -183,13 +183,13 @@ export function OrderFiltersBar({
           <button
             type="button"
             disabled={pending}
-            className="ms-auto text-xs font-semibold text-[var(--muted)] underline-offset-2 hover:text-[var(--foreground)] hover:underline"
+            className="ms-auto text-xs font-semibold text-muted underline-offset-2 hover:text-ink hover:underline"
             onClick={clearAll}
           >
             {f.clear}
           </button>
         ) : null}
-        {pending ? <span className="text-xs text-[var(--muted)]">{f.applying}</span> : null}
+        {pending ? <span className="text-xs text-muted">{f.applying}</span> : null}
       </div>
     </>
   );
@@ -204,14 +204,14 @@ export function OrderFiltersBar({
           onClick={() => setOpen((v) => !v)}
           className={`inline-flex min-h-[44px] touch-manipulation items-center gap-2 rounded-xl border px-3 text-sm font-semibold transition md:min-h-[40px] ${
             open || activeCount > 0
-              ? "border-[var(--accent)] bg-[var(--accent-muted)]/30 text-[var(--foreground)]"
-              : "border-[var(--admin-border)] text-[var(--muted)] hover:text-[var(--foreground)]"
+              ? "border-[var(--accent)] bg-[var(--accent-muted)]/30 text-ink"
+              : "border-line text-muted hover:text-ink"
           }`}
         >
           <FilterIcon size={18} />
           <span>{f.toggle}</span>
           {activeCount > 0 ? (
-            <span className="min-w-[1.25rem] rounded-full bg-[var(--accent)] px-1.5 text-center text-[11px] font-bold leading-5 text-[var(--accent-foreground)] tabular-nums">
+            <span className="min-w-[1.25rem] rounded-full bg-brand px-1.5 text-center text-[11px] font-bold leading-5 text-[var(--accent-foreground)] tabular-nums">
               {activeCount}
             </span>
           ) : null}
@@ -223,12 +223,12 @@ export function OrderFiltersBar({
             title={f.clear}
             disabled={pending}
             onClick={clearAll}
-            className="inline-flex h-11 w-11 touch-manipulation items-center justify-center rounded-full text-[var(--muted)] transition hover:bg-[var(--fill)] hover:text-[var(--foreground)] disabled:opacity-60 md:h-10 md:w-10"
+            className="inline-flex h-11 w-11 touch-manipulation items-center justify-center rounded-full text-muted transition hover:bg-fill hover:text-ink disabled:opacity-60 md:h-10 md:w-10"
           >
             <CloseIcon size={16} />
           </button>
         ) : null}
-        {pending && !open ? <span className="text-xs text-[var(--muted)]">{f.applying}</span> : null}
+        {pending && !open ? <span className="text-xs text-muted">{f.applying}</span> : null}
       </div>
 
       {open && desktop ? (

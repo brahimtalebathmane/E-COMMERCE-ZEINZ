@@ -116,12 +116,12 @@ export function OwnerEditSheet({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="relative flex max-h-[92dvh] w-full flex-col rounded-t-[22px] bg-[var(--background)] shadow-[var(--admin-shadow-lg)] sm:max-w-lg sm:rounded-[22px]"
+        className="relative flex max-h-[92dvh] w-full flex-col rounded-t-[22px] bg-canvas shadow-[var(--admin-shadow-lg)] sm:max-w-lg sm:rounded-[22px]"
       >
         <div className="flex shrink-0 items-center justify-between gap-2 px-4 pb-2 pt-3">
           <button
             type="button"
-            className="min-h-[44px] px-1 text-[17px] text-[var(--accent)] disabled:opacity-50"
+            className="min-h-[44px] px-1 text-[17px] text-brand disabled:opacity-50"
             disabled={busy}
             onClick={() => (step === "confirm" ? setStep("edit") : onClose())}
           >
@@ -136,7 +136,7 @@ export function OwnerEditSheet({
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 pb-[max(env(safe-area-inset-bottom),1rem)]">
           {step === "edit" ? (
             <>
-              {hint ? <p className="text-[13px] text-[var(--muted)]">{hint}</p> : null}
+              {hint ? <p className="text-[13px] text-muted">{hint}</p> : null}
               <div className="space-y-3">{children}</div>
               <div className="flex flex-col gap-2 pt-2">
                 <AdminButton className="min-h-[50px] text-[17px]" disabled={busy} onClick={review}>
@@ -153,13 +153,13 @@ export function OwnerEditSheet({
 
           {step === "confirm" ? (
             <>
-              <p className="text-[15px] text-[var(--muted)]">{t.confirmBody}</p>
-              <ul className="divide-y divide-[var(--admin-border)] overflow-hidden rounded-[14px] bg-[var(--card)]">
+              <p className="text-[15px] text-muted">{t.confirmBody}</p>
+              <ul className="divide-y divide-line overflow-hidden rounded-[14px] bg-surface">
                 {lines.map((l) => (
                   <li key={l.label} className="flex flex-col gap-1 px-4 py-3">
-                    <span className="text-[13px] text-[var(--muted)]">{l.label}</span>
+                    <span className="text-[13px] text-muted">{l.label}</span>
                     <span className="flex flex-wrap items-center gap-2 text-[15px]">
-                      <span className="text-[var(--muted)] line-through">{l.from}</span>
+                      <span className="text-muted line-through">{l.from}</span>
                       <span aria-hidden>←</span>
                       <span className="font-semibold">{l.to}</span>
                     </span>
@@ -175,7 +175,7 @@ export function OwnerEditSheet({
 
           {step === "delete" ? (
             <>
-              <p className="text-[15px] text-[var(--muted)]">{t.deleteBody}</p>
+              <p className="text-[15px] text-muted">{t.deleteBody}</p>
               {reasonField}
               <AdminButton variant="danger" className="w-full" disabled={busy} onClick={() => void submit(onDelete, t.deleted)}>
                 {t.delete}
@@ -185,7 +185,7 @@ export function OwnerEditSheet({
 
           {step === "restore" ? (
             <>
-              <p className="text-[15px] text-[var(--muted)]">{t.restoreBody}</p>
+              <p className="text-[15px] text-muted">{t.restoreBody}</p>
               {reasonField}
               <AdminButton className="w-full" disabled={busy || !onRestore} onClick={() => void submit(onRestore, t.restored)}>
                 {t.restore}

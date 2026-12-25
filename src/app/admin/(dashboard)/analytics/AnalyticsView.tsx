@@ -55,16 +55,16 @@ const FRESHNESS_TIME_FORMATTER = new Intl.DateTimeFormat("ar", {
 type TableSortKey = "netProfit" | "revenue" | "adSpend" | "units" | "margin";
 
 function profitToneClass(value: number): string {
-  if (value > 0) return "text-[var(--success)]";
-  if (value < 0) return "text-[var(--danger)]";
-  return "text-[var(--foreground)]";
+  if (value > 0) return "text-success";
+  if (value < 0) return "text-danger";
+  return "text-ink";
 }
 
 /** For a COST metric, an increase is bad — invert the usual up=green/down=red convention. */
 function costDeltaToneClass(pct: number): string {
-  if (pct > 0) return "text-[var(--danger)]";
-  if (pct < 0) return "text-[var(--success)]";
-  return "text-[var(--foreground)]";
+  if (pct > 0) return "text-danger";
+  if (pct < 0) return "text-success";
+  return "text-ink";
 }
 
 function tickDateLabel(dateKey: string): string {
@@ -253,11 +253,11 @@ export function AnalyticsView({
 
       <section className="admin-card p-4 sm:p-5">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="text-base font-semibold text-[var(--foreground)]">
+          <h2 className="text-base font-semibold text-ink">
             {a.analytics.sectionOverviewTitle}
           </h2>
           {period.kind === "month" ? (
-            <span className="text-xs text-[var(--muted)]" dir="ltr">
+            <span className="text-xs text-muted" dir="ltr">
               {monthLabel(period.month)} —{" "}
               {monthSummary?.isInProgress
                 ? a.analytics.periodMonthDaysSoFar.replace(
@@ -295,7 +295,7 @@ export function AnalyticsView({
           previousMonth={previousPeriodMonth}
         />
         {!data.adSpendFreshness.refreshed && data.adSpendFreshness.lastError ? (
-          <p className="mt-2 text-xs text-[var(--warning)]">{a.analytics.adSpendRefreshFailed}</p>
+          <p className="mt-2 text-xs text-warning">{a.analytics.adSpendRefreshFailed}</p>
         ) : null}
       </div>
 
@@ -313,15 +313,15 @@ export function AnalyticsView({
 
       {/* Per-product breakdown */}
       <section id="ad-links" className="admin-card scroll-mt-20 overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--admin-border)] px-4 py-4 sm:px-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-4 sm:px-5">
           <div>
-            <h2 className="text-base font-semibold text-[var(--foreground)]">
+            <h2 className="text-base font-semibold text-ink">
               {a.analytics.tableTitle}
             </h2>
-            <p className="mt-1 text-xs text-[var(--muted)]">{a.analytics.tableHint}</p>
+            <p className="mt-1 text-xs text-muted">{a.analytics.tableHint}</p>
           </div>
           {rows.length > 1 ? (
-            <label className="flex items-center gap-1.5 text-xs text-[var(--muted)]">
+            <label className="flex items-center gap-1.5 text-xs text-muted">
               {a.analytics.sortBy}
               <select
                 value={sortKey}
@@ -339,11 +339,11 @@ export function AnalyticsView({
         </div>
 
         {sortedRows.length === 0 ? (
-          <p className="px-4 py-10 text-center text-sm text-[var(--muted)] sm:px-5">
+          <p className="px-4 py-10 text-center text-sm text-muted sm:px-5">
             {a.analytics.noData}
           </p>
         ) : (
-          <div className="divide-y divide-[var(--admin-border)]">
+          <div className="divide-y divide-line">
             {sortedRows.map((row) => {
               const profit = netProfit(row);
               const productDaily = dailyByProduct.get(row.productId) ?? [];
@@ -369,7 +369,7 @@ export function AnalyticsView({
                       <div className="flex flex-wrap items-center gap-2">
                         <Link
                           href={`/admin/analytics/${row.productId}`}
-                          className="break-words font-semibold text-[var(--foreground)] underline-offset-2 hover:underline"
+                          className="break-words font-semibold text-ink underline-offset-2 hover:underline"
                         >
                           {row.name}
                         </Link>
@@ -410,7 +410,7 @@ export function AnalyticsView({
                       value={rowMetrics.netMargin === null ? "—" : formatPercent(rowMetrics.netMargin)}
                     />
                     <div className="flex flex-col gap-0.5">
-                      <dt className="text-[10px] font-semibold uppercase tracking-wide text-[var(--muted)]">
+                      <dt className="text-[10px] font-semibold uppercase tracking-wide text-muted">
                         {a.analytics.colStartDate}
                       </dt>
                       <dd>
@@ -429,7 +429,7 @@ export function AnalyticsView({
                   </div>
 
                   {campaigns.length > 0 ? (
-                    <p className="mt-2 text-[10px] text-[var(--muted)]" dir="ltr">
+                    <p className="mt-2 text-[10px] text-muted" dir="ltr">
                       {a.analytics.adSpendFreshAsOf.replace(
                         "{time}",
                         (() => {
@@ -446,7 +446,7 @@ export function AnalyticsView({
                       onClick={() =>
                         setExpandedCampaigns((cur) => (cur === row.productId ? null : row.productId))
                       }
-                      className="text-xs font-semibold text-[var(--accent)] underline-offset-2 hover:underline"
+                      className="text-xs font-semibold text-brand underline-offset-2 hover:underline"
                     >
                       {a.analytics.manageCampaigns} ({campaigns.length})
                     </button>
@@ -489,11 +489,11 @@ function UnattributedSpendCard({ days, period }: { days: UnattributedDay[]; peri
   return (
     <section className="admin-alert-warn" role="alert">
       <h2 className="text-[15px] font-semibold">{a.analytics.unattributedTitle}</h2>
-      <p className="mt-1 text-[13px] leading-relaxed text-[var(--foreground)]">{a.analytics.unattributedHint}</p>
+      <p className="mt-1 text-[13px] leading-relaxed text-ink">{a.analytics.unattributedHint}</p>
       {anyNegative ? (
-        <p className="mt-1 text-[13px] text-[var(--foreground)]">{a.analytics.unattributedOverHint}</p>
+        <p className="mt-1 text-[13px] text-ink">{a.analytics.unattributedOverHint}</p>
       ) : null}
-      <ul className="mt-2 space-y-1 text-[13px] text-[var(--foreground)]">
+      <ul className="mt-2 space-y-1 text-[13px] text-ink">
         {visible.slice(0, 14).map((d) => (
           <li key={d.date} className="flex justify-between gap-3">
             <span dir="ltr">{d.date}</span>
@@ -503,12 +503,12 @@ function UnattributedSpendCard({ days, period }: { days: UnattributedDay[]; peri
           </li>
         ))}
       </ul>
-      <p className="mt-2 text-[13px] font-semibold text-[var(--foreground)]">
+      <p className="mt-2 text-[13px] font-semibold text-ink">
         {a.analytics.unattributedTotal.replace("{amount}", `${fmt(totalSource)} ≈ ${formatPrice(totalMRU)}`)}
       </p>
       <a
         href="#ad-links"
-        className="mt-2 inline-flex min-h-11 items-center font-semibold text-[var(--accent)] underline underline-offset-2"
+        className="mt-2 inline-flex min-h-11 items-center font-semibold text-brand underline underline-offset-2"
       >
         {a.analytics.unattributedGoToLinks}
       </a>
@@ -599,10 +599,10 @@ function SummaryTile({
 }) {
   return (
     <div className="admin-card p-4">
-      <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">{label}</p>
-      <p className={`mt-2 truncate text-base font-bold ${tone ?? "text-[var(--foreground)]"}`}>{value}</p>
+      <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">{label}</p>
+      <p className={`mt-2 truncate text-base font-bold ${tone ?? "text-ink"}`}>{value}</p>
       {sub ? (
-        <p className={`mt-0.5 text-xs tabular-nums ${tone ?? "text-[var(--muted)]"}`} dir="ltr">
+        <p className={`mt-0.5 text-xs tabular-nums ${tone ?? "text-muted"}`} dir="ltr">
           {sub}
         </p>
       ) : null}
@@ -613,7 +613,7 @@ function SummaryTile({
 /** Percent delta badge. `invertTone` = true for cost metrics (spend up ≠ good). */
 function DeltaBadge({ pct, invertTone }: { pct: number | null; invertTone?: boolean }) {
   if (pct === null) {
-    return <span className="text-[11px] text-[var(--muted)]">{a.analytics.noPreviousMonthData}</span>;
+    return <span className="text-[11px] text-muted">{a.analytics.noPreviousMonthData}</span>;
   }
   const tone = invertTone ? costDeltaToneClass(pct) : profitToneClass(pct);
   return (
@@ -642,11 +642,11 @@ function FinancialSummaryCard({
   return (
     <section className="admin-card p-4 sm:p-5">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-base font-semibold text-[var(--foreground)]">
+        <h2 className="text-base font-semibold text-ink">
           {a.analytics.sectionFinancialTitle}
         </h2>
         {showDelta && prevMonth ? (
-          <span className="text-[11px] text-[var(--muted)]">
+          <span className="text-[11px] text-muted">
             {a.analytics.comparedToPreviousMonth.replace("{month}", monthLabel(prevMonth))}
           </span>
         ) : null}
@@ -679,7 +679,7 @@ function FinancialSummaryCard({
           delta={showDelta ? percentChange(totals.adSpend, previousTotals!.adSpend) : undefined}
           invertDeltaTone
         />
-        <div className="my-2 border-t border-[var(--admin-border)]" />
+        <div className="my-2 border-t border-line" />
         <PnlRow
           label={a.analytics.kpiNetProfit}
           hint={a.analytics.kpiNetProfitHint}
@@ -717,7 +717,7 @@ function PnlRow({
     <div className={`flex items-start justify-between gap-3 ${emphasize ? "pt-1" : "py-1.5"}`}>
       <div className="min-w-0">
         <p
-          className={`flex items-center gap-2 ${emphasize ? "text-sm font-bold text-[var(--foreground)]" : "text-sm font-medium text-[var(--foreground)]"}`}
+          className={`flex items-center gap-2 ${emphasize ? "text-sm font-bold text-ink" : "text-sm font-medium text-ink"}`}
         >
           {accent ? (
             <span
@@ -726,17 +726,17 @@ function PnlRow({
               aria-hidden
             />
           ) : (
-            <span className="w-2 shrink-0 text-center text-[var(--muted)]" aria-hidden>
+            <span className="w-2 shrink-0 text-center text-muted" aria-hidden>
               {sign}
             </span>
           )}
           <span>{label}</span>
         </p>
-        {hint ? <p className="mt-0.5 text-[11px] text-[var(--muted)]">{hint}</p> : null}
+        {hint ? <p className="mt-0.5 text-[11px] text-muted">{hint}</p> : null}
       </div>
       <div className="flex shrink-0 flex-col items-end gap-0.5">
         <span
-          className={`tabular-nums ${emphasize ? "text-lg font-bold" : "text-sm font-semibold"} ${emphasize ? profitToneClass(value) : "text-[var(--foreground)]"}`}
+          className={`tabular-nums ${emphasize ? "text-lg font-bold" : "text-sm font-semibold"} ${emphasize ? profitToneClass(value) : "text-ink"}`}
           dir="ltr"
         >
           {formatPrice(value)}
@@ -771,9 +771,9 @@ function MetricsCard({
   return (
     <section className="admin-card p-4 sm:p-5">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-base font-semibold text-[var(--foreground)]">{a.analytics.metricsTitle}</h2>
+        <h2 className="text-base font-semibold text-ink">{a.analytics.metricsTitle}</h2>
         {showDelta && prevMonth ? (
-          <span className="text-[11px] text-[var(--muted)]">
+          <span className="text-[11px] text-muted">
             {a.analytics.comparedToPreviousMonth.replace("{month}", monthLabel(prevMonth))}
           </span>
         ) : null}
@@ -808,8 +808,8 @@ function MetricsCard({
 function MetricStat({ label, value, delta }: { label: string; value: string; delta?: number | null }) {
   return (
     <div className="flex flex-col gap-1">
-      <dt className="text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">{label}</dt>
-      <dd className="tabular-nums text-sm font-bold text-[var(--foreground)]" dir="ltr">
+      <dt className="text-[11px] font-semibold uppercase tracking-wide text-muted">{label}</dt>
+      <dd className="tabular-nums text-sm font-bold text-ink" dir="ltr">
         {value}
       </dd>
       {delta !== undefined ? <DeltaBadge pct={delta} /> : null}
@@ -867,12 +867,12 @@ function CombinedTrendChart({
   return (
     <section className="admin-card p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-base font-semibold text-[var(--foreground)]">
+        <h2 className="text-base font-semibold text-ink">
           {a.analytics.combinedChartTitle}
         </h2>
         <div className="flex flex-wrap items-center gap-2">
           {showPrevMonthToggle ? (
-            <label className="flex items-center gap-1.5 text-xs text-[var(--muted)]">
+            <label className="flex items-center gap-1.5 text-xs text-muted">
               <input
                 type="checkbox"
                 checked={showPrevMonth}
@@ -890,8 +890,8 @@ function CombinedTrendChart({
                   onClick={() => onGranularityChange(g)}
                   className={`px-3 py-1.5 text-xs font-semibold transition ${
                     granularity === g
-                      ? "bg-[var(--accent)] text-white"
-                      : "bg-transparent text-[var(--muted)] hover:text-[var(--foreground)]"
+                      ? "bg-brand text-white"
+                      : "bg-transparent text-muted hover:text-ink"
                   }`}
                 >
                   {g === "daily" ? a.analytics.granularityDaily : a.analytics.granularityWeekly}
@@ -903,7 +903,7 @@ function CombinedTrendChart({
       </div>
       <div className="mt-4 h-64 w-full">
         {chartRows.length === 0 ? (
-          <p className="flex h-full items-center justify-center text-sm text-[var(--muted)]">
+          <p className="flex h-full items-center justify-center text-sm text-muted">
             {a.analytics.noData}
           </p>
         ) : (
@@ -938,27 +938,27 @@ function TrendArrow({
 }) {
   if (!hasEnoughData) {
     return (
-      <span className="text-[10px] text-[var(--muted)]" title={a.analytics.trendInsufficientData}>
+      <span className="text-[10px] text-muted" title={a.analytics.trendInsufficientData}>
         —
       </span>
     );
   }
   if (direction === "up") {
     return (
-      <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 text-[var(--success)]" aria-label={a.analytics.trendUp}>
+      <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 text-success" aria-label={a.analytics.trendUp}>
         <path d="M8 3l5 6H3z" fill="currentColor" />
       </svg>
     );
   }
   if (direction === "down") {
     return (
-      <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 text-[var(--danger)]" aria-label={a.analytics.trendDown}>
+      <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 text-danger" aria-label={a.analytics.trendDown}>
         <path d="M8 13l-5-6h10z" fill="currentColor" />
       </svg>
     );
   }
   return (
-    <span className="text-[10px] text-[var(--muted)]" title={a.analytics.trendFlat}>
+    <span className="text-[10px] text-muted" title={a.analytics.trendFlat}>
       →
     </span>
   );
@@ -967,7 +967,7 @@ function TrendArrow({
 function LossStreakBadge({ streak }: { streak: number }) {
   return (
     <span
-      className="inline-flex items-center gap-1 rounded-full border border-red-400/40 bg-red-400/10 px-2 py-0.5 text-[10px] font-semibold text-[var(--danger)]"
+      className="inline-flex items-center gap-1 rounded-full border border-red-400/40 bg-red-400/10 px-2 py-0.5 text-[10px] font-semibold text-danger"
       title={a.analytics.lossStreakWarning.replace("{count}", String(streak))}
     >
       <svg viewBox="0 0 16 16" className="h-3 w-3" aria-hidden>
@@ -995,11 +995,11 @@ function Stat({
 }) {
   return (
     <div className="flex flex-col gap-0.5">
-      <dt className="text-[10px] font-semibold uppercase tracking-wide text-[var(--muted)]">
+      <dt className="text-[10px] font-semibold uppercase tracking-wide text-muted">
         {label}
       </dt>
       <dd
-        className={`tabular-nums ${muted ? "text-[var(--muted)]" : "text-[var(--foreground)]"}`}
+        className={`tabular-nums ${muted ? "text-muted" : "text-ink"}`}
         dir="ltr"
       >
         {value}

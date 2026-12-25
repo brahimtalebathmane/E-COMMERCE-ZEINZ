@@ -73,7 +73,7 @@ export function MetaTestEventPanel() {
             {result.results.map((row) => (
               <li
                 key={row.shape}
-                className="rounded-xl border border-[var(--admin-border)] p-3 text-sm"
+                className="rounded-xl border border-line p-3 text-sm"
               >
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-semibold">
@@ -84,7 +84,7 @@ export function MetaTestEventPanel() {
                   <span dir="ltr" className="font-mono text-xs">
                     action_source={row.actionSource} · value={row.value}
                   </span>
-                  <span className={row.ok ? "text-[var(--success)]" : "text-[var(--danger)]"}>
+                  <span className={row.ok ? "text-success" : "text-danger"}>
                     {row.ok ? a.meta.stateSuccess : a.meta.stateFailed}
                   </span>
                 </div>

@@ -183,7 +183,7 @@ export function AdminSheet({
   if (!open || !mounted) return null;
 
   const width = size === "xl" ? "md:max-w-2xl" : size === "lg" ? "md:max-w-xl" : "md:max-w-md";
-  const panelBg = tone === "plain" ? "bg-[var(--background)]" : "bg-[var(--card)]";
+  const panelBg = tone === "plain" ? "bg-canvas" : "bg-surface";
   const maxHeight = vp.height > 0 ? `min(90dvh, ${Math.max(vp.height - 12, 240)}px)` : "90dvh";
 
   return createPortal(
@@ -210,19 +210,19 @@ export function AdminSheet({
         className={`relative flex w-full min-w-0 flex-col overflow-hidden rounded-t-[22px] ${panelBg} shadow-[var(--admin-shadow-lg)] outline-none md:rounded-2xl ${width}`}
       >
         <div className="mx-auto mt-2 h-1 w-9 shrink-0 rounded-full bg-[var(--admin-border-strong)] md:hidden" aria-hidden />
-        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-[var(--admin-border)] px-4 pb-3 pt-2 md:px-5 md:pt-4">
+        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-line px-4 pb-3 pt-2 md:px-5 md:pt-4">
           <div className="min-w-0 flex-1 pt-2">
-            <h2 id={titleId} className="break-words text-base font-semibold text-[var(--foreground)]">
+            <h2 id={titleId} className="break-words text-base font-semibold text-ink">
               {title}
             </h2>
-            {subtitle ? <div className="mt-0.5 break-words text-xs text-[var(--muted)]">{subtitle}</div> : null}
+            {subtitle ? <div className="mt-0.5 break-words text-xs text-muted">{subtitle}</div> : null}
           </div>
           <button
             type="button"
             aria-label={closeLabel}
             disabled={busy}
             onClick={onClose}
-            className="-me-2 inline-flex h-11 w-11 shrink-0 touch-manipulation items-center justify-center rounded-full text-[var(--muted)] transition hover:bg-[var(--fill)] hover:text-[var(--foreground)] disabled:opacity-50"
+            className="-me-2 inline-flex h-11 w-11 shrink-0 touch-manipulation items-center justify-center rounded-full text-muted transition hover:bg-fill hover:text-ink disabled:opacity-50"
           >
             <CloseIcon size={20} />
           </button>
@@ -239,7 +239,7 @@ export function AdminSheet({
 
         {footer ? (
           <div
-            className={`shrink-0 border-t border-[var(--admin-border)] px-4 pt-3 md:px-5 md:pb-4 ${
+            className={`shrink-0 border-t border-line px-4 pt-3 md:px-5 md:pb-4 ${
               vp.keyboard > 0 ? "pb-3" : "pb-[max(env(safe-area-inset-bottom),0.75rem)]"
             }`}
           >

@@ -696,11 +696,11 @@ export function ProductForm({ mode, initial, countries }: Props) {
 
   return (
     <form onSubmit={onSubmit} className="mx-auto max-w-3xl space-y-8 text-start" dir="rtl">
-      <div className="rounded-xl border border-[var(--accent-muted)] bg-[var(--card)] p-4">
-        <h2 className="text-base font-bold text-[var(--foreground)]">
+      <div className="rounded-xl border border-[var(--accent-muted)] bg-surface p-4">
+        <h2 className="text-base font-bold text-ink">
           {isLandingSetup ? "إعدادات صفحة الهبوط" : a.productForm.productDataTitle}
         </h2>
-        <p className="mt-1 text-xs text-[var(--muted)]">
+        <p className="mt-1 text-xs text-muted">
           {isLandingSetup ? a.landingSetup.subtitle : a.productForm.introBody}
         </p>
       </div>
@@ -730,14 +730,14 @@ export function ProductForm({ mode, initial, countries }: Props) {
       ) : null}
 
       {showLandingFields && !isLandingSetup ? (
-        <p className="text-xs text-[var(--muted)]">{a.productForm.landingSectionHint}</p>
+        <p className="text-xs text-muted">{a.productForm.landingSectionHint}</p>
       ) : null}
 
-      <section className="rounded-xl border border-[var(--accent-muted)] bg-[var(--card)] p-4 text-sm">
+      <section className="rounded-xl border border-[var(--accent-muted)] bg-surface p-4 text-sm">
           <label className="text-sm font-medium">{a.productForm.slugLabel}</label>
-          <p className="mt-1 text-xs text-[var(--muted)]">{a.productForm.slugHint}</p>
+          <p className="mt-1 text-xs text-muted">{a.productForm.slugHint}</p>
           <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center" dir="ltr">
-            <span className="shrink-0 text-xs text-[var(--muted)] sm:text-sm">{siteBase}/</span>
+            <span className="shrink-0 text-xs text-muted sm:text-sm">{siteBase}/</span>
             <input
               className="admin-input min-w-0 flex-1 font-mono"
               value={slugInput}
@@ -747,19 +747,19 @@ export function ProductForm({ mode, initial, countries }: Props) {
               autoComplete="off"
             />
           </div>
-          <p className="mt-3 text-xs text-[var(--muted)]">
+          <p className="mt-3 text-xs text-muted">
             {a.productForm.slugPreviewLabel}{" "}
             <a
               href={landingPreviewUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="font-mono text-[var(--accent)] underline"
+              className="font-mono text-brand underline"
             >
               {landingPreviewUrl}
             </a>
           </p>
           {initial?.old_slugs?.length ? (
-            <p className="mt-2 text-xs text-[var(--muted)]">
+            <p className="mt-2 text-xs text-muted">
               {a.productForm.slugLegacyNote}{" "}
               <span className="font-mono" dir="ltr">
                 {initial.old_slugs.join(", ")}
@@ -771,7 +771,7 @@ export function ProductForm({ mode, initial, countries }: Props) {
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="sm:col-span-2">
           <label className="text-sm font-medium">{a.productForm.defaultLanguage}</label>
-          <p className="mt-1 text-xs text-[var(--muted)]">{a.productForm.defaultLanguageHint}</p>
+          <p className="mt-1 text-xs text-muted">{a.productForm.defaultLanguageHint}</p>
           <select
             className="mt-2 w-full admin-input"
             value={defaultLanguage}
@@ -784,10 +784,10 @@ export function ProductForm({ mode, initial, countries }: Props) {
 
         {showLandingFields ? (
         <>
-        <section className="sm:col-span-2 space-y-4 rounded-xl border border-[var(--accent-muted)] bg-[var(--card)] p-4">
+        <section className="sm:col-span-2 space-y-4 rounded-xl border border-[var(--accent-muted)] bg-surface p-4">
           <div>
-            <h3 className="text-sm font-semibold text-[var(--foreground)]">{a.productForm.sectionBrand}</h3>
-            <p className="mt-1 text-xs text-[var(--muted)]">{a.productForm.sectionBrandHint}</p>
+            <h3 className="text-sm font-semibold text-ink">{a.productForm.sectionBrand}</h3>
+            <p className="mt-1 text-xs text-muted">{a.productForm.sectionBrandHint}</p>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
@@ -812,25 +812,25 @@ export function ProductForm({ mode, initial, countries }: Props) {
               <input
                 type="file"
                 accept="image/*"
-                className="mt-2 block w-full text-sm file:mr-2 file:rounded-lg file:border file:border-[var(--accent-muted)] file:bg-[var(--card)] file:px-3 file:py-2"
+                className="mt-2 block w-full text-sm file:mr-2 file:rounded-lg file:border file:border-[var(--accent-muted)] file:bg-surface file:px-3 file:py-2"
                 onChange={(e) => {
                   const f = e.target.files?.[0];
                   if (f) void uploadLogoImage(f);
                   e.target.value = "";
                 }}
               />
-              {uploadingLogo ? <p className="mt-1 text-xs text-[var(--muted)]">جارٍ رفع الشعار…</p> : null}
+              {uploadingLogo ? <p className="mt-1 text-xs text-muted">جارٍ رفع الشعار…</p> : null}
             </div>
           </div>
         </section>
 
-        <section className="sm:col-span-2 space-y-3 rounded-xl border border-[var(--accent-muted)] bg-[var(--card)] p-4">
+        <section className="sm:col-span-2 space-y-3 rounded-xl border border-[var(--accent-muted)] bg-surface p-4">
           <div>
-            <h3 className="text-sm font-semibold text-[var(--foreground)]">{a.productForm.sectionHeader}</h3>
-            <p className="mt-1 text-xs text-[var(--muted)]">{a.productForm.sectionHeaderHint}</p>
+            <h3 className="text-sm font-semibold text-ink">{a.productForm.sectionHeader}</h3>
+            <p className="mt-1 text-xs text-muted">{a.productForm.sectionHeaderHint}</p>
           </div>
           <div>
-            <label className="text-xs font-medium text-[var(--muted)]">{a.productForm.topBannerOffer}</label>
+            <label className="text-xs font-medium text-muted">{a.productForm.topBannerOffer}</label>
             <input
               type="text"
               maxLength={280}
@@ -842,7 +842,7 @@ export function ProductForm({ mode, initial, countries }: Props) {
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label className="text-xs font-medium text-[var(--muted)]">نداء الرأس (سطر إضافي) — عربي</label>
+              <label className="text-xs font-medium text-muted">نداء الرأس (سطر إضافي) — عربي</label>
               <input
                 className="mt-1 w-full admin-input"
                 value={headerCtaAr}
@@ -850,7 +850,7 @@ export function ProductForm({ mode, initial, countries }: Props) {
               />
             </div>
             <div>
-              <label className="text-xs font-medium text-[var(--muted)]">Header CTA — FR</label>
+              <label className="text-xs font-medium text-muted">Header CTA — FR</label>
               <input
                 className="mt-1 w-full admin-input"
                 value={headerCtaFr}
@@ -892,7 +892,7 @@ export function ProductForm({ mode, initial, countries }: Props) {
             {a.productForm.description} — {a.productForm.langArabic}
           </label>
           {!isLandingSetup ? (
-            <p className="mt-1 text-xs text-[var(--muted)]">السطر الأول يُستخدم كوصف أساسي في الهبوط.</p>
+            <p className="mt-1 text-xs text-muted">السطر الأول يُستخدم كوصف أساسي في الهبوط.</p>
           ) : null}
           <textarea
             rows={4}
@@ -918,7 +918,7 @@ export function ProductForm({ mode, initial, countries }: Props) {
             العنوان الفرعي أعلى الصفحة — {a.productForm.langArabic}
           </label>
           {!isLandingSetup ? (
-            <p className="mt-1 text-xs text-[var(--muted)]">
+            <p className="mt-1 text-xs text-muted">
               اضغط Enter للانتقال إلى سطر جديد
             </p>
           ) : null}
@@ -933,7 +933,7 @@ export function ProductForm({ mode, initial, countries }: Props) {
           <label className="text-sm font-medium">
             Hero subtitle — {a.productForm.langFrench}
           </label>
-          <p className="mt-1 text-xs text-[var(--muted)]">
+          <p className="mt-1 text-xs text-muted">
             Press Enter to start a new line
           </p>
           <textarea
@@ -1000,7 +1000,7 @@ export function ProductForm({ mode, initial, countries }: Props) {
             إحصائيات الشريط الأخضر (سطر لكل عنصر) — {a.productForm.langArabic}
           </label>
           {!isLandingSetup ? (
-            <p className="mt-1 text-xs text-[var(--muted)]">حد أدنى 3 أسطر</p>
+            <p className="mt-1 text-xs text-muted">حد أدنى 3 أسطر</p>
           ) : null}
           <textarea
             rows={3}
@@ -1026,7 +1026,7 @@ export function ProductForm({ mode, initial, countries }: Props) {
             وسائل التواصل (سطر لكل عنصر) — {a.productForm.langArabic}
           </label>
           {!isLandingSetup ? (
-            <p className="mt-1 text-xs text-[var(--muted)]">حد أدنى 3 أسطر</p>
+            <p className="mt-1 text-xs text-muted">حد أدنى 3 أسطر</p>
           ) : null}
           <textarea
             rows={4}
@@ -1049,9 +1049,9 @@ export function ProductForm({ mode, initial, countries }: Props) {
         </div>
         </>
         ) : null}
-        <div className="sm:col-span-2 rounded-xl border border-[var(--accent-muted)] bg-[var(--card)] p-4">
+        <div className="sm:col-span-2 rounded-xl border border-[var(--accent-muted)] bg-surface p-4">
           <h3 className="text-sm font-semibold">{a.productForm.sectionPipeline}</h3>
-          <p className="mt-1 text-xs text-[var(--muted)]">{a.productForm.sectionPipelineHint}</p>
+          <p className="mt-1 text-xs text-muted">{a.productForm.sectionPipelineHint}</p>
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
             <div>
               <label className="text-sm font-medium">{a.productForm.testStatus}</label>
@@ -1116,19 +1116,19 @@ export function ProductForm({ mode, initial, countries }: Props) {
                 dir="ltr"
               />
               {fulfillmentType === "affiliate" && affiliateCommissionType === "set_price" ? (
-                <p className="mt-1 text-xs text-[var(--muted)]">
+                <p className="mt-1 text-xs text-muted">
                   {a.productForm.affiliateCostPriceHint}
                 </p>
               ) : null}
-              <p className="mt-1 text-xs text-[var(--muted)]">
+              <p className="mt-1 text-xs text-muted">
                 {a.productForm.economicsSnapshotHint}
               </p>
             </div>
           </div>
         </div>
-        <div className="sm:col-span-2 rounded-xl border border-[var(--accent-muted)] bg-[var(--card)] p-4">
+        <div className="sm:col-span-2 rounded-xl border border-[var(--accent-muted)] bg-surface p-4">
           <h3 className="text-sm font-semibold">{a.productForm.sectionFulfillment}</h3>
-          <p className="mt-1 text-xs text-[var(--muted)]">{a.productForm.sectionFulfillmentHint}</p>
+          <p className="mt-1 text-xs text-muted">{a.productForm.sectionFulfillmentHint}</p>
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
             <div className="sm:col-span-2">
               <label className="text-sm font-medium">{a.productForm.fulfillmentType}</label>
@@ -1248,7 +1248,7 @@ export function ProductForm({ mode, initial, countries }: Props) {
                       onChange={(e) => setAffiliateFixedCommission(e.target.value)}
                       dir="ltr"
                     />
-                    <p className="mt-1 text-xs text-[var(--muted)]">
+                    <p className="mt-1 text-xs text-muted">
                       {a.productForm.economicsSnapshotHint}
                     </p>
                   </div>
@@ -1267,7 +1267,7 @@ export function ProductForm({ mode, initial, countries }: Props) {
                       onChange={(e) => setAffiliateSellPrice(e.target.value)}
                       dir="ltr"
                     />
-                    <p className="mt-1 text-xs text-[var(--muted)]">
+                    <p className="mt-1 text-xs text-muted">
                       {a.productForm.economicsSnapshotHint}
                     </p>
                   </div>
@@ -1289,7 +1289,7 @@ export function ProductForm({ mode, initial, countries }: Props) {
             placeholder={a.productForm.pricePlaceholder}
             dir="ltr"
           />
-          <p className="mt-1 text-xs text-[var(--muted)]">
+          <p className="mt-1 text-xs text-muted">
             {a.productForm.economicsSnapshotHint}
           </p>
         </div>
@@ -1315,7 +1315,7 @@ export function ProductForm({ mode, initial, countries }: Props) {
             placeholder={a.productForm.displayCurrencyPlaceholder}
             maxLength={16}
           />
-          <p className="mt-1 text-xs text-[var(--muted)]">{a.productForm.displayCurrencyHint}</p>
+          <p className="mt-1 text-xs text-muted">{a.productForm.displayCurrencyHint}</p>
         </div>
         <div>
           <label className="text-sm font-medium">{a.productForm.mediaType}</label>
@@ -1333,7 +1333,7 @@ export function ProductForm({ mode, initial, countries }: Props) {
           <input
             type="file"
             accept="image/*"
-            className="mt-1 block w-full text-sm file:mr-2 file:rounded-lg file:border file:border-[var(--accent-muted)] file:bg-[var(--card)] file:px-3 file:py-2"
+            className="mt-1 block w-full text-sm file:mr-2 file:rounded-lg file:border file:border-[var(--accent-muted)] file:bg-surface file:px-3 file:py-2"
             onChange={(e) => {
               const f = e.target.files?.[0];
               if (f) void uploadMainMedia(f);
@@ -1341,9 +1341,9 @@ export function ProductForm({ mode, initial, countries }: Props) {
             }}
           />
           {uploadingMainMedia ? (
-            <p className="mt-1 text-xs text-[var(--muted)]">{a.productForm.mediaUploadInProgress}</p>
+            <p className="mt-1 text-xs text-muted">{a.productForm.mediaUploadInProgress}</p>
           ) : null}
-          <p className="mt-2 text-xs text-[var(--muted)]">{a.productForm.mediaUploadOrLink}</p>
+          <p className="mt-2 text-xs text-muted">{a.productForm.mediaUploadOrLink}</p>
           <input
             required={!isLandingSetup}
             className="mt-1 w-full admin-input"
@@ -1379,7 +1379,7 @@ export function ProductForm({ mode, initial, countries }: Props) {
           <input
             type="file"
             accept="image/*"
-            className="mt-1 block w-full text-sm file:mr-2 file:rounded-lg file:border file:border-[var(--accent-muted)] file:bg-[var(--card)] file:px-3 file:py-2"
+            className="mt-1 block w-full text-sm file:mr-2 file:rounded-lg file:border file:border-[var(--accent-muted)] file:bg-surface file:px-3 file:py-2"
             onChange={(e) => {
               const f = e.target.files?.[0];
               if (f) void uploadSecondaryMedia(f);
@@ -1387,9 +1387,9 @@ export function ProductForm({ mode, initial, countries }: Props) {
             }}
           />
           {uploadingSecondaryMedia ? (
-            <p className="mt-1 text-xs text-[var(--muted)]">{a.productForm.mediaUploadInProgress}</p>
+            <p className="mt-1 text-xs text-muted">{a.productForm.mediaUploadInProgress}</p>
           ) : null}
-          <p className="mt-2 text-xs text-[var(--muted)]">{a.productForm.mediaUploadOrLink}</p>
+          <p className="mt-2 text-xs text-muted">{a.productForm.mediaUploadOrLink}</p>
           <input
             className="mt-1 w-full admin-input"
             value={secondaryMediaUrl}
@@ -1422,7 +1422,7 @@ export function ProductForm({ mode, initial, countries }: Props) {
           <input
             type="file"
             accept="image/*"
-            className="mt-1 block w-full text-sm file:mr-2 file:rounded-lg file:border file:border-[var(--accent-muted)] file:bg-[var(--card)] file:px-3 file:py-2"
+            className="mt-1 block w-full text-sm file:mr-2 file:rounded-lg file:border file:border-[var(--accent-muted)] file:bg-surface file:px-3 file:py-2"
             onChange={(e) => {
               const f = e.target.files?.[0];
               if (f) void uploadTertiaryMedia(f);
@@ -1430,9 +1430,9 @@ export function ProductForm({ mode, initial, countries }: Props) {
             }}
           />
           {uploadingTertiaryMedia ? (
-            <p className="mt-1 text-xs text-[var(--muted)]">{a.productForm.mediaUploadInProgress}</p>
+            <p className="mt-1 text-xs text-muted">{a.productForm.mediaUploadInProgress}</p>
           ) : null}
-          <p className="mt-2 text-xs text-[var(--muted)]">{a.productForm.mediaUploadOrLink}</p>
+          <p className="mt-2 text-xs text-muted">{a.productForm.mediaUploadOrLink}</p>
           <input
             className="mt-1 w-full admin-input"
             value={tertiaryMediaUrl}
@@ -1630,27 +1630,27 @@ export function ProductForm({ mode, initial, countries }: Props) {
         </>
         ) : null}
 
-        <section className="sm:col-span-2 space-y-4 rounded-xl border border-dashed border-[var(--accent-muted)] bg-[var(--background)] p-4">
+        <section className="sm:col-span-2 space-y-4 rounded-xl border border-dashed border-[var(--accent-muted)] bg-canvas p-4">
           <div>
-            <h3 className="text-sm font-semibold text-[var(--foreground)]">{a.productForm.sectionIntegrations}</h3>
-            <p className="mt-1 text-xs text-[var(--muted)]">{a.productForm.sectionIntegrationsHint}</p>
+            <h3 className="text-sm font-semibold text-ink">{a.productForm.sectionIntegrations}</h3>
+            <p className="mt-1 text-xs text-muted">{a.productForm.sectionIntegrationsHint}</p>
           </div>
           <div>
-            <p className="text-sm font-medium text-[var(--muted)]">
+            <p className="text-sm font-medium text-muted">
               {a.productForm.metaPixel}{" "}
               <span className="text-xs">(Legacy — not used; unified site pixel from env)</span>
             </p>
             {initial?.meta_pixel_id ? (
-              <p className="mt-1 font-mono text-xs text-[var(--muted)]" dir="ltr">
+              <p className="mt-1 font-mono text-xs text-muted" dir="ltr">
                 {initial.meta_pixel_id}
               </p>
             ) : (
-              <p className="mt-1 text-xs text-[var(--muted)]">—</p>
+              <p className="mt-1 text-xs text-muted">—</p>
             )}
           </div>
           <div>
             <label className="text-sm font-medium">{a.productForm.whatsappTemplate}</label>
-            <p className="mt-1 text-xs text-[var(--muted)]">{a.productForm.whatsappTemplateHint}</p>
+            <p className="mt-1 text-xs text-muted">{a.productForm.whatsappTemplateHint}</p>
             <textarea
               rows={4}
               className="mt-2 w-full admin-input"
@@ -1663,10 +1663,10 @@ export function ProductForm({ mode, initial, countries }: Props) {
       </div>
 
       {error ? (
-        <p className="text-sm text-[var(--danger)] dark:text-[var(--danger)]">{error}</p>
+        <p className="text-sm text-danger dark:text-danger">{error}</p>
       ) : null}
 
-      <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-10 -mx-4 flex flex-col gap-2 border-t border-[var(--admin-border)] bg-[var(--background)]/95 px-4 py-3 md:backdrop-blur sm:flex-row sm:flex-wrap sm:gap-3 lg:static lg:mx-0 lg:border-0 lg:bg-transparent lg:px-0 lg:py-0 lg:backdrop-blur-none">
+      <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-10 -mx-4 flex flex-col gap-2 border-t border-line bg-[var(--background)]/95 px-4 py-3 md:backdrop-blur sm:flex-row sm:flex-wrap sm:gap-3 lg:static lg:mx-0 lg:border-0 lg:bg-transparent lg:px-0 lg:py-0 lg:backdrop-blur-none">
         <button
           type="submit"
           disabled={busy}

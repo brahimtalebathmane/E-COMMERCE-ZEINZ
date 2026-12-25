@@ -43,7 +43,7 @@ export const STATUS_HUE_CLASSES: Record<
   },
   neutral: {
     dot: "bg-[var(--muted)]",
-    pill: "border-transparent bg-[var(--fill)] text-[var(--foreground)]",
+    pill: "border-transparent bg-fill text-ink",
   },
 };
 

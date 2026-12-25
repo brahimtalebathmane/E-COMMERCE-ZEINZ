@@ -56,12 +56,12 @@ const TIME_FORMATTER = new Intl.DateTimeFormat("ar", {
 
 function PipelineStat({ label, value, tone }: { label: string; value: number; tone: string }) {
   return (
-    <div className="flex items-center justify-between rounded-xl border border-[var(--admin-border)] bg-[var(--fill)] px-4 py-3">
-      <span className="flex items-center gap-2 text-sm text-[var(--foreground)]">
+    <div className="flex items-center justify-between rounded-xl border border-line bg-fill px-4 py-3">
+      <span className="flex items-center gap-2 text-sm text-ink">
         <span className={`h-2.5 w-2.5 rounded-full ${tone}`} aria-hidden />
         {label}
       </span>
-      <span className="text-base font-bold tabular-nums text-[var(--foreground)]" dir="ltr">
+      <span className="text-base font-bold tabular-nums text-ink" dir="ltr">
         {value}
       </span>
     </div>
@@ -114,7 +114,7 @@ export function DashboardHome({
                   emphasize
                 />
                 {data.opexSince ? (
-                  <p className="mt-1 text-[11px] text-[var(--muted)]">
+                  <p className="mt-1 text-[11px] text-muted">
                     {a.treasury.opex.homeCaption
                       .replace("{amount}", formatMoney(data.opexSince.amount, currency))
                       .replace("{date}", data.opexSince.date)}
@@ -123,7 +123,7 @@ export function DashboardHome({
                 {data.productsMissingCost > 0 ? (
                   <Link
                     href="/admin/analytics"
-                    className="mt-1 block text-[11px] font-semibold text-[var(--warning)] underline-offset-2 hover:underline"
+                    className="mt-1 block text-[11px] font-semibold text-warning underline-offset-2 hover:underline"
                   >
                     {a.dashboard.kpiMissingCostWarning.replace(
                       "{count}",
@@ -172,7 +172,7 @@ export function DashboardHome({
             action={
               <Link
                 href="/admin/orders"
-                className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--accent)] transition hover:brightness-110"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-brand transition hover:brightness-110"
               >
                 {a.dashboard.recentViewAll}
                 <ArrowIcon size={14} className="rtl:rotate-180" />
@@ -182,23 +182,23 @@ export function DashboardHome({
             {data.recentOrders.length === 0 ? (
               <AdminEmptyState title={a.dashboard.recentEmpty} />
             ) : (
-              <ul className="divide-y divide-[var(--admin-border)]">
+              <ul className="divide-y divide-line">
                 {data.recentOrders.map((o) => (
                   <li
                     key={o.id}
-                    className="flex flex-col gap-2 px-4 py-3 transition hover:bg-[var(--fill)] sm:flex-row sm:items-center sm:gap-3 sm:px-5"
+                    className="flex flex-col gap-2 px-4 py-3 transition hover:bg-fill sm:flex-row sm:items-center sm:gap-3 sm:px-5"
                   >
                     <div className="min-w-0 flex-1">
-                      <p className="break-words text-sm font-medium text-[var(--foreground)]">
+                      <p className="break-words text-sm font-medium text-ink">
                         {o.productName}
                       </p>
-                      <p className="mt-0.5 truncate font-mono text-xs text-[var(--muted)]" dir="ltr">
+                      <p className="mt-0.5 truncate font-mono text-xs text-muted" dir="ltr">
                         {o.phone ?? "—"} · {TIME_FORMATTER.format(new Date(o.orderedAt))}
                       </p>
                     </div>
                     <div className="flex items-center justify-between gap-3 sm:justify-end">
                       <span
-                        className="shrink-0 text-sm font-bold tabular-nums text-[var(--foreground)]"
+                        className="shrink-0 text-sm font-bold tabular-nums text-ink"
                         dir="ltr"
                       >
                         {formatMoney(o.total, currency)}

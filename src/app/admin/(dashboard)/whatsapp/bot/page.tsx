@@ -63,7 +63,7 @@ export default async function BotSettingsPage() {
 
       <AdminCard title="الحالة">
         {"error" in check ? (
-          <p className="text-sm text-[var(--danger)]">تعذّر الوصول إلى دالة البوت: {check.error}</p>
+          <p className="text-sm text-danger">تعذّر الوصول إلى دالة البوت: {check.error}</p>
         ) : (
           <div className="flex flex-wrap gap-2 text-sm">
             <AdminBadge hue={check.missingSecrets.length ? "red" : "emerald"}>
@@ -85,7 +85,7 @@ export default async function BotSettingsPage() {
         )}
       </AdminCard>
 
-      {settings ? <BotSettingsForm settings={settings} /> : <AdminCard><p className="text-sm text-[var(--danger)]">إعدادات البوت غير موجودة (الترحيل 087).</p></AdminCard>}
+      {settings ? <BotSettingsForm settings={settings} /> : <AdminCard><p className="text-sm text-danger">إعدادات البوت غير موجودة (الترحيل 087).</p></AdminCard>}
 
       <AdminCard title="التكلفة (تقديرية)">
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -98,7 +98,7 @@ export default async function BotSettingsPage() {
           <div className="mt-4 overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="text-[var(--muted)]">
+                <tr className="text-muted">
                   <th className="p-2 text-start">اليوم</th>
                   <th className="p-2 text-start">تشغيلات</th>
                   <th className="p-2 text-start">رموز داخلة</th>
@@ -109,7 +109,7 @@ export default async function BotSettingsPage() {
               </thead>
               <tbody>
                 {cost.slice(0, 14).map((r) => (
-                  <tr key={r.day} className="border-t border-[var(--admin-border)]">
+                  <tr key={r.day} className="border-t border-line">
                     <td className="p-2" dir="ltr">{r.day}</td>
                     <td className="p-2">{r.runs} ({r.live_runs} حقيقية)</td>
                     <td className="p-2">{Number(r.input_tokens).toLocaleString("en")}</td>
@@ -122,31 +122,31 @@ export default async function BotSettingsPage() {
             </table>
           </div>
         ) : (
-          <p className="mt-3 text-sm text-[var(--muted)]">لا توجد تشغيلات بعد.</p>
+          <p className="mt-3 text-sm text-muted">لا توجد تشغيلات بعد.</p>
         )}
       </AdminCard>
 
       <AdminCard title="آخر التشغيلات">
         {runs.length ? (
-          <ul className="divide-y divide-[var(--admin-border)] text-sm">
+          <ul className="divide-y divide-line text-sm">
             {runs.map((r) => (
               <li key={r.id} className="flex flex-wrap items-center gap-2 py-2">
                 <AdminBadge size="sm" hue={r.outcome === "replied" ? "emerald" : r.outcome === "handoff" || r.outcome === "voice_note" ? "amber" : r.outcome === "failed" || r.outcome === "fallback" ? "red" : "slate"}>
                   {OUTCOME_LABEL[r.outcome] ?? r.outcome}
                 </AdminBadge>
-                <span className="text-[var(--muted)]" dir="ltr">{new Date(r.created_at).toISOString().slice(0, 16).replace("T", " ")}</span>
+                <span className="text-muted" dir="ltr">{new Date(r.created_at).toISOString().slice(0, 16).replace("T", " ")}</span>
                 <span dir="ltr">{usd(Number(r.cost_usd))}</span>
-                {r.latency_ms != null ? <span className="text-[var(--muted)]">{(r.latency_ms / 1000).toFixed(1)} ث</span> : null}
+                {r.latency_ms != null ? <span className="text-muted">{(r.latency_ms / 1000).toFixed(1)} ث</span> : null}
                 {r.conversation_id ? (
-                  <Link className="text-[var(--accent)] underline" href={`/admin/whatsapp/${r.conversation_id}`}>المحادثة</Link>
+                  <Link className="text-brand underline" href={`/admin/whatsapp/${r.conversation_id}`}>المحادثة</Link>
                 ) : null}
-                {r.skip_reason ? <span className="text-[var(--muted)]">({r.skip_reason})</span> : null}
-                {r.error ? <span className="w-full truncate text-xs text-[var(--danger)]" dir="ltr">{r.error}</span> : null}
+                {r.skip_reason ? <span className="text-muted">({r.skip_reason})</span> : null}
+                {r.error ? <span className="w-full truncate text-xs text-danger" dir="ltr">{r.error}</span> : null}
               </li>
             ))}
           </ul>
         ) : (
-          <p className="text-sm text-[var(--muted)]">لا توجد تشغيلات بعد.</p>
+          <p className="text-sm text-muted">لا توجد تشغيلات بعد.</p>
         )}
       </AdminCard>
     </div>

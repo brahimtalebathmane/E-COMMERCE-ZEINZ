@@ -9,9 +9,9 @@ type Props = {
 export function AdminKpiTile({ label, value, accent, emphasize, hint }: Props) {
   const valueClass = emphasize
     ? value.trim().startsWith("-")
-      ? "text-[var(--danger)]"
-      : "text-[var(--success)]"
-    : "text-[var(--foreground)]";
+      ? "text-danger"
+      : "text-success"
+    : "text-ink";
 
   return (
     <div className="admin-kpi-tile">
@@ -26,7 +26,7 @@ export function AdminKpiTile({ label, value, accent, emphasize, hint }: Props) {
       <p className={`admin-kpi-value ${valueClass}`} dir="ltr">
         {value}
       </p>
-      {hint ? <p className="mt-1 text-[11px] text-[var(--muted)]">{hint}</p> : null}
+      {hint ? <p className="mt-1 text-[11px] text-muted">{hint}</p> : null}
     </div>
   );
 }

@@ -97,13 +97,13 @@ const ProductThumb = memo(function ProductThumb({
 }) {
   if (row.media_type === "video" || !row.media_url.trim()) {
     return (
-      <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface)] text-xs text-[var(--muted)]">
+      <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl border border-line bg-[var(--admin-surface)] text-xs text-muted">
         {row.media_type === "video" ? "▶" : "—"}
       </div>
     );
   }
   return (
-    <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-xl border border-[var(--admin-border)]">
+    <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-xl border border-line">
       <Image
         src={row.media_url}
         alt=""
@@ -381,7 +381,7 @@ export function ProductsAdminView({ products, currency }: Props) {
               {t.label}
               <span
                 className={`inline-flex min-w-5 items-center justify-center rounded-full px-1.5 text-xs tabular-nums ${
-                  tab === t.id ? "bg-[var(--accent)]/25 text-[var(--foreground)]" : "bg-[var(--fill-strong)] text-[var(--muted)]"
+                  tab === t.id ? "bg-[var(--accent)]/25 text-ink" : "bg-fill-strong text-muted"
                 }`}
                 dir="ltr"
               >
@@ -393,13 +393,13 @@ export function ProductsAdminView({ products, currency }: Props) {
       </div>
 
       {error ? (
-        <p className="mt-4 text-sm text-[var(--danger)]" role="alert">
+        <p className="mt-4 text-sm text-danger" role="alert">
           {error}
         </p>
       ) : null}
 
       {filtered.length === 0 ? (
-        <p className="mt-10 text-center text-sm text-[var(--muted)]">{a.pipeline.emptyTab}</p>
+        <p className="mt-10 text-center text-sm text-muted">{a.pipeline.emptyTab}</p>
       ) : (
         <>
           {/* Mobile cards */}
@@ -409,21 +409,21 @@ export function ProductsAdminView({ products, currency }: Props) {
                 <div className="flex gap-3">
                   <ProductThumb row={p} />
                   <div className="min-w-0 flex-1">
-                    <p className="truncate font-semibold text-[var(--foreground)]">{p.name_ar}</p>
+                    <p className="truncate font-semibold text-ink">{p.name_ar}</p>
                     <div className="mt-0.5">
                       <SalesChannelBadges row={p} />
                     </div>
                     {tab === "research" ? (
-                      <p className="mt-0.5 text-xs text-[var(--muted)]">
+                      <p className="mt-0.5 text-xs text-muted">
                         {sourcingTypeLabel(p.sourcing_type)}
                       </p>
                     ) : (
-                      <p className="mt-0.5 truncate font-mono text-[11px] text-[var(--muted)]" dir="ltr">
+                      <p className="mt-0.5 truncate font-mono text-[11px] text-muted" dir="ltr">
                         {p.slug}
                       </p>
                     )}
                     <div className="mt-2 flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-bold tabular-nums text-[var(--foreground)]" dir="ltr">
+                      <span className="text-sm font-bold tabular-nums text-ink" dir="ltr">
                         {price(p)}
                       </span>
                       {tab === "research" ? (
@@ -436,7 +436,7 @@ export function ProductsAdminView({ products, currency }: Props) {
                     </div>
                   </div>
                 </div>
-                <div className="mt-3 border-t border-[var(--admin-border)] pt-3">
+                <div className="mt-3 border-t border-line pt-3">
                   <PipelineActions
                     row={p}
                     tab={tab}
@@ -453,8 +453,8 @@ export function ProductsAdminView({ products, currency }: Props) {
           {/* Desktop table */}
           <div className="admin-card mt-5 hidden overflow-hidden md:block">
             <div className="overflow-x-auto">
-              <table className="min-w-full divide-y divide-[var(--admin-border)] text-sm">
-                <thead className="bg-[var(--fill)] text-start text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">
+              <table className="min-w-full divide-y divide-line text-sm">
+                <thead className="bg-fill text-start text-[11px] font-semibold uppercase tracking-wide text-muted">
                   <tr>
                     {tab === "research" ? (
                       <>
@@ -475,10 +475,10 @@ export function ProductsAdminView({ products, currency }: Props) {
                     )}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[var(--admin-border)]">
+                <tbody className="divide-y divide-line">
                   {visible.map((p) =>
                     tab === "research" ? (
-                      <tr key={p.id} className="transition hover:bg-[var(--fill)]">
+                      <tr key={p.id} className="transition hover:bg-fill">
                         <td className="px-4 py-3">
                           <ProductThumb row={p} />
                         </td>
@@ -507,14 +507,14 @@ export function ProductsAdminView({ products, currency }: Props) {
                         </td>
                       </tr>
                     ) : (
-                      <tr key={p.id} className="transition hover:bg-[var(--fill)]">
+                      <tr key={p.id} className="transition hover:bg-fill">
                         <td className="px-4 py-3 font-medium">
                           {p.name_ar}
                           <span className="ms-2 align-middle">
                             <SalesChannelBadges row={p} />
                           </span>
                         </td>
-                        <td className="px-4 py-3 font-mono text-xs text-[var(--muted)]" dir="ltr">
+                        <td className="px-4 py-3 font-mono text-xs text-muted" dir="ltr">
                           {p.slug}
                         </td>
                         <td className="px-4 py-3 tabular-nums" dir="ltr">

@@ -113,12 +113,12 @@ const ALL_NAV_ITEMS: NavItem[] = [
 ];
 
 /**
- * Bottom tab bar on the phone: Orders, WhatsApp sale, Inventory, Treasury,
- * then More. Outside the local-operations market (no sale form, no stock, no
- * cash) the free slots fall back to Home, Products and Analytics. Every page
- * stays reachable from More.
+ * Bottom tab bar on the phone (2026-12-25 review): Home, Orders, WhatsApp inbox,
+ * Treasury, then More. The inbox is the most used screen, so it is one tap away.
+ * A member without one of these permissions gets the next entry instead (WhatsApp
+ * sale, Inventory, Products, Analytics). Every page stays reachable from More.
  */
-const TAB_ORDER = ["/admin/orders", "sale", "/admin/inventory", "/admin/treasury", "/admin", "/admin/products", "/admin/analytics"];
+const TAB_ORDER = ["/admin", "/admin/orders", "/admin/whatsapp", "/admin/treasury", "sale", "/admin/inventory", "/admin/products", "/admin/analytics"];
 const TAB_SLOTS = 4;
 
 /**
@@ -165,19 +165,19 @@ function SheetRow({
         <Icon size={18} />
       </span>
       <span
-        className={`min-w-0 flex-1 truncate text-[17px] ${danger ? "text-[var(--danger)]" : ""} ${
-          active ? "font-semibold text-[var(--accent)]" : ""
+        className={`min-w-0 flex-1 truncate text-[17px] ${danger ? "text-danger" : ""} ${
+          active ? "font-semibold text-brand" : ""
         }`}
       >
         {label}
       </span>
-      {danger ? null : <ChevronIcon size={16} className="shrink-0 text-[var(--muted)] opacity-60 rtl:-scale-x-100" />}
+      {danger ? null : <ChevronIcon size={16} className="shrink-0 text-muted opacity-60 rtl:-scale-x-100" />}
     </>
   );
 }
 
 const ROW_CLASS =
-  "flex min-h-[48px] w-full touch-manipulation items-center gap-3 px-4 py-2 text-start transition-colors active:bg-[var(--fill)] disabled:opacity-60";
+  "flex min-h-[48px] w-full touch-manipulation items-center gap-3 px-4 py-2 text-start transition-colors active:bg-fill disabled:opacity-60";
 
 export function AdminShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() || "/admin";
@@ -314,7 +314,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
       <nav className="flex-1 space-y-6 overflow-y-auto">
         <div className="space-y-1">
-          <p className="px-3 pb-1 text-[13px] font-medium text-[var(--muted)]">{a.shell.sectionMain}</p>
+          <p className="px-3 pb-1 text-[13px] font-medium text-muted">{a.shell.sectionMain}</p>
           {navItems.map((item) => {
             const Icon = item.icon;
             return (
@@ -350,7 +350,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         </div>
 
         <div className="space-y-1">
-          <p className="px-3 pb-1 text-[13px] font-medium text-[var(--muted)]">{a.shell.sectionSettings}</p>
+          <p className="px-3 pb-1 text-[13px] font-medium text-muted">{a.shell.sectionSettings}</p>
           {access.isOwner ? (
             <Link href="/admin/staff" prefetch className="admin-nav-link" data-active={pathname.startsWith("/admin/staff")}>
               <StaffIcon size={20} className="shrink-0" />
@@ -408,7 +408,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         }`}
       />
       <div
-        className={`absolute inset-x-0 bottom-0 flex max-h-[88dvh] flex-col rounded-t-[22px] bg-[var(--background)] shadow-[var(--admin-shadow-lg)] transition-transform duration-300 ease-out motion-reduce:transition-none ${
+        className={`absolute inset-x-0 bottom-0 flex max-h-[88dvh] flex-col rounded-t-[22px] bg-canvas shadow-[var(--admin-shadow-lg)] transition-transform duration-300 ease-out motion-reduce:transition-none ${
           moreOpen ? "translate-y-0" : "translate-y-full"
         }`}
         role="dialog"
@@ -416,7 +416,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         aria-label={a.shell.moreNav}
       >
         <div className="flex shrink-0 flex-col items-center px-4 pt-2">
-          <span className="h-[5px] w-9 rounded-full bg-[var(--fill-strong)]" aria-hidden />
+          <span className="h-[5px] w-9 rounded-full bg-fill-strong" aria-hidden />
           <div className="flex w-full items-center justify-between pt-2">
             <p className="text-[20px] font-bold">{a.shell.more}</p>
             <button
@@ -426,7 +426,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
               tabIndex={moreOpen ? 0 : -1}
               className="inline-flex h-11 w-11 touch-manipulation items-center justify-center"
             >
-              <span className="flex h-[30px] w-[30px] items-center justify-center rounded-full bg-[var(--fill-strong)] text-[var(--muted)]">
+              <span className="flex h-[30px] w-[30px] items-center justify-center rounded-full bg-fill-strong text-muted">
                 <CloseIcon size={14} />
               </span>
             </button>
@@ -435,13 +435,13 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
         <div className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain px-4 pb-[max(env(safe-area-inset-bottom),1rem)] pt-3">
           <section>
-            <p className="px-4 pb-1.5 text-[13px] text-[var(--muted)]">{a.shell.account}</p>
-            <div className="overflow-hidden rounded-[14px] bg-[var(--card)]">
-              <div className="flex min-h-[56px] items-center gap-3 border-b border-[var(--admin-border)] px-4 py-2">
+            <p className="px-4 pb-1.5 text-[13px] text-muted">{a.shell.account}</p>
+            <div className="overflow-hidden rounded-[14px] bg-surface">
+              <div className="flex min-h-[56px] items-center gap-3 border-b border-line px-4 py-2">
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[17px]">{access.displayName || access.email || a.shell.brandTagline}</p>
                   {access.displayName && access.email ? (
-                    <p className="truncate text-[13px] text-[var(--muted)]" dir="ltr">{access.email}</p>
+                    <p className="truncate text-[13px] text-muted" dir="ltr">{access.email}</p>
                   ) : null}
                 </div>
               </div>
@@ -452,7 +452,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                   </span>
                   <span className="flex-1 text-[17px]">{a.shell.countryScope}</span>
                   {countrySelect(
-                    "min-h-[44px] max-w-[45%] rounded-[10px] bg-transparent text-end text-base text-[var(--muted)] outline-none disabled:opacity-60",
+                    "min-h-[44px] max-w-[45%] rounded-[10px] bg-transparent text-end text-base text-muted outline-none disabled:opacity-60",
                   )}
                 </label>
               ) : null}
@@ -460,18 +460,30 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           </section>
 
           <section>
-            <p className="px-4 pb-1.5 text-[13px] text-[var(--muted)]">{a.shell.pages}</p>
-            <div className="divide-y divide-[var(--admin-border)] overflow-hidden rounded-[14px] bg-[var(--card)]">
+            <p className="px-4 pb-1.5 text-[13px] text-muted">{a.shell.pages}</p>
+            <div className="divide-y divide-line overflow-hidden rounded-[14px] bg-surface">
               {moreItems.map((item) => (
                 <Link key={item.href} href={item.href} prefetch className={ROW_CLASS} onClick={() => setMoreOpen(false)}>
                   <SheetRow
                     icon={item.icon}
                     label={item.label}
-                    tint={ROW_ICON_TINT[item.href] ?? "bg-[var(--fill)]"}
+                    tint={ROW_ICON_TINT[item.href] ?? "bg-fill"}
                     active={activeItem?.href === item.href}
                   />
                 </Link>
               ))}
+              {canRecordSale && !tabs.includes("sale") ? (
+                <button
+                  type="button"
+                  className={ROW_CLASS}
+                  onClick={() => {
+                    setMoreOpen(false);
+                    setSaleOpen(true);
+                  }}
+                >
+                  <SheetRow icon={SaleIcon} label={a.shell.saleTab} tint="bg-[var(--hue-emerald-bg)] text-[var(--hue-emerald-fg)]" />
+                </button>
+              ) : null}
               {access.isOwner ? (
                 <button
                   type="button"
@@ -488,8 +500,8 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           </section>
 
           <section>
-            <p className="px-4 pb-1.5 text-[13px] text-[var(--muted)]">{a.shell.sectionSettings}</p>
-            <div className="divide-y divide-[var(--admin-border)] overflow-hidden rounded-[14px] bg-[var(--card)]">
+            <p className="px-4 pb-1.5 text-[13px] text-muted">{a.shell.sectionSettings}</p>
+            <div className="divide-y divide-line overflow-hidden rounded-[14px] bg-surface">
               {access.isOwner ? (
                 <>
                   <Link href="/admin/staff" prefetch className={ROW_CLASS} onClick={() => setMoreOpen(false)}>
@@ -515,7 +527,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
             </div>
           </section>
 
-          <div className="overflow-hidden rounded-[14px] bg-[var(--card)]">
+          <div className="overflow-hidden rounded-[14px] bg-surface">
             <button type="button" onClick={() => void onLogout()} disabled={loggingOut} className={ROW_CLASS}>
               <SheetRow
                 icon={LogoutIcon}
@@ -541,13 +553,13 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         <div className="mx-auto flex min-h-[44px] max-w-6xl items-center gap-3 px-4 py-1.5">
           <p className="min-w-0 flex-1 truncate text-[15px] font-semibold">{activeItem?.label ?? a.nav.title}</p>
           {countrySelect(
-            "min-h-[36px] rounded-[10px] bg-[var(--fill)] px-2 text-[13px] font-semibold text-[var(--foreground)] outline-none disabled:opacity-60 lg:min-h-[40px] lg:text-sm",
+            "min-h-[36px] rounded-[10px] bg-fill px-2 text-[13px] font-semibold text-ink outline-none disabled:opacity-60 lg:min-h-[40px] lg:text-sm",
           )}
           <Link
             href="/"
             target="_blank"
             rel="noopener noreferrer"
-            className="hidden min-h-[40px] items-center gap-2 rounded-[10px] bg-[var(--fill)] px-3 text-sm font-semibold text-[var(--accent)] lg:inline-flex"
+            className="hidden min-h-[40px] items-center gap-2 rounded-[10px] bg-fill px-3 text-sm font-semibold text-brand lg:inline-flex"
           >
             <StoreIcon size={16} />
             {a.shell.viewStore}

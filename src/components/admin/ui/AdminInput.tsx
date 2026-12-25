@@ -11,7 +11,7 @@ export function AdminInput({ label, hint, error, className = "", id, ...props }:
   return (
     <label className="block space-y-1.5">
       {label ? (
-        <span className="text-xs font-semibold text-[var(--foreground)]">{label}</span>
+        <span className="text-xs font-semibold text-ink">{label}</span>
       ) : null}
       <input
         id={inputId}
@@ -19,9 +19,9 @@ export function AdminInput({ label, hint, error, className = "", id, ...props }:
         {...props}
       />
       {error ? (
-        <span className="block text-xs text-[var(--danger)]">{error}</span>
+        <span className="block text-xs text-danger">{error}</span>
       ) : hint ? (
-        <span className="block text-xs text-[var(--muted)]">{hint}</span>
+        <span className="block text-xs text-muted">{hint}</span>
       ) : null}
     </label>
   );
@@ -37,12 +37,12 @@ export function AdminSelect({ label, hint, className = "", id, children, ...prop
   return (
     <label className="block space-y-1.5">
       {label ? (
-        <span className="text-xs font-semibold text-[var(--foreground)]">{label}</span>
+        <span className="text-xs font-semibold text-ink">{label}</span>
       ) : null}
       <select id={selectId} className={`admin-input ${className}`} {...props}>
         {children}
       </select>
-      {hint ? <span className="block text-xs text-[var(--muted)]">{hint}</span> : null}
+      {hint ? <span className="block text-xs text-muted">{hint}</span> : null}
     </label>
   );
 }
@@ -57,14 +57,14 @@ export function AdminTextarea({ label, hint, className = "", id, ...props }: Tex
   return (
     <label className="block space-y-1.5">
       {label ? (
-        <span className="text-xs font-semibold text-[var(--foreground)]">{label}</span>
+        <span className="text-xs font-semibold text-ink">{label}</span>
       ) : null}
       <textarea
         id={textareaId}
         className={`admin-input min-h-[88px] resize-y py-3 ${className}`}
         {...props}
       />
-      {hint ? <span className="block text-xs text-[var(--muted)]">{hint}</span> : null}
+      {hint ? <span className="block text-xs text-muted">{hint}</span> : null}
     </label>
   );
 }

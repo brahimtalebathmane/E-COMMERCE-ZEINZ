@@ -116,31 +116,31 @@ export function CollectionDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="relative z-10 max-h-[90dvh] w-full max-w-sm overflow-y-auto rounded-2xl border border-[var(--admin-border-strong)] bg-[var(--admin-elevated)] p-5 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.85)]"
+        className="relative z-10 max-h-[90dvh] w-full max-w-sm overflow-y-auto rounded-2xl border border-line-strong bg-[var(--admin-elevated)] p-5 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.85)]"
       >
-        <h2 id={titleId} className="text-base font-semibold text-[var(--foreground)]">
+        <h2 id={titleId} className="text-base font-semibold text-ink">
           تسجيل التسليم والتحصيل{info ? ` — #${info.shortCode}` : ""}
         </h2>
         {error ? (
-          <p className="mt-3 text-sm text-[var(--danger)]">{error}</p>
+          <p className="mt-3 text-sm text-danger">{error}</p>
         ) : !info ? (
           <ZeinaLoader size="sm" />
         ) : (
           <>
-            <p className="mt-2 text-sm text-[var(--muted)]">
-              المبلغ: <strong className="text-[var(--foreground)]">{formatMoney(info.total, info.currency)}</strong>
+            <p className="mt-2 text-sm text-muted">
+              المبلغ: <strong className="text-ink">{formatMoney(info.total, info.currency)}</strong>
               {info.agentName ? ` · المندوب: ${info.agentName}` : ""}
             </p>
             <fieldset className="mt-4 space-y-2" disabled={saving}>
               <legend className="mb-2 text-sm font-semibold">كيف دفع الزبون؟</legend>
               {info.accounts.length === 0 ? (
-                <p className="text-sm text-[var(--danger)]">لا توجد حسابات مفعّلة في الخزينة.</p>
+                <p className="text-sm text-danger">لا توجد حسابات مفعّلة في الخزينة.</p>
               ) : null}
               {info.accounts.map((x) => (
                 <label
                   key={x.id}
                   className={`flex min-h-[44px] cursor-pointer items-center gap-3 rounded-xl border px-3 py-2 text-sm ${
-                    account === x.id ? "border-[var(--accent)] bg-[var(--accent-muted)]" : "border-[var(--admin-border)]"
+                    account === x.id ? "border-[var(--accent)] bg-[var(--accent-muted)]" : "border-line"
                   }`}
                 >
                   <input
@@ -154,7 +154,7 @@ export function CollectionDialog({
                 </label>
               ))}
             </fieldset>
-            <p className="mt-3 text-xs text-[var(--muted)]">يصبح الطلب «تم التسليم» ويُضاف المبلغ إلى الحساب المختار في الخزينة.</p>
+            <p className="mt-3 text-xs text-muted">يصبح الطلب «تم التسليم» ويُضاف المبلغ إلى الحساب المختار في الخزينة.</p>
           </>
         )}
         <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">

@@ -97,7 +97,7 @@ export function RulesView({ rules, history }: { rules: RuleRow[]; history: RuleH
 
   return (
     <div className="space-y-4">
-      {error ? <p className="text-sm text-[var(--danger)]">{error}</p> : null}
+      {error ? <p className="text-sm text-danger">{error}</p> : null}
       {editing === "new" ? (
         <AdminCard title="قاعدة جديدة">
           <RuleEditor
@@ -126,9 +126,9 @@ export function RulesView({ rules, history }: { rules: RuleRow[]; history: RuleH
                 <h3 className="font-semibold">{rule.title}</h3>
                 {rule.category ? <AdminBadge size="sm" hue="sky">{rule.category}</AdminBadge> : null}
                 <AdminBadge size="sm" hue={rule.is_active ? "emerald" : "slate"}>{rule.is_active ? "مفعّلة" : "معطّلة"}</AdminBadge>
-                <span className="text-xs text-[var(--muted)]">ترتيب {rule.sort_order}</span>
+                <span className="text-xs text-muted">ترتيب {rule.sort_order}</span>
               </div>
-              <p className={`whitespace-pre-wrap text-sm ${rule.is_active ? "" : "text-[var(--muted)]"}`}>{rule.content}</p>
+              <p className={`whitespace-pre-wrap text-sm ${rule.is_active ? "" : "text-muted"}`}>{rule.content}</p>
               <div className="flex flex-wrap gap-2">
                 <AdminButton variant="sm-ghost" onClick={() => setEditing(rule.id)} disabled={pending}>تعديل</AdminButton>
                 <AdminButton variant="sm-ghost" onClick={() => state(rule.id, rule.is_active ? "disable" : "enable")} disabled={pending}>
@@ -151,7 +151,7 @@ export function RulesView({ rules, history }: { rules: RuleRow[]; history: RuleH
             {deleted.map((rule) => (
               <li key={rule.id} className="space-y-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-semibold text-[var(--muted)] line-through">{rule.title}</span>
+                  <span className="font-semibold text-muted line-through">{rule.title}</span>
                   <AdminButton variant="sm-ghost" onClick={() => state(rule.id, "restore")} disabled={pending}>استرجاع</AdminButton>
                   <AdminButton variant="sm-ghost" onClick={() => setOpenHistory(openHistory === rule.id ? null : rule.id)}>السجل</AdminButton>
                 </div>
@@ -166,18 +166,18 @@ export function RulesView({ rules, history }: { rules: RuleRow[]; history: RuleH
 }
 
 function History({ rows }: { rows: RuleHistoryRow[] }) {
-  if (!rows.length) return <p className="text-sm text-[var(--muted)]">لا يوجد سجل.</p>;
+  if (!rows.length) return <p className="text-sm text-muted">لا يوجد سجل.</p>;
   return (
-    <ol className="space-y-2 border-s-2 border-[var(--admin-border)] ps-3 text-sm">
+    <ol className="space-y-2 border-s-2 border-line ps-3 text-sm">
       {rows.map((h) => (
         <li key={h.id}>
           <div className="flex flex-wrap items-center gap-2">
             <AdminBadge size="sm" hue={h.action === "delete" ? "red" : h.action === "create" ? "emerald" : "sky"}>{ACTION_LABEL[h.action]}</AdminBadge>
-            <span className="text-[var(--muted)]" dir="ltr">{when(h.changed_at)}</span>
-            {!h.is_active ? <span className="text-xs text-[var(--muted)]">(معطّلة)</span> : null}
+            <span className="text-muted" dir="ltr">{when(h.changed_at)}</span>
+            {!h.is_active ? <span className="text-xs text-muted">(معطّلة)</span> : null}
           </div>
           <p className="mt-1 font-semibold">{h.title}</p>
-          <p className="whitespace-pre-wrap text-[var(--muted)]">{h.content}</p>
+          <p className="whitespace-pre-wrap text-muted">{h.content}</p>
         </li>
       ))}
     </ol>

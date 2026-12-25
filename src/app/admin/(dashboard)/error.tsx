@@ -30,19 +30,19 @@ export default function AdminDashboardError({
       aria-live="assertive"
       className="admin-card mx-auto mt-10 flex max-w-lg flex-col items-center gap-4 px-6 py-10 text-center"
     >
-      <div className="flex h-12 w-12 items-center justify-center rounded-full border border-red-400/40 bg-red-400/10 text-2xl text-[var(--danger)]">
+      <div className="flex h-12 w-12 items-center justify-center rounded-full border border-red-400/40 bg-red-400/10 text-2xl text-danger">
         !
       </div>
       <div className="space-y-1.5">
-        <h2 className="text-lg font-semibold text-[var(--foreground)]">
+        <h2 className="text-lg font-semibold text-ink">
           {a.common.errorTitle}
         </h2>
-        <p className="text-sm text-[var(--muted)]">{a.common.errorBody}</p>
+        <p className="text-sm text-muted">{a.common.errorBody}</p>
       </div>
       <button
         type="button"
         onClick={() => reset()}
-        className="min-h-[44px] rounded-xl border border-[var(--accent-muted)] bg-[var(--card)] px-5 py-2 text-sm font-semibold text-[var(--foreground)] transition hover:bg-[var(--accent-muted)]/20"
+        className="min-h-[44px] rounded-xl border border-[var(--accent-muted)] bg-surface px-5 py-2 text-sm font-semibold text-ink transition hover:bg-[var(--accent-muted)]/20"
       >
         {a.common.retry}
       </button>

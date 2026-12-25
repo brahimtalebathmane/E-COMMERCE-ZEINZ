@@ -50,7 +50,7 @@ function LoginForm() {
           <SiteLogo priority objectAlign="start" />
         </Link>
         <h1 className="admin-page-title">{a.login.title}</h1>
-        <p className="mt-2 text-sm text-[var(--muted)]">{a.login.subtitle}</p>
+        <p className="mt-2 text-sm text-muted">{a.login.subtitle}</p>
         <form onSubmit={onSubmit} className="mt-7 space-y-4">
           <div>
             <label className="mb-1.5 block text-sm font-medium">{a.login.email}</label>
