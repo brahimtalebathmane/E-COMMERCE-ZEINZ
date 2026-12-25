@@ -117,6 +117,22 @@ export function adProductId(
   return scores[0].id;
 }
 
+/** The text is nothing but a product's name (an ad's ready-made message): every word belongs to one name, and at least half of that name is there. */
+export function isProductNameOnly(
+  text: string | null | undefined,
+  products: Pick<BotProduct, "id" | "name_ar">[],
+  messageNames: Map<string, string>,
+): boolean {
+  const words = [...new Set(looseWords(text))];
+  if (!words.length) return false;
+  return products.some((p) =>
+    [p.name_ar, messageNames.get(p.id)].some((name) => {
+      const nameWords = new Set(looseWords(name));
+      return words.every((w) => nameWords.has(w)) && words.length >= nameWords.size / 2;
+    }),
+  );
+}
+
 /** The product a reply talks about: its catalog name or its message name appears in the text. */
 export function productMentioned(
   text: string,

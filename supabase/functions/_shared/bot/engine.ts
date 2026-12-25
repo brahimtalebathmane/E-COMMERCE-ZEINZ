@@ -34,7 +34,7 @@ import { t } from "../automation/texts.ts";
 import { addUsage, callCostUsd, emptyUsage, readUsage, type UsageCounts } from "./cost.ts";
 import { buildFacts, buildHistory, buildSystem, detectLanguage, imagesToShow, isNight, withHistoryBreakpoint, type FactsExtras } from "./prompt.ts";
 import { cleanReply, replyProblem } from "./reply-check.ts";
-import { adProductId, normalizeForMatch, productMentioned, productMessageNames } from "./rules-text.ts";
+import { adProductId, isProductNameOnly, normalizeForMatch, productMentioned, productMessageNames } from "./rules-text.ts";
 import { CANCEL_TOOL, TOOLS, ToolRunner, VIDEO_TOOL, type ToolEffects } from "./tools.ts";
 import type {
   AppClient,
@@ -220,6 +220,22 @@ export function unanswered(messages: BotMessage[], ignoreOut?: ReadonlySet<strin
  */
 export function ownWords(m: Pick<BotMessage, "type" | "text">): string | null {
   return m.type === "interactive" || m.type === "button" ? null : m.text;
+}
+
+/** An unanswered message this much older than the newest one is a past visit, not part of today's question. */
+export const STALE_PENDING_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * Drops the unanswered messages of a past visit. On 2026-12-25 a product name
+ * tapped on an ad in October (imported history, never answered here) was read
+ * together with the name tapped that day: "two products", handed to the team.
+ */
+export function withoutStalePending(messages: BotMessage[]): BotMessage[] {
+  const pending = unanswered(messages);
+  const newest = pending[pending.length - 1];
+  if (!newest) return messages;
+  const stale = new Set(pending.filter((m) => Date.parse(newest.sent_at) - Date.parse(m.sent_at) > STALE_PENDING_MS).map((m) => m.id));
+  return stale.size ? messages.filter((m) => !stale.has(m.id)) : messages;
 }
 
 const later = (a: string | null | undefined, b: string | null | undefined) =>
@@ -720,7 +736,7 @@ async function lockedRun(
     fallbackIds = new Set(await deps.store.fallbackMessageIds(convId, new Date(deps.now() - RETRY_WINDOW_MS).toISOString()));
   }
   // A deleted message ("revoke") is not something to answer, nor part of the chat.
-  const ctx: BotContext = { ...loaded, messages: loaded.messages.filter((m) => m.type !== "revoke" && !fallbackIds.has(m.id)) };
+  const ctx: BotContext = { ...loaded, messages: withoutStalePending(loaded.messages.filter((m) => m.type !== "revoke" && !fallbackIds.has(m.id))) };
   const { settings, conversation: conv } = ctx;
   const g = gate(settings, conv, deps.now());
   if (!g.ok) return skip(g.reason);
@@ -868,6 +884,11 @@ async function lockedRun(
     store: deps.store,
     app: deps.app,
     log: deps.log,
+    handoffRefusal: () => {
+      const names = productMessageNames(ctx.rules, ctx.products);
+      if (!pending.every((m) => m.type === "text" && isProductNameOnly(m.text, ctx.products, names))) return null;
+      return `the customer only sent a product's name (the ready-made message of an ad). This is a new customer interest, not an order of two products. Send the shop's reply for the latest product they named («${newest.text}»), with its photo and price.`;
+    },
     noReplyRefusal: () => noReplyRefusal(pending, firstContact, (ctx.orders ?? []).some((o) => o.status !== "cancelled")),
     addOnAccepted: deps.automation?.addOnAccepted,
     extraTool: negotiation ? { name: negotiation.tool.name, run: (input) => negotiation.run(convId, conv.area ?? null, input) } : null,
