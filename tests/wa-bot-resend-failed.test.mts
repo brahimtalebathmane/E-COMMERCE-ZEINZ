@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { freshDb, insertProduct } from "./pglite/harness.mjs";
 import { pgliteSupabase } from "./support/pglite-supabase.mts";
 import { createBotStore, type BotDb } from "../supabase/functions/_shared/bot/store.ts";
-import { ownWords, runBot, SEND_FAILED_REASON, type BotDeps } from "../supabase/functions/_shared/bot/engine.ts";
+import { ownWords, runBot, withoutStalePending, SEND_FAILED_REASON, type BotDeps } from "../supabase/functions/_shared/bot/engine.ts";
 import { resendFailedReplies } from "../supabase/functions/_shared/bot/resend-failed.ts";
 import { isTransientSendError, withSendRetry } from "../supabase/functions/_shared/provider/retry.ts";
 import { detectLanguage } from "../supabase/functions/_shared/bot/prompt.ts";
@@ -198,4 +198,27 @@ test("the transport list and the summary use the French company names in a Frenc
   for (const n of ["سونف", "الفلاح للنقل", "طيبة للنقل", "قرطبة للنقل", "الهجرة للنقل", "الأمانة للنقل", "التيسير للنقل", "بريمير كلاس", "ساليمة فوياج", "السلامة للنقل", "الموريتانية للنقل", "المسافر للنقل", "28 نوفمبر"]) {
     assert.doesNotMatch(placeNameFor(n, "fr"), /[\u0600-\u06FF]/, n);
   }
+});
+
+const handoff = (id: string) => [{ type: "tool_use", id, name: "handoff_to_human", input: { reason: "منتجان" } }];
+const mode = async () => (await db.query<{ mode: string }>(`select mode from public.wa_conversations`)).rows[0].mode;
+
+test("an ad tapped months ago is not read with today's: no 'two products' handoff", async () => {
+  await db.query(`select public.wa_ingest_message($1::jsonb)`, [
+    JSON.stringify({ kind: "history", direction: "in", wa_id: WA, wamid: `wamid.old-${++seq}`, type: "text", text: "جهاز قديم", sent_at: new Date(clock - 55 * 86_400_000).toISOString() }),
+  ]);
+  const m = await inbound("watch");
+  const ctx = await deps.store.context(m.conversationId, 20);
+  assert.equal(ctx!.messages.length, 2, "the old message is in the stored chat");
+  assert.deepEqual(withoutStalePending(ctx!.messages).map((x) => x.text), ["watch"]);
+  steps = [handoff("h1"), [{ type: "text", text: "السعر 1500 أوقية" }]];
+  assert.equal((await runBot(m, deps)).outcome, "replied");
+  assert.deepEqual([sent, await mode()], [["السعر 1500 أوقية"], "bot"]);
+});
+
+test("a real reason for the team still hands off", async () => {
+  const m = await inbound("المنتج الذي وصلني لا يعمل");
+  steps = [handoff("h2")];
+  assert.equal((await runBot(m, deps)).outcome, "handoff");
+  assert.equal(await mode(), "human");
 });
