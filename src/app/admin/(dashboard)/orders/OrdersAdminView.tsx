@@ -1,8 +1,7 @@
 "use client";
 
-import { Fragment, forwardRef, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { forwardRef, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
 import { toast } from "sonner";
 import type { OrderStatus } from "@/types";
 import type { AdminOrderRow } from "./types";
@@ -48,13 +47,14 @@ import { DeliveryQueues } from "./DeliveryQueues";
 import { canCollect, CollectButton, CollectionDialog } from "./CollectionDialog";
 import { EMPTY_QUEUES, type DeliveryQueues as Queues } from "@/lib/orders/delivery-queues";
 import {
+  AdminActionMenu,
   AdminBadge,
   AdminButton,
   AdminInput,
-  AdminMetricPill,
   AdminPageHeader,
   AdminSelect,
   orderStatusHue,
+  STATUS_HUE_CLASSES,
 } from "@/components/admin/ui";
 
 
@@ -262,7 +262,18 @@ function MetricPill({
     attention: "red",
     return: "violet",
   } as const;
-  return <AdminMetricPill label={label} value={value} hue={hueMap[tone]} />;
+  const hue = STATUS_HUE_CLASSES[hueMap[tone]];
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5 rounded-xl bg-surface px-2.5 py-2 md:min-w-[7.5rem] md:flex-row md:items-center md:gap-2 md:px-3">
+      <span className="flex min-w-0 items-center gap-1.5 text-[11px] font-medium text-muted md:order-2 md:text-[13px]">
+        <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${hue.dot}`} aria-hidden />
+        <span className="truncate">{label}</span>
+      </span>
+      <span className="text-[17px] font-bold tabular-nums leading-tight md:order-1" dir="ltr">
+        {value}
+      </span>
+    </div>
+  );
 }
 
 /** Call + WhatsApp icon buttons for a phone number, disabled (not hidden) when invalid/missing. */
@@ -272,11 +283,11 @@ function PhoneActions({ phone }: { phone: string | null }) {
   const waHref = digits ? `https://wa.me/${digits}` : null;
 
   const baseClass =
-    "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition";
+    "inline-flex h-9 w-9 shrink-0 touch-manipulation items-center justify-center rounded-full transition";
   const enabledClass =
-    "border-line-strong bg-fill text-ink hover:bg-fill-strong";
+    "bg-fill text-brand hover:bg-fill-strong";
   const disabledClass =
-    "cursor-not-allowed border-line text-muted opacity-40";
+    "cursor-not-allowed bg-fill text-muted opacity-40";
 
   return (
     <span className="inline-flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
@@ -977,7 +988,6 @@ export function OrdersAdminView({
     <>
       <AdminPageHeader
         title={a.orders.title}
-        subtitle={a.orders.subtitle}
         actions={
           canCreateManualSale ? (
             <AdminButton type="button" onClick={() => setManualSaleOpen(true)}>
@@ -992,10 +1002,10 @@ export function OrdersAdminView({
       ) : null}
 
       {baseCount > 0 || filtersActive ? (
-        <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center">
+        <div className="flex items-center gap-2">
           <div className="relative min-w-0 flex-1">
             <SearchIcon
-              size={16}
+              size={17}
               className="pointer-events-none absolute start-3.5 top-1/2 -translate-y-1/2 text-muted"
             />
             <AdminInput
@@ -1007,17 +1017,19 @@ export function OrdersAdminView({
             />
           </div>
           {canDeleteOrders ? (
-            <AdminButton type="button" variant="ghost" onClick={toggleSelectionMode}>
-              {selectionMode ? a.orders.selectionModeExit : a.orders.selectionModeEnter}
-            </AdminButton>
-          ) : null}
-          {canDeleteOrders ? (
-            <Link
-              href="/admin/orders/deleted"
-              className="shrink-0 text-xs font-semibold text-muted underline-offset-2 hover:text-ink hover:underline"
-            >
-              {a.orders.deletedLink.replace("{count}", String(deletedCount))}
-            </Link>
+            <AdminActionMenu
+              label={a.orders.actions}
+              items={[
+                {
+                  label: selectionMode ? a.orders.selectionModeExit : a.orders.selectionModeEnter,
+                  onSelect: toggleSelectionMode,
+                },
+                {
+                  label: a.orders.deletedLink.replace("{count}", String(deletedCount)),
+                  href: "/admin/orders/deleted",
+                },
+              ]}
+            />
           ) : null}
         </div>
       ) : null}
@@ -1064,64 +1076,43 @@ export function OrdersAdminView({
 
       {/* Product isolation tabs */}
       {baseCount > 0 ? (
-      <div className="mt-4">
-        <div className="admin-scroll-fade relative -mx-1">
-          <div className="flex gap-2 overflow-x-auto scroll-smooth px-1 pb-2 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <div className="mt-4 space-y-3">
+        <div className="admin-chip-strip">
+          <ProductTabButton
+            label={a.orders.allProducts}
+            count={baseCount}
+            active={selectedProduct === ALL_PRODUCTS}
+            onClick={() => setSelectedProduct(ALL_PRODUCTS)}
+          />
+          {productTabs.map((tab) => (
             <ProductTabButton
-              label={a.orders.allProducts}
-              count={baseCount}
-              active={selectedProduct === ALL_PRODUCTS}
-              onClick={() => setSelectedProduct(ALL_PRODUCTS)}
+              key={tab.id}
+              label={tab.name}
+              count={tab.total}
+              active={selectedProduct === tab.id}
+              onClick={() => setSelectedProduct(tab.id)}
             />
-            {productTabs.map((tab) => (
-              <ProductTabButton
-                key={tab.id}
-                label={tab.name}
-                count={tab.total}
-                active={selectedProduct === tab.id}
-                onClick={() => setSelectedProduct(tab.id)}
-              />
-            ))}
-          </div>
+          ))}
         </div>
 
-        {/* Aggregate metrics for the active segment */}
-        <div className="admin-card mt-3 flex flex-wrap items-center gap-2 px-3 py-3">
-          <span className="me-1 text-xs font-semibold uppercase tracking-wide text-muted">
-            {a.orders.segmentSummaryTitle}
-          </span>
+        {/* Aggregate metrics for the active segment: one compact strip */}
+        <div className="grid grid-cols-4 gap-2 md:flex md:flex-wrap" aria-label={a.orders.segmentSummaryTitle}>
           <MetricPill label={a.orders.metricPending} value={segmentCounts.pending} tone="pending" />
-          <MetricPill
-            label={a.orders.metricConfirmed}
-            value={segmentCounts.confirmed}
-            tone="confirmed"
-          />
+          <MetricPill label={a.orders.metricConfirmed} value={segmentCounts.confirmed} tone="confirmed" />
           <MetricPill label={a.orders.metricShipped} value={segmentCounts.shipped} tone="shipped" />
-          <MetricPill
-            label={a.orders.metricCancelled}
-            value={segmentCounts.cancelled}
-            tone="cancelled"
-          />
+          <MetricPill label={a.orders.metricCancelled} value={segmentCounts.cancelled} tone="cancelled" />
           {segmentCounts.needsAttention > 0 ? (
-            <MetricPill
-              label={a.orders.metricNeedsAttention}
-              value={segmentCounts.needsAttention}
-              tone="attention"
-            />
+            <MetricPill label={a.orders.metricNeedsAttention} value={segmentCounts.needsAttention} tone="attention" />
           ) : null}
           {segmentCounts.internalReturn > 0 ? (
-            <MetricPill
-              label={a.orders.metricInternalReturn}
-              value={segmentCounts.internalReturn}
-              tone="return"
-            />
+            <MetricPill label={a.orders.metricInternalReturn} value={segmentCounts.internalReturn} tone="return" />
           ) : null}
         </div>
       </div>
       ) : null}
 
       {showCheckboxes && baseCount > 0 ? (
-        <div className="sticky top-14 z-20 mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--accent-muted)] bg-surface px-4 py-3 shadow-lg">
+        <div className="admin-sticky-top sticky z-20 mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-[var(--admin-elevated)] px-4 py-3 shadow-[var(--admin-shadow-lg)]">
           <div className="flex flex-wrap items-center gap-3">
             <OrderSelectCheckbox
               ref={selectAllRef}
@@ -1211,24 +1202,19 @@ export function OrdersAdminView({
       ) : null}
 
       {filteredRows.length > 0 ? (
-      <div className={`mt-6 space-y-8 transition-opacity${listLoading ? " opacity-60" : ""}`} aria-busy={listLoading}>
+      <div className={`mt-5 space-y-6 transition-opacity${listLoading ? " opacity-60" : ""}`} aria-busy={listLoading}>
         {dayGroups.map((group) => (
           <section key={group.key}>
-            <div className="sticky top-14 z-10 -mx-1 mb-3 flex items-center gap-3 bg-canvas px-1 py-1 md:bg-[var(--background)]/95 md:backdrop-blur">
-              <div className="flex items-center gap-2">
-                <span className="h-2 w-2 rounded-full bg-brand" />
-                <h2 className="text-sm font-semibold text-ink">
-                  {group.label}
-                </h2>
-              </div>
-              <span className="text-xs text-muted">
+            <div className="admin-sticky-top sticky z-10 -mx-4 mb-2 flex items-center gap-2 bg-canvas/95 px-4 py-2 md:mx-0 md:px-0">
+              <h2 className="text-[14px] font-semibold text-ink">{group.label}</h2>
+              <span className="rounded-full bg-fill px-2 py-0.5 text-[12px] font-medium tabular-nums text-muted">
                 {summary.days[group.key] ?? group.rows.length} {a.orders.ordersCountLabel}
               </span>
-              <span className="h-px flex-1 bg-[var(--accent-muted)]" />
+              <span className="h-px flex-1 bg-[var(--admin-border)]" />
             </div>
 
-            {/* Mobile cards */}
-            <div className="space-y-3 md:hidden">
+            {/* Phone: one card per order */}
+            <div className="space-y-2.5 md:hidden">
               {group.rows.map((o) => {
                 const isNew = highlightedIds.has(o.id);
                 return (
@@ -1247,14 +1233,11 @@ export function OrdersAdminView({
                       setActive(o);
                     }
                   }}
-                  className={`admin-card w-full cursor-pointer p-4 text-start transition hover:bg-fill focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]${isNew ? " admin-order-row-new" : ""}`}
+                  className={`admin-card w-full cursor-pointer p-3.5 text-start transition active:scale-[0.995] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]${isNew ? " admin-order-row-new" : ""}`}
                 >
-                  <div className="flex gap-4">
+                  <div className="flex gap-3">
                     {showCheckboxes ? (
-                      <div
-                        className="flex shrink-0 items-start pt-1"
-                        onClick={(e) => e.stopPropagation()}
-                      >
+                      <div className="flex shrink-0 items-start pt-0.5" onClick={(e) => e.stopPropagation()}>
                         <OrderSelectCheckbox
                           checked={selectedIds.has(o.id)}
                           disabled={deleteBusy}
@@ -1263,44 +1246,78 @@ export function OrdersAdminView({
                         />
                       </div>
                     ) : null}
-                    <div className="min-w-0 flex-1 space-y-3">
-                      <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0 flex-1 space-y-2.5">
+                      {/* Line 1: status, new, time, menu */}
+                      <div className="flex items-center gap-2">
+                        <OrderStatusBadge status={o.status} />
+                        {isNew ? <NewOrderBadge /> : null}
+                        {o.feedback_status === "problem" ? <AdminBadge hue="red" size="sm">شكوى</AdminBadge> : null}
+                        <span className="ms-auto font-mono text-[12px] tabular-nums text-muted" dir="ltr">
+                          {formatRowTime(o.ordered_at)}
+                        </span>
+                        {canDeleteOrders ? (
+                          <AdminActionMenu
+                            label={a.orders.actions}
+                            title={o.customer_name || o.phone || a.orders.actions}
+                            className="-me-1.5 -my-1"
+                            items={[
+                              { label: a.orders.tapForDetails, onSelect: () => setActive(o) },
+                              {
+                                label: deletingId === o.id ? a.orders.deleting : a.orderActions.delete,
+                                tone: "danger",
+                                disabled: deleteBusy && deletingId === o.id,
+                                onSelect: () => requestDelete(o.id),
+                              },
+                            ]}
+                          />
+                        ) : null}
+                      </div>
+
+                      {/* Line 2: who and what */}
+                      <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
-                          <p className="text-[10px] font-semibold uppercase tracking-wide text-muted">
-                            {a.orders.phone}
+                          <p className="truncate text-[16px] font-semibold leading-snug text-ink">
+                            {o.customer_name?.trim() || <span dir="ltr">{o.phone ?? "—"}</span>}
                           </p>
-                          <div className="mt-0.5 flex flex-wrap items-center gap-2">
-                            <span className="break-all font-mono text-sm" dir="ltr">
-                              {o.phone ?? "—"}
-                            </span>
-                            <PhoneActions phone={o.phone} />
-                          </div>
+                          <p className="mt-0.5 truncate text-[13px] text-muted">
+                            {o.products?.name_ar ?? "—"}
+                            {o.quantity > 1 ? <span dir="ltr">{` ×${o.quantity}`}</span> : null}
+                            {o.short_code ? <span className="font-mono" dir="ltr">{` · #${o.short_code}`}</span> : null}
+                          </p>
                         </div>
-                        <div className="flex shrink-0 items-center gap-2">
-                          {isNew ? <NewOrderBadge /> : null}
-                          <span className="font-mono text-[11px] text-muted" dir="ltr">
-                            {formatRowTime(o.ordered_at)}
-                          </span>
-                        </div>
+                        <p className="shrink-0 text-[16px] font-bold tabular-nums text-ink" dir="ltr">
+                          {formatMoney(o.total_price, o.currency)}
+                        </p>
+                      </div>
+
+                      {/* Line 3: phone + quick contact */}
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="min-w-0 truncate font-mono text-[13px] text-muted" dir="ltr">
+                          {o.customer_name?.trim() ? o.phone ?? "—" : ""}
+                        </span>
+                        <PhoneActions phone={o.phone} />
+                      </div>
+
+                      {/* Line 4: delivery context */}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {o.source === "manual" ? <ManualSaleBadge /> : null}
+                        <DeliveryBadge
+                          state={o.delivery_state}
+                          agent={o.treasury_parties?.name ?? null}
+                          deliveredAt={o.status === "shipped" ? deliveredTimeLabel(o.shipped_at, o.ordered_at) : null}
+                        />
+                        {o.status === "confirmed" ? <CustomerLanguageBadge language={orderLanguage(o)} /> : null}
                       </div>
 
                       <NoteEditor order={o} onSaved={(note) => patchOrder(o.id, { note })} />
 
-                      {mayCollect && canCollect(o) ? (
-                        <CollectButton status={o.status} onClick={() => setCollectingId(o.id)} />
-                      ) : null}
-
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <OrderStatusBadge status={o.status} />
-                          {o.source === "manual" ? <ManualSaleBadge /> : null}
-                          <DeliveryBadge
-                            state={o.delivery_state}
-                            agent={o.treasury_parties?.name ?? null}
-                            deliveredAt={o.status === "shipped" ? deliveredTimeLabel(o.shipped_at, o.ordered_at) : null}
-                          />
-                          {o.status === "confirmed" ? <CustomerLanguageBadge language={orderLanguage(o)} /> : null}
-                          {o.feedback_status === "problem" ? <AdminBadge hue="red">شكوى</AdminBadge> : null}
+                      {(mayCollect && canCollect(o)) || canResendToAgents(o.status, o.delivery_state) ? (
+                        <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2.5">
+                          {mayCollect && canCollect(o) ? (
+                            <div className="w-full">
+                              <CollectButton status={o.status} onClick={() => setCollectingId(o.id)} />
+                            </div>
+                          ) : null}
                           {canResendToAgents(o.status, o.delivery_state) ? (
                             <ResendToAgentsButton
                               compact
@@ -1312,26 +1329,7 @@ export function OrdersAdminView({
                             />
                           ) : null}
                         </div>
-                        <div className="flex items-center gap-3">
-                          <span className="text-xs font-medium text-brand">
-                            {a.orders.tapForDetails}
-                          </span>
-                          {canDeleteOrders ? (
-                          <button
-                            type="button"
-                            disabled={deleteBusy && deletingId === o.id}
-                            className="min-h-[40px] rounded-lg border border-red-400/40 bg-red-400/5 px-3 py-1.5 text-xs font-semibold text-danger transition hover:bg-red-400/15 disabled:opacity-60"
-                            onClick={(e) => {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              requestDelete(o.id);
-                            }}
-                          >
-                            {deletingId === o.id ? a.orders.deleting : a.orderActions.delete}
-                          </button>
-                          ) : null}
-                        </div>
-                      </div>
+                      ) : null}
                     </div>
                   </div>
                 </div>
@@ -1339,30 +1337,31 @@ export function OrdersAdminView({
               })}
             </div>
 
-            {/* Desktop table */}
+            {/* Computer: one table per day */}
             <div className="admin-card hidden overflow-hidden md:block">
-              <table className="w-full table-fixed border-collapse text-sm">
-                <thead className="bg-fill text-[11px] font-semibold uppercase tracking-wide text-muted">
+              <table className="w-full table-fixed border-collapse text-[14px]">
+                <thead className="border-b border-line text-[12px] font-medium text-muted">
                   <tr>
-                    {showCheckboxes ? <th className="w-[4%] px-3 py-3" aria-hidden /> : null}
-                    <th className="w-[30%] px-4 py-3 text-start">{a.orders.phone}</th>
-                    <th className="w-[38%] px-4 py-3 text-start">{a.orders.status}</th>
-                    <th className="w-[12%] px-4 py-3 text-start">{a.orders.orderDate}</th>
-                    <th className="w-[16%] px-4 py-3 text-start">{a.orders.actions}</th>
+                    {showCheckboxes ? <th className="w-12 px-3 py-2.5" aria-hidden /> : null}
+                    <th className="w-[30%] px-4 py-2.5 text-start font-medium">العميل والمنتج</th>
+                    <th className="px-4 py-2.5 text-start font-medium">{a.orders.status}</th>
+                    <th className="w-[13%] px-4 py-2.5 text-end font-medium">المبلغ</th>
+                    <th className="w-[9%] px-4 py-2.5 text-start font-medium">{a.orders.orderDate}</th>
+                    <th className="w-[20%] px-4 py-2.5 text-end font-medium">{a.orders.actions}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line">
                   {group.rows.map((o) => {
                     const isNew = highlightedIds.has(o.id);
-                    const colCount = showCheckboxes ? 5 : 4;
                     return (
-                    <Fragment key={o.id}>
                     <tr
+                      key={o.id}
                       tabIndex={0}
-                      className={`cursor-pointer transition-colors hover:bg-fill focus-visible:bg-fill focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]${isNew ? " admin-order-row-new" : ""}`}
+                      className={`group cursor-pointer align-top transition-colors hover:bg-fill focus-visible:bg-fill focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]${isNew ? " admin-order-row-new" : ""}`}
                       onPointerDown={() => prefetchOrderDetails(o.id)}
                       onClick={() => setActive(o)}
                       onKeyDown={(e) => {
+                        if (e.target !== e.currentTarget) return;
                         if (e.key === "Enter" || e.key === " ") {
                           e.preventDefault();
                           setActive(o);
@@ -1370,10 +1369,7 @@ export function OrdersAdminView({
                       }}
                     >
                       {showCheckboxes ? (
-                        <td
-                          className="px-3 py-4 align-middle text-center"
-                          onClick={(e) => e.stopPropagation()}
-                        >
+                        <td className="px-3 py-3.5 text-center" onClick={(e) => e.stopPropagation()}>
                           <OrderSelectCheckbox
                             checked={selectedIds.has(o.id)}
                             disabled={deleteBusy}
@@ -1382,17 +1378,25 @@ export function OrdersAdminView({
                           />
                         </td>
                       ) : null}
-                      <td className="px-4 py-4 align-middle">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="break-all font-mono text-sm" dir="ltr">
-                            {o.phone ?? "—"}
-                          </span>
-                          <PhoneActions phone={o.phone} />
+                      <td className="px-4 py-3.5">
+                        <div className="flex items-center gap-2">
+                          <p className="min-w-0 truncate font-semibold text-ink">
+                            {o.customer_name?.trim() || <span dir="ltr">{o.phone ?? "—"}</span>}
+                          </p>
                           {isNew ? <NewOrderBadge /> : null}
                         </div>
+                        <p className="mt-0.5 truncate text-[13px] text-muted">
+                          {o.products?.name_ar ?? "—"}
+                          {o.quantity > 1 ? <span dir="ltr">{` ×${o.quantity}`}</span> : null}
+                          {o.short_code ? <span className="font-mono" dir="ltr">{` · #${o.short_code}`}</span> : null}
+                        </p>
+                        <div className="mt-1.5 flex items-center gap-2">
+                          <span className="truncate font-mono text-[12px] text-muted" dir="ltr">{o.phone ?? "—"}</span>
+                          <PhoneActions phone={o.phone} />
+                        </div>
                       </td>
-                      <td className="px-4 py-4 align-middle">
-                        <div className="flex flex-wrap items-center gap-2">
+                      <td className="px-4 py-3.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <OrderStatusBadge status={o.status} />
                           {o.source === "manual" ? <ManualSaleBadge /> : null}
                           <DeliveryBadge
@@ -1401,7 +1405,27 @@ export function OrdersAdminView({
                             deliveredAt={o.status === "shipped" ? deliveredTimeLabel(o.shipped_at, o.ordered_at) : null}
                           />
                           {o.status === "confirmed" ? <CustomerLanguageBadge language={orderLanguage(o)} /> : null}
-                          {o.feedback_status === "problem" ? <AdminBadge hue="red">شكوى</AdminBadge> : null}
+                          {o.feedback_status === "problem" ? <AdminBadge hue="red" size="sm">شكوى</AdminBadge> : null}
+                        </div>
+                        <div className="mt-2 max-w-md">
+                          <NoteEditor order={o} onSaved={(note) => patchOrder(o.id, { note })} />
+                        </div>
+                      </td>
+                      <td className="px-4 py-3.5 text-end">
+                        <span className="font-semibold tabular-nums text-ink" dir="ltr">
+                          {formatMoney(o.total_price, o.currency)}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <span className="font-mono text-[12px] tabular-nums text-muted" dir="ltr">
+                          {formatRowTime(o.ordered_at)}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <div className="flex flex-wrap items-center justify-end gap-1.5">
+                          {mayCollect && canCollect(o) ? (
+                            <CollectButton compact status={o.status} onClick={() => setCollectingId(o.id)} />
+                          ) : null}
                           {canResendToAgents(o.status, o.delivery_state) ? (
                             <ResendToAgentsButton
                               compact
@@ -1412,46 +1436,23 @@ export function OrdersAdminView({
                               onResent={() => patchOrder(o.id, { delivery_state: "offered", delivery_agent_id: null, treasury_parties: null })}
                             />
                           ) : null}
-                          <span className="text-xs text-muted">
-                            {a.orders.openDetailHint}
-                          </span>
-                        </div>
-                      </td>
-                      <td className="px-4 py-4 align-middle">
-                        <span className="font-mono text-xs text-muted" dir="ltr">
-                          {formatRowTime(o.ordered_at)}
-                        </span>
-                      </td>
-                      <td className="px-4 py-4 align-middle">
-                        <div className="flex flex-wrap items-center gap-2">
-                        {mayCollect && canCollect(o) ? (
-                          <CollectButton compact status={o.status} onClick={() => setCollectingId(o.id)} />
-                        ) : null}
-                        {canDeleteOrders ? (
-                        <button
-                          type="button"
-                          disabled={deleteBusy && deletingId === o.id}
-                          className="min-h-[40px] rounded-xl border border-red-400/40 bg-red-400/5 px-3 py-2 text-xs font-semibold text-danger transition hover:bg-red-400/15 disabled:opacity-60"
-                          onClick={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            requestDelete(o.id);
-                          }}
-                        >
-                          {deletingId === o.id ? a.orders.deleting : a.orderActions.delete}
-                        </button>
-                        ) : mayCollect && canCollect(o) ? null : (
-                          <span className="text-xs text-muted">—</span>
-                        )}
+                          {canDeleteOrders ? (
+                            <AdminActionMenu
+                              label={a.orders.actions}
+                              items={[
+                                { label: a.orders.tapForDetails, onSelect: () => setActive(o) },
+                                {
+                                  label: deletingId === o.id ? a.orders.deleting : a.orderActions.delete,
+                                  tone: "danger",
+                                  disabled: deleteBusy && deletingId === o.id,
+                                  onSelect: () => requestDelete(o.id),
+                                },
+                              ]}
+                            />
+                          ) : null}
                         </div>
                       </td>
                     </tr>
-                    <tr className="border-none">
-                      <td colSpan={colCount} className="bg-fill px-4 pb-3 pt-0">
-                        <NoteEditor order={o} onSaved={(note) => patchOrder(o.id, { note })} />
-                      </td>
-                    </tr>
-                    </Fragment>
                   );
                   })}
                 </tbody>
@@ -1553,20 +1554,9 @@ function ProductTabButton({
   onClick: () => void;
 }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={active}
-      className={`admin-tab-pill ${active ? "" : ""}`}
-      data-active={active}
-    >
-      <span className="max-w-[14rem] truncate">{label}</span>
-      <span
-        className={`inline-flex min-w-5 items-center justify-center rounded-full px-1.5 text-xs tabular-nums ${
-          active ? "bg-white/20 text-white" : "bg-fill-strong text-muted"
-        }`}
-        dir="ltr"
-      >
+    <button type="button" onClick={onClick} aria-pressed={active} className="admin-chip" data-active={active}>
+      <span className="max-w-[12rem] truncate">{label}</span>
+      <span className="admin-chip-count" dir="ltr">
         {count}
       </span>
     </button>

@@ -4,7 +4,6 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, type ComponentType } from "react";
-import { SiteLogo } from "@/components/SiteLogo";
 import { createClient } from "@/lib/supabase/client";
 import { adminAr as a } from "@/locales/admin-ar";
 import { useAdminAssistant } from "./AdminAssistantContext";
@@ -191,6 +190,15 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const [saleOpen, setSaleOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [switchingCountry, setSwitchingCountry] = useState(false);
+  // Phone bar: the brand at the top of a page, the section name once the
+  // page title has scrolled away (the page H1 is the title on the first screen).
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 56);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, [pathname]);
 
   async function onCountryChange(nextId: string) {
     if (!nextId || nextId === selectedCountryId || switchingCountry) return;
@@ -306,15 +314,20 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     ) : null;
 
   const sidebar = (
-    <div className="flex h-full flex-col gap-6 p-4">
-      <Link href="/admin" className="flex items-center gap-2 px-1">
+    <div className="flex h-full flex-col">
+      <Link href="/admin" className="flex h-16 shrink-0 items-center gap-2.5 border-b border-line px-5">
         <span className="sr-only">{a.nav.title}</span>
-        <SiteLogo alt="" objectAlign="start" />
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/icons/icon-192.png" alt="" width={32} height={32} className="h-8 w-8 rounded-[9px]" />
+        <span className="min-w-0">
+          <span className="block text-[15px] font-bold leading-tight">زينة</span>
+          <span className="block text-[11px] leading-tight text-muted">{a.shell.brandTagline}</span>
+        </span>
       </Link>
 
-      <nav className="flex-1 space-y-6 overflow-y-auto">
-        <div className="space-y-1">
-          <p className="px-3 pb-1 text-[13px] font-medium text-muted">{a.shell.sectionMain}</p>
+      <nav className="min-h-0 flex-1 space-y-5 overflow-y-auto px-3 py-4">
+        <div className="space-y-0.5">
+          <p className="admin-eyebrow px-3 pb-1.5">{a.shell.sectionMain}</p>
           {navItems.map((item) => {
             const Icon = item.icon;
             return (
@@ -325,14 +338,14 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                 className="admin-nav-link"
                 data-active={activeItem?.href === item.href}
               >
-                <Icon size={20} className="shrink-0" />
+                <Icon size={19} className="shrink-0" />
                 <span className="truncate">{item.label}</span>
               </Link>
             );
           })}
           {canRecordSale ? (
             <button type="button" onClick={() => setSaleOpen(true)} className="admin-nav-link w-full justify-start text-start">
-              <SaleIcon size={20} className="shrink-0" />
+              <SaleIcon size={19} className="shrink-0" />
               <span className="truncate">{a.shell.saleTab}</span>
             </button>
           ) : null}
@@ -343,29 +356,29 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
               className="admin-nav-link w-full justify-start text-start"
               data-active={assistantOpen}
             >
-              <AssistantIcon size={20} className="shrink-0" />
+              <AssistantIcon size={19} className="shrink-0" />
               <span className="truncate">{a.nav.assistant}</span>
             </button>
           ) : null}
         </div>
 
-        <div className="space-y-1">
-          <p className="px-3 pb-1 text-[13px] font-medium text-muted">{a.shell.sectionSettings}</p>
+        <div className="space-y-0.5">
+          <p className="admin-eyebrow px-3 pb-1.5">{a.shell.sectionSettings}</p>
           {access.isOwner ? (
             <Link href="/admin/staff" prefetch className="admin-nav-link" data-active={pathname.startsWith("/admin/staff")}>
-              <StaffIcon size={20} className="shrink-0" />
+              <StaffIcon size={19} className="shrink-0" />
               <span className="truncate">{a.nav.staff}</span>
             </Link>
           ) : null}
           {access.isOwner ? (
             <Link href="/admin/countries" prefetch className="admin-nav-link" data-active={pathname.startsWith("/admin/countries")}>
-              <GlobeIcon size={20} className="shrink-0" />
+              <GlobeIcon size={19} className="shrink-0" />
               <span className="truncate">{a.nav.countries}</span>
             </Link>
           ) : null}
           {access.isOwner ? (
             <Link href="/admin/audit" prefetch className="admin-nav-link" data-active={pathname.startsWith("/admin/audit")}>
-              <AuditIcon size={20} className="shrink-0" />
+              <AuditIcon size={19} className="shrink-0" />
               <span className="truncate">{a.owner.auditNav}</span>
             </Link>
           ) : null}
@@ -376,21 +389,35 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
             rel="noopener noreferrer"
             title="يفتح المتجر العام في تبويب جديد — لا توجد صفحة إعدادات متجر بعد"
           >
-            <StoreIcon size={20} className="shrink-0" />
+            <StoreIcon size={19} className="shrink-0" />
             <span className="truncate">{a.shell.viewStore}</span>
           </Link>
         </div>
       </nav>
 
-      <button
-        type="button"
-        onClick={() => void onLogout()}
-        disabled={loggingOut}
-        className="admin-nav-link w-full justify-start text-start !text-[var(--danger)] disabled:opacity-60"
-      >
-        <LogoutIcon size={20} className="shrink-0" />
-        <span className="truncate">{loggingOut ? a.shell.loggingOut : a.shell.logout}</span>
-      </button>
+      <div className="shrink-0 border-t border-line p-3">
+        <div className="flex items-center gap-3 rounded-xl px-2 py-2">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-soft text-[14px] font-bold text-brand" aria-hidden>
+            {(access.displayName || access.email || "؟").trim().charAt(0).toUpperCase()}
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[14px] font-semibold">{access.displayName || access.email || a.shell.brandTagline}</p>
+            {access.displayName && access.email ? (
+              <p className="truncate text-[12px] text-muted" dir="ltr">{access.email}</p>
+            ) : null}
+          </div>
+          <button
+            type="button"
+            onClick={() => void onLogout()}
+            disabled={loggingOut}
+            title={loggingOut ? a.shell.loggingOut : a.shell.logout}
+            aria-label={loggingOut ? a.shell.loggingOut : a.shell.logout}
+            className="admin-icon-btn !h-9 !w-9 !bg-transparent text-danger hover:!bg-[var(--hue-red-bg)]"
+          >
+            <LogoutIcon size={18} />
+          </button>
+        </div>
+      </div>
     </div>
   );
 
@@ -543,23 +570,55 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   );
 
   return (
-    <div className="min-h-dvh lg:ps-64">
-      <aside className="admin-glass fixed inset-y-0 start-0 z-30 hidden w-64 border-e lg:block">{sidebar}</aside>
+    <div className="min-h-dvh lg:ps-[260px]">
+      <aside className="fixed inset-y-0 start-0 z-30 hidden w-[260px] border-e border-line bg-surface lg:block">{sidebar}</aside>
 
       {moreSheet}
 
       {waChat ? null : (
       <header className="admin-glass sticky top-0 z-20 border-b pt-[env(safe-area-inset-top)]">
-        <div className="mx-auto flex min-h-[44px] max-w-6xl items-center gap-3 px-4 py-1.5">
-          <p className="min-w-0 flex-1 truncate text-[15px] font-semibold">{activeItem?.label ?? a.nav.title}</p>
-          {countrySelect(
-            "min-h-[36px] rounded-[10px] bg-fill px-2 text-[13px] font-semibold text-ink outline-none disabled:opacity-60 lg:min-h-[40px] lg:text-sm",
-          )}
+        <div className="mx-auto flex min-h-[48px] max-w-7xl items-center gap-3 px-4 py-1.5 lg:min-h-[60px] lg:px-8">
+          {/* Phone: brand at the top, the section name once the page title scrolled away. */}
+          <Link href="/admin" className="flex min-w-0 flex-1 items-center gap-2 lg:hidden" aria-label={a.nav.title}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/icons/icon-192.png" alt="" width={28} height={28} className="h-7 w-7 shrink-0 rounded-[8px]" />
+            <span className="relative block h-6 min-w-0 flex-1 overflow-hidden">
+              <span
+                className={`absolute inset-0 truncate text-[16px] font-bold leading-6 transition-all duration-200 ${
+                  scrolled ? "-translate-y-3 opacity-0" : "translate-y-0 opacity-100"
+                }`}
+              >
+                زينة
+              </span>
+              <span
+                className={`absolute inset-0 truncate text-[16px] font-semibold leading-6 transition-all duration-200 ${
+                  scrolled ? "translate-y-0 opacity-100" : "translate-y-3 opacity-0"
+                }`}
+                aria-hidden={!scrolled}
+              >
+                {activeItem?.label ?? a.nav.title}
+              </span>
+            </span>
+          </Link>
+          {/* Computer: the section as a breadcrumb. */}
+          <p className="hidden min-w-0 flex-1 items-center gap-2 text-[14px] lg:flex">
+            <span className="text-muted">{a.shell.brandTagline}</span>
+            <ChevronIcon size={14} className="shrink-0 text-muted opacity-60 rtl:-scale-x-100" />
+            <span className="truncate font-semibold">{activeItem?.label ?? a.nav.title}</span>
+          </p>
+          {countries.length > 1 ? (
+            <label className="relative inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-full bg-fill ps-2.5 pe-2 text-[13px] font-semibold lg:min-h-[38px] lg:text-[14px]">
+              <GlobeIcon size={15} className="shrink-0 text-muted" />
+              {countrySelect(
+                "min-h-[34px] max-w-[8.5rem] cursor-pointer truncate bg-transparent text-[13px] font-semibold text-ink outline-none disabled:opacity-60 lg:min-h-[38px] lg:max-w-none lg:text-[14px]",
+              )}
+            </label>
+          ) : null}
           <Link
             href="/"
             target="_blank"
             rel="noopener noreferrer"
-            className="hidden min-h-[40px] items-center gap-2 rounded-[10px] bg-fill px-3 text-sm font-semibold text-brand lg:inline-flex"
+            className="hidden min-h-[38px] items-center gap-2 rounded-full bg-fill px-3.5 text-[14px] font-semibold text-brand transition hover:bg-fill-strong lg:inline-flex"
           >
             <StoreIcon size={16} />
             {a.shell.viewStore}
@@ -573,7 +632,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           {children}
         </main>
       ) : (
-        <main className="admin-fade-in mx-auto max-w-6xl px-4 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-4 text-start lg:pb-10 lg:pt-6">
+        <main className="admin-fade-in mx-auto max-w-7xl px-4 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-4 text-start md:pt-6 lg:px-8 lg:pb-12 lg:pt-8">
           {children}
         </main>
       )}
@@ -582,11 +641,11 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         className={`admin-glass fixed inset-x-0 bottom-0 z-30 border-t pb-[env(safe-area-inset-bottom)] lg:hidden${waChatOpen ? " hidden" : ""}`}
         aria-label={a.shell.menu}
       >
-        <div className="mx-auto flex max-w-md items-stretch px-1 pt-1">
+        <div className="mx-auto flex max-w-md items-stretch px-1 pt-1.5">
           {tabs.map((tab) =>
             tab === "sale" ? (
               <button key="sale" type="button" onClick={() => setSaleOpen(true)} className="admin-bottom-link" data-active={saleOpen}>
-                <SaleIcon size={24} />
+                <span className="admin-bottom-icon"><SaleIcon size={22} /></span>
                 <span className="max-w-[4.5rem] truncate">{a.shell.saleTab}</span>
               </button>
             ) : (
@@ -598,7 +657,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                 data-active={!saleOpen && !moreOpen && activeItem?.href === tab.href}
                 aria-current={activeItem?.href === tab.href ? "page" : undefined}
               >
-                <tab.icon size={24} />
+                <span className="admin-bottom-icon"><tab.icon size={22} /></span>
                 <span className="max-w-[4.5rem] truncate">{tab.label}</span>
               </Link>
             ),
@@ -611,7 +670,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
             aria-haspopup="dialog"
             aria-expanded={moreOpen}
           >
-            <MoreIcon size={24} />
+            <span className="admin-bottom-icon"><MoreIcon size={22} /></span>
             <span className="max-w-[4.5rem] truncate">{a.shell.more}</span>
           </button>
         </div>

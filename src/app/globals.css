@@ -236,11 +236,11 @@ body {
 
   --background: #f2f2f7;
   --foreground: #1c1c1e;
-  --accent: #1f7a45;
+  --accent: #17804a;
   --accent-foreground: #ffffff;
-  --accent-muted: #e3f1e8;
+  --accent-muted: #e2f3e8;
   --card: #ffffff;
-  --muted: #6e6e73;
+  --muted: #6b6b72;
 
   --admin-surface: #ffffff;
   --admin-elevated: #ffffff;
@@ -253,7 +253,7 @@ body {
 
   /* Semantic colours (text-safe on --card and --background) */
   --danger: #c1121f;
-  --success: #1f7a45;
+  --success: #17804a;
   --warning: #a04100;
   --info: #0a5bbf;
   --purple: #7a3a9c;
@@ -264,7 +264,7 @@ body {
 
   /* Status hues: soft background + readable text + dot */
   --hue-amber-bg: #fff4e5; --hue-amber-fg: #a04100; --hue-amber-dot: #ff9500;
-  --hue-emerald-bg: #e7f6ec; --hue-emerald-fg: #1f7a45; --hue-emerald-dot: #34c759;
+  --hue-emerald-bg: #e5f4ea; --hue-emerald-fg: #17804a; --hue-emerald-dot: #22a85a;
   --hue-sky-bg: #e8f1fd; --hue-sky-fg: #0a5bbf; --hue-sky-dot: #007aff;
   --hue-red-bg: #fdebec; --hue-red-fg: #c1121f; --hue-red-dot: #ff3b30;
   --hue-violet-bg: #f3eaf8; --hue-violet-fg: #7a3a9c; --hue-violet-dot: #af52de;
@@ -287,23 +287,23 @@ body {
     color-scheme: dark;
     --background: #000000;
     --foreground: #f5f5f7;
-    --accent: #2a9d4e;
+    --accent: #23a55a;
     --accent-foreground: #ffffff;
-    --accent-muted: rgba(48, 209, 88, 0.16);
-    --card: #1c1c1e;
-    --muted: #98989f;
+    --accent-muted: rgba(46, 196, 104, 0.16);
+    --card: #1a1a1c;
+    --muted: #9a9aa1;
 
-    --admin-surface: #1c1c1e;
-    --admin-elevated: #2c2c2e;
+    --admin-surface: #1a1a1c;
+    --admin-elevated: #262628;
     --admin-glass: rgba(22, 22, 24, 0.86);
     --admin-border: rgba(84, 84, 88, 0.45);
     --admin-border-strong: rgba(84, 84, 88, 0.7);
-    --admin-accent-soft: rgba(48, 209, 88, 0.16);
+    --admin-accent-soft: rgba(46, 196, 104, 0.15);
     --admin-shadow: none;
     --admin-shadow-lg: 0 12px 40px -12px rgba(0, 0, 0, 0.8);
 
     --danger: #ff6961;
-    --success: #30d158;
+    --success: #3dcc72;
     --warning: #ffb340;
     --info: #64a8ff;
     --purple: #d08cf0;
@@ -313,13 +313,13 @@ body {
     --overlay: rgba(0, 0, 0, 0.55);
 
     --hue-amber-bg: rgba(255, 159, 10, 0.18); --hue-amber-fg: #ffb340; --hue-amber-dot: #ff9f0a;
-    --hue-emerald-bg: rgba(48, 209, 88, 0.18); --hue-emerald-fg: #30d158; --hue-emerald-dot: #30d158;
+    --hue-emerald-bg: rgba(46, 196, 104, 0.17); --hue-emerald-fg: #3dcc72; --hue-emerald-dot: #2ec468;
     --hue-sky-bg: rgba(10, 132, 255, 0.2); --hue-sky-fg: #64a8ff; --hue-sky-dot: #0a84ff;
     --hue-red-bg: rgba(255, 69, 58, 0.2); --hue-red-fg: #ff6961; --hue-red-dot: #ff453a;
     --hue-violet-bg: rgba(191, 90, 242, 0.2); --hue-violet-fg: #d08cf0; --hue-violet-dot: #bf5af2;
     --hue-slate-bg: rgba(142, 142, 147, 0.22); --hue-slate-fg: #c7c7cc; --hue-slate-dot: #98989d;
 
-    --status-emerald: #30d158;
+    --status-emerald: #2ec468;
     --status-sky: #0a84ff;
     --status-violet: #bf5af2;
     --status-amber: #ff9f0a;
@@ -335,11 +335,79 @@ body {
   min-height: 100dvh;
 }
 
+/* Redesign 2026-12-25: the document behind the admin takes the admin canvas,
+   so the iOS bounce at the top / bottom never shows the storefront's light
+   green band (it showed as a blank light block above the orders page). */
+html:has(.admin-root),
+html:has(.admin-root) body {
+  background: #f2f2f7;
+}
+@media (prefers-color-scheme: dark) {
+  html:has(.admin-root),
+  html:has(.admin-root) body {
+    background: #000000;
+  }
+}
+
+/* Native date / month / time fields on iOS keep an intrinsic width and centre
+   their text, so they burst out of cards. Same box as every other field. */
+.admin-shell input[type="date"],
+.admin-shell input[type="month"],
+.admin-shell input[type="time"],
+.admin-shell input[type="datetime-local"],
+.admin-shell input[type="week"] {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  width: 100%;
+  text-align: start;
+}
+.admin-shell input[type="date"]::-webkit-date-and-time-value,
+.admin-shell input[type="month"]::-webkit-date-and-time-value,
+.admin-shell input[type="time"]::-webkit-date-and-time-value,
+.admin-shell input[type="datetime-local"]::-webkit-date-and-time-value {
+  text-align: start;
+  min-height: 1.5em;
+}
+
+/* Any native file field left in the admin still gets a matching button. */
+.admin-shell input[type="file"] {
+  max-width: 100%;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.admin-shell input[type="file"]::file-selector-button {
+  margin-inline-end: 0.75rem;
+  min-height: 40px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--fill-strong);
+  padding: 0 0.9rem;
+  font: inherit;
+  font-weight: 600;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+/* The OneSignal floating bell is off (the in-app prompt replaces it); this
+   keeps an old cached SDK from drawing it over the bottom bar. */
+#onesignal-bell-container {
+  display: none !important;
+}
+
 @layer components {
   .admin-card {
-    border-radius: 14px;
+    border-radius: 16px;
     background: var(--card);
     box-shadow: var(--admin-shadow);
+  }
+  @media (prefers-color-scheme: dark) {
+    .admin-card {
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+    }
   }
 
   /* Phones: no backdrop blur (costly on weak GPUs) — the same glass tint
@@ -357,7 +425,7 @@ body {
   }
 
   .admin-nav-link {
-    @apply relative flex min-h-[44px] items-center gap-3 rounded-[10px] px-3 py-2.5 text-[15px] font-medium text-[var(--foreground)] transition-colors duration-200;
+    @apply relative flex min-h-[40px] items-center gap-3 rounded-[10px] px-3 py-2 text-[14px] font-medium text-[var(--foreground)] transition-colors duration-200;
   }
   .admin-nav-link:hover {
     background: var(--fill);
@@ -367,22 +435,21 @@ body {
     background: var(--admin-accent-soft);
     font-weight: 600;
   }
-  .admin-nav-link[data-active="true"]::before {
-    content: "";
-    position: absolute;
-    inset-inline-start: 0;
-    inset-block: 0.4rem;
-    width: 3px;
-    border-radius: 9999px;
-    background: var(--accent);
-  }
+
 
   .admin-bottom-link {
-    @apply relative flex min-h-[49px] min-w-[44px] flex-1 touch-manipulation flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-[10px] font-medium text-[var(--muted)] transition-colors duration-200;
+    @apply relative flex min-h-[52px] min-w-[44px] flex-1 touch-manipulation flex-col items-center justify-center gap-0.5 rounded-xl px-1 pb-1 text-[11px] font-medium text-[var(--muted)] transition-colors duration-200;
     -webkit-tap-highlight-color: transparent;
+  }
+  .admin-bottom-icon {
+    @apply flex h-8 w-14 items-center justify-center rounded-full transition-colors duration-200;
   }
   .admin-bottom-link[data-active="true"] {
     color: var(--accent);
+    font-weight: 600;
+  }
+  .admin-bottom-link[data-active="true"] .admin-bottom-icon {
+    background: var(--admin-accent-soft);
   }
 
   .admin-btn-primary {
@@ -391,22 +458,149 @@ body {
   .admin-btn-ghost {
     @apply inline-flex min-h-[44px] touch-manipulation items-center justify-center gap-2 rounded-xl bg-[var(--fill)] px-4 py-2.5 text-[15px] font-semibold text-[var(--accent)] transition hover:bg-[var(--fill-strong)] disabled:cursor-not-allowed disabled:opacity-60;
   }
+  .admin-btn-secondary {
+    @apply inline-flex min-h-[44px] touch-manipulation items-center justify-center gap-2 rounded-xl bg-[var(--fill)] px-4 py-2.5 text-[15px] font-semibold text-[var(--foreground)] transition hover:bg-[var(--fill-strong)] disabled:cursor-not-allowed disabled:opacity-60;
+  }
+  .admin-btn-danger {
+    @apply inline-flex min-h-[44px] touch-manipulation items-center justify-center gap-2 rounded-xl bg-[var(--hue-red-bg)] px-4 py-2.5 text-[15px] font-semibold text-[var(--danger)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60;
+  }
 
   .admin-input {
     /* 16px minimum: iOS Safari zooms into any smaller field on focus. */
     @apply w-full min-h-[44px] rounded-[10px] border border-transparent bg-[var(--input-bg)] px-3.5 py-2.5 text-base text-start text-[var(--foreground)] outline-none transition placeholder:text-[var(--muted)] focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--admin-accent-soft)];
   }
 
+  /* Type scale (redesign 2026-12-25): page 22/28, section 16/17, body 15,
+     caption 13, micro 11. One scale on every screen. */
   .admin-page-title {
-    @apply text-[28px] font-bold leading-tight tracking-tight text-[var(--foreground)] sm:text-[34px];
+    @apply text-[22px] font-bold leading-tight tracking-tight text-[var(--foreground)] md:text-[28px];
   }
 
   .admin-section-title {
-    @apply text-[17px] font-semibold text-[var(--foreground)];
+    @apply text-[16px] font-semibold text-[var(--foreground)] md:text-[17px];
+  }
+
+  .admin-caption {
+    @apply text-[13px] text-[var(--muted)];
+  }
+
+  .admin-eyebrow {
+    @apply text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)];
+  }
+
+  /* Horizontal chip strip: scrolls, never clips the first chip under a fade. */
+  .admin-chip-strip {
+    @apply -mx-4 flex gap-2 overflow-x-auto scroll-smooth px-4 pb-1 md:mx-0 md:flex-wrap md:overflow-visible md:px-0;
+    scroll-padding-inline: 1rem;
+    scrollbar-width: none;
+  }
+
+  .admin-chip-strip::-webkit-scrollbar,
+  .admin-segmented::-webkit-scrollbar {
+    display: none;
+  }
+
+  .admin-chip {
+    @apply inline-flex min-h-[38px] shrink-0 touch-manipulation items-center gap-2 whitespace-nowrap rounded-full px-3.5 text-[14px] font-medium transition-colors;
+    background: var(--fill);
+    color: var(--foreground);
+  }
+  .admin-chip:hover {
+    background: var(--fill-strong);
+  }
+  .admin-chip[data-active="true"] {
+    background: var(--foreground);
+    color: var(--background);
+  }
+  .admin-chip-count {
+    @apply rounded-full px-1.5 text-[12px] font-semibold tabular-nums;
+    background: color-mix(in srgb, currentColor 14%, transparent);
+  }
+
+  /* Segmented control (tabs inside a page). */
+  .admin-segmented {
+    @apply -mx-4 flex gap-1 overflow-x-auto px-4 md:mx-0 md:inline-flex md:max-w-full md:rounded-xl md:p-1;
+    scrollbar-width: none;
+  }
+  @media (min-width: 768px) {
+    .admin-segmented {
+      background: var(--fill);
+    }
+  }
+  .admin-segment {
+    @apply inline-flex min-h-[38px] shrink-0 touch-manipulation items-center gap-1.5 whitespace-nowrap rounded-[10px] px-3.5 text-[14px] font-medium text-[var(--muted)] transition-colors md:min-h-[34px];
+  }
+  .admin-segment:hover {
+    color: var(--foreground);
+  }
+  .admin-segment[data-active="true"] {
+    color: var(--foreground);
+    font-weight: 600;
+    background: var(--card);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  }
+  @media (max-width: 767.98px) {
+    .admin-segment {
+      background: var(--fill);
+    }
+    .admin-segment[data-active="true"] {
+      background: var(--foreground);
+      color: var(--background);
+      box-shadow: none;
+    }
+  }
+
+  /* Grouped list (iOS settings style): rows inside one card with hairlines. */
+  .admin-list {
+    @apply overflow-hidden rounded-[14px];
+    background: var(--card);
+    box-shadow: var(--admin-shadow);
+  }
+  .admin-list > * + * {
+    border-top: 1px solid var(--admin-border);
+  }
+  .admin-list-row {
+    @apply flex min-h-[56px] items-center gap-3 px-4 py-3;
+  }
+  a.admin-list-row:hover,
+  button.admin-list-row:hover {
+    background: var(--fill);
+  }
+
+  /* Icon-only round button (kebab, call, chat). */
+  .admin-icon-btn {
+    @apply inline-flex h-10 w-10 shrink-0 touch-manipulation items-center justify-center rounded-full text-[var(--foreground)] transition-colors disabled:cursor-not-allowed disabled:opacity-40;
+    background: var(--fill);
+  }
+  .admin-icon-btn:hover {
+    background: var(--fill-strong);
+  }
+
+  /* Sticky elements that must sit right under the shell bar. */
+  .admin-sticky-top {
+    top: calc(48px + env(safe-area-inset-top));
+  }
+  @media (min-width: 1024px) {
+    .admin-sticky-top {
+      top: 60px;
+    }
+  }
+
+  /* Sticky action bar at the foot of long forms (above the bottom tab bar on phones). */
+  .admin-sticky-actions {
+    @apply sticky z-20 -mx-4 mt-4 flex gap-2 border-t px-4 py-3 md:static md:mx-0 md:border-0 md:px-0 md:py-0;
+    bottom: calc(56px + env(safe-area-inset-bottom));
+    border-color: var(--admin-border);
+    background: linear-gradient(var(--admin-glass), var(--admin-glass)), var(--background);
+  }
+  @media (min-width: 768px) {
+    .admin-sticky-actions {
+      background: transparent;
+    }
   }
 
   .admin-kpi-tile {
-    @apply admin-card relative overflow-hidden p-4 sm:p-5;
+    @apply admin-card relative overflow-hidden p-3.5 md:p-5;
   }
 
   .admin-kpi-tile-accent {
@@ -418,7 +612,7 @@ body {
   }
 
   .admin-kpi-value {
-    @apply mt-2 text-xl font-bold tabular-nums sm:text-2xl;
+    @apply mt-1.5 text-[20px] font-bold leading-tight tabular-nums md:text-2xl;
   }
 
   .admin-table-wrap {
@@ -435,7 +629,7 @@ body {
     position: absolute;
     inset-block: 0;
     z-index: 10;
-    width: 1.5rem;
+    width: 0.75rem;
   }
   .admin-scroll-fade::before {
     inset-inline-start: 0;
@@ -467,17 +661,16 @@ body {
   }
 
   .admin-tab-pill {
-    @apply inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-full border px-4 py-2 text-[15px] font-medium transition;
+    @apply inline-flex min-h-[38px] shrink-0 touch-manipulation items-center gap-2 whitespace-nowrap rounded-full border border-transparent px-3.5 py-1.5 text-[14px] font-medium transition;
   }
 
   .admin-tab-pill[data-active="true"] {
-    border-color: color-mix(in srgb, var(--accent) 40%, transparent);
-    background: var(--admin-accent-soft);
-    color: var(--foreground);
+    background: var(--foreground);
+    color: var(--background);
   }
 
   .admin-tab-pill[data-active="false"] {
-    @apply border-transparent bg-[var(--fill)] text-[var(--foreground)] hover:bg-[var(--fill-strong)];
+    @apply bg-[var(--fill)] text-[var(--foreground)] hover:bg-[var(--fill-strong)];
   }
 
   .admin-alert-error {

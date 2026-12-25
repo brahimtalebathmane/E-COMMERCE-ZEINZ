@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { AdminTabs } from "@/components/admin/ui/AdminTabs";
 
 export type WhatsAppTab = "inbox" | "orders" | "bot" | "rules" | "products" | "upsells" | "test" | "automation" | "agents" | "report";
 
@@ -27,24 +27,12 @@ export function hiddenWhatsAppTabs(access: { isOwner: boolean; permissions: read
 }
 
 /** Section tabs for the WhatsApp pages. Pages the user may not open are hidden by the caller. */
-export function WhatsAppTabs({ active, hide = [] }: { active: WhatsAppTab; hide?: WhatsAppTab[] }) {
+export function WhatsAppTabs({ active, hide = [], compact = false }: { active: WhatsAppTab; hide?: WhatsAppTab[]; compact?: boolean }) {
   return (
-    <nav className="-mx-1 flex gap-1 overflow-x-auto pb-1" aria-label="أقسام واتساب">
-      {TABS.filter((t) => !hide.includes(t.key)).map((t) => (
-        <Link
-          key={t.key}
-          href={t.href}
-          prefetch
-          aria-current={t.key === active ? "page" : undefined}
-          className={`shrink-0 rounded-xl px-3 py-2 text-sm font-semibold transition ${
-            t.key === active
-              ? "bg-[var(--foreground)] text-[var(--background)]"
-              : "bg-fill text-ink hover:bg-fill-strong"
-          }`}
-        >
-          {t.label}
-        </Link>
-      ))}
-    </nav>
+    <AdminTabs
+      compact={compact}
+      label="أقسام واتساب"
+      items={TABS.filter((t) => !hide.includes(t.key)).map((t) => ({ href: t.href, label: t.label, active: t.key === active }))}
+    />
   );
 }

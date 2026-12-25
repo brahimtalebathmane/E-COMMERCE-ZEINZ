@@ -49,7 +49,7 @@ export default async function WhatsAppChatLayout({ children }: { children: React
           loadError={Boolean(latest.error || attention.error)}
           initialRows={sortConversations([...byId.values()])}
           olderCursor={latestRows.length === LATEST_LIMIT ? latestRows[LATEST_LIMIT - 1].last_message_at : null}
-          tabs={<WhatsAppTabs active="inbox" hide={hiddenWhatsAppTabs(session.access)} />}
+          tabs={<WhatsAppTabs compact active="inbox" hide={hiddenWhatsAppTabs(session.access)} />}
           extra={hasPermission(session.access, PERMISSIONS.manage_whatsapp_bot) ? <RetryFallbacksButton /> : null}
         />
       }

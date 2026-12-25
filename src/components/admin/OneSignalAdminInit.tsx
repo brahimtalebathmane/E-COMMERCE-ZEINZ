@@ -58,7 +58,8 @@ export function OneSignalAdminInit() {
         await OneSignal.init({
           appId: ONESIGNAL_APP_ID,
           safari_web_id: ONESIGNAL_SAFARI_WEB_ID,
-          notifyButton: { enable: true },
+          // The floating bell sat over the bottom bar; the in-app prompt below replaces it.
+          notifyButton: { enable: false },
           // Dedicated scope so OneSignal never collides with the Serwist PWA worker at "/sw.js".
           serviceWorkerPath: "/push/OneSignalSDKWorker.js",
           serviceWorkerParam: { scope: "/push/" },

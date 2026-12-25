@@ -15,14 +15,12 @@ export function AdminKpiTile({ label, value, accent, emphasize, hint }: Props) {
 
   return (
     <div className="admin-kpi-tile">
-      {accent ? (
-        <span
-          className="admin-kpi-tile-accent"
-          style={{ background: accent }}
-          aria-hidden
-        />
-      ) : null}
-      <p className="admin-kpi-label">{label}</p>
+      <p className="admin-kpi-label flex items-center gap-1.5">
+        {accent ? (
+          <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: accent }} aria-hidden />
+        ) : null}
+        <span className="min-w-0 truncate">{label}</span>
+      </p>
       <p className={`admin-kpi-value ${valueClass}`} dir="ltr">
         {value}
       </p>

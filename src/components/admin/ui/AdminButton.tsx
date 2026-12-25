@@ -1,15 +1,15 @@
 import Link from "next/link";
 import type { ComponentProps, ReactNode } from "react";
 
-type Variant = "primary" | "ghost" | "danger" | "sm-ghost";
+type Variant = "primary" | "ghost" | "secondary" | "danger" | "sm-ghost";
 
 const VARIANT_CLASS: Record<Variant, string> = {
   primary: "admin-btn-primary",
   ghost: "admin-btn-ghost",
-  danger:
-    "admin-btn-ghost !border-red-500/30 !text-[var(--danger)] hover:!bg-red-500/10 hover:!text-[var(--danger)]",
+  secondary: "admin-btn-secondary",
+  danger: "admin-btn-danger",
   "sm-ghost":
-    "inline-flex min-h-[44px] touch-manipulation items-center justify-center gap-1.5 rounded-xl border border-line-strong bg-fill px-3 py-2 text-xs font-semibold text-ink transition hover:bg-fill-strong disabled:cursor-not-allowed disabled:opacity-60",
+    "inline-flex min-h-[40px] touch-manipulation items-center justify-center gap-1.5 rounded-xl bg-fill px-3 py-2 text-[13px] font-semibold text-ink transition hover:bg-fill-strong disabled:cursor-not-allowed disabled:opacity-60",
 };
 
 type ButtonProps = ComponentProps<"button"> & {

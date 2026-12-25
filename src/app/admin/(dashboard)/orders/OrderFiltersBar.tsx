@@ -63,10 +63,8 @@ export function OrderFiltersBar({
   const clearAll = () => apply({ ...EMPTY_ORDER_FILTERS });
 
   const chip = (active: boolean) =>
-    `min-h-[44px] rounded-full md:min-h-[36px] border px-3 py-1 text-xs font-semibold transition disabled:opacity-60 ${
-      active
-        ? "border-[var(--accent)] bg-[var(--accent-muted)]/30 text-ink"
-        : "border-line text-muted hover:text-ink"
+    `min-h-[40px] touch-manipulation rounded-full px-3.5 py-1 text-[13px] font-medium transition disabled:opacity-60 md:min-h-[34px] ${
+      active ? "bg-[var(--foreground)] text-[var(--background)]" : "bg-fill text-ink hover:bg-fill-strong"
     }`;
 
   const panel = (inSheet: boolean) => (
@@ -195,20 +193,20 @@ export function OrderFiltersBar({
   );
 
   return (
-    <div className="mt-4">
+    <div className="mt-3">
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
           aria-expanded={open}
           aria-controls={panelId}
           onClick={() => setOpen((v) => !v)}
-          className={`inline-flex min-h-[44px] touch-manipulation items-center gap-2 rounded-xl border px-3 text-sm font-semibold transition md:min-h-[40px] ${
+          className={`inline-flex min-h-[38px] touch-manipulation items-center gap-2 rounded-full px-3.5 text-[14px] font-medium transition ${
             open || activeCount > 0
-              ? "border-[var(--accent)] bg-[var(--accent-muted)]/30 text-ink"
-              : "border-line text-muted hover:text-ink"
+              ? "bg-brand-soft text-brand"
+              : "bg-fill text-ink hover:bg-fill-strong"
           }`}
         >
-          <FilterIcon size={18} />
+          <FilterIcon size={16} />
           <span>{f.toggle}</span>
           {activeCount > 0 ? (
             <span className="min-w-[1.25rem] rounded-full bg-brand px-1.5 text-center text-[11px] font-bold leading-5 text-[var(--accent-foreground)] tabular-nums">

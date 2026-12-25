@@ -25,12 +25,11 @@ export function DeliveryQueues({ queues, onOpen }: { queues: Queues; onOpen: (or
       type="button"
       onClick={() => setTab((t) => (t === key ? null : key))}
       aria-pressed={tab === key}
-      className={`rounded-full border px-3 py-1.5 text-sm font-semibold ${
-        tab === key ? "border-[var(--accent)] bg-[var(--accent-muted)]" : "border-[var(--border)] bg-surface"
-      }`}
+      className="admin-chip"
+      data-active={tab === key}
     >
-      {label} <span className="text-muted">({count})</span>
-      {alert > 0 ? <span className="ms-1 rounded-full bg-[var(--danger)] px-1.5 text-xs text-white">{alert} متأخر</span> : null}
+      {label} <span className="admin-chip-count" dir="ltr">{count}</span>
+      {alert > 0 ? <span className="rounded-full bg-[var(--hue-red-dot)] px-1.5 text-[11px] font-semibold text-white">{alert} متأخر</span> : null}
     </button>
   );
 
@@ -41,8 +40,8 @@ export function DeliveryQueues({ queues, onOpen }: { queues: Queues; onOpen: (or
         <button
           type="button"
           onClick={() => onOpen(o.id)}
-          className={`flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-start text-sm ${
-            late ? "border-[var(--danger)] bg-[color-mix(in_srgb,var(--danger)_8%,transparent)]" : "border-[var(--border)]"
+          className={`flex w-full flex-col gap-1 rounded-xl px-3 py-2.5 text-start text-[14px] transition hover:bg-fill-strong ${
+            late ? "bg-[var(--hue-red-bg)]" : "bg-fill"
           }`}
         >
           <span className="min-w-0">
@@ -63,14 +62,14 @@ export function DeliveryQueues({ queues, onOpen }: { queues: Queues; onOpen: (or
   };
 
   return (
-    <div className="mt-4">
+    <div className="mt-3">
       <div className="flex flex-wrap gap-2">
         {button("confirmed", "المؤكدة", queues.confirmed.length)}
         {button("postponed", "المؤجلة", queues.postponed.length, overdue)}
       </div>
       {tab ? (
         list.length ? (
-          <ul className="admin-card mt-2 max-h-[60vh] space-y-2 overflow-y-auto p-3">{list.map(row)}</ul>
+          <ul className="admin-card mt-2 max-h-[60vh] space-y-1.5 overflow-y-auto p-2">{list.map(row)}</ul>
         ) : (
           <p className="mt-2 text-sm text-muted">لا يوجد.</p>
         )

@@ -27,7 +27,7 @@ export function CollectButton({ status, onClick, compact = false }: { status: st
         onClick();
       }}
       onKeyDown={(e) => e.stopPropagation()}
-      className={`${compact ? "min-h-[36px] px-3 py-1.5 text-xs" : "min-h-[44px] w-full px-4 py-2 text-sm"} rounded-xl border border-emerald-600 bg-emerald-600 font-semibold text-white transition hover:opacity-90`}
+      className={`${compact ? "min-h-[36px] px-3 py-1.5 text-[13px]" : "min-h-[44px] w-full px-4 py-2 text-[15px]"} inline-flex touch-manipulation items-center justify-center gap-2 rounded-xl bg-brand font-semibold text-on-brand transition hover:brightness-110 active:brightness-95`}
     >
       {status === "shipped" ? "تسجيل التحصيل" : "تم التسليم / تسجيل التحصيل"}
     </button>

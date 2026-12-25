@@ -2,7 +2,7 @@
 
 import { createPortal } from "react-dom";
 import { useEffect, useId, useState } from "react";
-import { AdminButton } from "@/components/admin/ui";
+import { AdminButton } from "@/components/admin/ui/AdminButton";
 
 type Props = {
   open: boolean;
