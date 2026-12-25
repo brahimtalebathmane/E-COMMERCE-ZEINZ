@@ -55,7 +55,7 @@ as $$
            ('meta-stuck-events', 90), ('wa-webhook-cleanup', 26 * 60)
   ), jobs as (
     select e.job, h.last_run_at, h.last_ok_at, h.last_error_at, h.last_error, h.runs, h.failures,
-           (h.last_ok_at is null or h.last_ok_at < now() - make_interval(mins => e.minutes)) as late,
+           (coalesce(h.last_ok_at, timestamptz '2026-12-25 19:10:00+00') < now() - make_interval(mins => e.minutes)) as late,  -- no run yet: counted from the heartbeat deploy (19:10 UTC)
            (h.last_error_at is not null and (h.last_ok_at is null or h.last_error_at > h.last_ok_at)) as failing
     from expected e left join public.system_heartbeats h on h.job = e.job
   )
