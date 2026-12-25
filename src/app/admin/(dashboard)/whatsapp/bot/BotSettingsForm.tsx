@@ -67,8 +67,8 @@ export function BotSettingsForm({ settings }: { settings: BotSettingsRow }) {
       }
     >
       <div className="space-y-5">
-        <label className="flex items-start gap-3 text-sm">
-          <input type="checkbox" className="mt-1 h-4 w-4" checked={form.whitelistMode} onChange={(e) => set("whitelistMode", e.target.checked)} />
+        <label className="flex cursor-pointer items-start gap-3 rounded-xl bg-fill px-3.5 py-3 text-sm">
+          <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0" checked={form.whitelistMode} onChange={(e) => set("whitelistMode", e.target.checked)} />
           <span>
             <span className="font-semibold">وضع التجربة: الرد على الأرقام المسموح بها فقط</span>
             <span className="block text-muted">أوقفه للرد على كل العملاء (الإطلاق).</span>
@@ -118,7 +118,12 @@ export function BotSettingsForm({ settings }: { settings: BotSettingsRow }) {
           />
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <details className="group rounded-xl bg-fill px-3.5 py-3">
+          <summary className="flex cursor-pointer list-none items-center justify-between text-sm font-semibold">
+            رسائل البوت الجاهزة (التحويل، الخطأ، الصوت، الليل)
+            <span aria-hidden className="text-muted transition group-open:rotate-180">⌄</span>
+          </summary>
+        <div className="mt-3 grid gap-4 sm:grid-cols-2">
           <AdminTextarea label="رسالة التحويل إلى موظف (عربي)" value={form.handoffAr} onChange={(e) => set("handoffAr", e.target.value)} />
           <AdminTextarea label="Message de transfert (français)" dir="ltr" value={form.handoffFr} onChange={(e) => set("handoffFr", e.target.value)} />
           <AdminTextarea label="رسالة الخطأ (عربي)" value={form.fallbackAr} onChange={(e) => set("fallbackAr", e.target.value)} />
@@ -132,17 +137,18 @@ export function BotSettingsForm({ settings }: { settings: BotSettingsRow }) {
             </>
           ) : null}
         </div>
+        </details>
 
         {has089 ? (
-          <label className="flex items-start gap-2 text-sm">
-            <input type="checkbox" className="mt-1" checked={form.followupsEnabled} onChange={(e) => set("followupsEnabled", e.target.checked)} />
+          <label className="flex cursor-pointer items-start gap-3 rounded-xl bg-fill px-3.5 py-3 text-sm">
+            <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0" checked={form.followupsEnabled} onChange={(e) => set("followupsEnabled", e.target.checked)} />
             <span>
               المتابعة التلقائية: تذكير من سكت بعد ردنا (حتى تذكيرين في كل مرحلة، من 08:00 إلى 22:00، داخل نافذة واتساب 24 ساعة)
             </span>
           </label>
         ) : null}
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="admin-sticky-actions flex flex-wrap items-center gap-3">
           <AdminButton onClick={save} disabled={pending}>
             {pending ? "جارٍ الحفظ…" : "حفظ الإعدادات"}
           </AdminButton>

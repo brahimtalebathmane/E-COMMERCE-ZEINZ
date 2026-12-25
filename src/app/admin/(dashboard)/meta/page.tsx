@@ -17,6 +17,14 @@ import { enforceAdminRoute } from "@/lib/auth/route-guard";
 
 export const dynamic = "force-dynamic";
 
+const SECTIONS = [
+  { id: "meta-overview", label: a.meta.overviewTitle },
+  { id: "meta-signals", label: "إشارات واتساب" },
+  { id: "meta-ads", label: "أداء الإعلانات" },
+  { id: "meta-test", label: "اختبار الأحداث" },
+  { id: "meta-log", label: a.meta.logTitle },
+];
+
 type Props = {
   searchParams: Promise<{ order?: string; event?: string }>;
 };
@@ -38,28 +46,45 @@ export default async function AdminMetaPage({ searchParams }: Props) {
     return (
       <div className="space-y-6">
         <AdminPageHeader title={a.meta.title} subtitle={a.meta.subtitle} />
-        <Suspense fallback={<MetaOverviewSkeleton />}>
-          <MetaOverviewPanel />
-        </Suspense>
-        <Suspense fallback={<MetaOverviewSkeleton />}>
-          <DatasetGapPanel />
-        </Suspense>
-        <Suspense fallback={<MetaOverviewSkeleton />}>
-          <LeadSubmittedPanel />
-        </Suspense>
-        <Suspense fallback={<MetaOverviewSkeleton />}>
-          <SignalCoveragePanel />
-        </Suspense>
-        <Suspense fallback={<MetaOverviewSkeleton />}>
-          <CtwaAdPerformancePanel />
-        </Suspense>
-        <MetaTestEventPanel />
-        <WhatsAppDatasetPanel />
-        <MetaMonitoringView
-          initialRows={logPage.rows}
-          initialTotal={logPage.total}
-          initialOrderFilter={orderFilter}
-        />
+        <nav className="admin-chip-strip" aria-label={a.meta.title}>
+          {SECTIONS.map((sec) => (
+            <a key={sec.id} href={`#${sec.id}`} className="admin-chip">
+              {sec.label}
+            </a>
+          ))}
+        </nav>
+        <section id="meta-overview" className="scroll-mt-24 space-y-6">
+          <Suspense fallback={<MetaOverviewSkeleton />}>
+            <MetaOverviewPanel />
+          </Suspense>
+        </section>
+        <section id="meta-signals" className="scroll-mt-24 space-y-6">
+          <Suspense fallback={<MetaOverviewSkeleton />}>
+            <DatasetGapPanel />
+          </Suspense>
+          <Suspense fallback={<MetaOverviewSkeleton />}>
+            <LeadSubmittedPanel />
+          </Suspense>
+          <Suspense fallback={<MetaOverviewSkeleton />}>
+            <SignalCoveragePanel />
+          </Suspense>
+        </section>
+        <section id="meta-ads" className="scroll-mt-24">
+          <Suspense fallback={<MetaOverviewSkeleton />}>
+            <CtwaAdPerformancePanel />
+          </Suspense>
+        </section>
+        <section id="meta-test" className="scroll-mt-24 space-y-6">
+          <MetaTestEventPanel />
+          <WhatsAppDatasetPanel />
+        </section>
+        <section id="meta-log" className="scroll-mt-24">
+          <MetaMonitoringView
+            initialRows={logPage.rows}
+            initialTotal={logPage.total}
+            initialOrderFilter={orderFilter}
+          />
+        </section>
       </div>
     );
   } catch (error) {

@@ -63,25 +63,45 @@ export default async function BotSettingsPage() {
 
       <AdminCard title="الحالة">
         {"error" in check ? (
-          <p className="text-sm text-danger">تعذّر الوصول إلى دالة البوت: {check.error}</p>
+          <p className="admin-alert-error">تعذّر الوصول إلى دالة البوت: {check.error}</p>
         ) : (
-          <div className="flex flex-wrap gap-2 text-sm">
-            <AdminBadge hue={check.missingSecrets.length ? "red" : "emerald"}>
-              {check.missingSecrets.length ? `أسرار ناقصة: ${check.missingSecrets.join("، ")}` : "الأسرار موجودة"}
-            </AdminBadge>
-            <AdminBadge hue={check.app.ok ? "emerald" : "red"}>
-              {check.app.ok ? "الاتصال بالموقع يعمل (الطلبات والإشعارات)" : `الاتصال بالموقع لا يعمل (${check.app.status})`}
-            </AdminBadge>
-            {settings ? (
-              <AdminBadge hue={!settings.enabled ? "slate" : settings.whitelist_mode ? "amber" : "emerald"}>
-                {!settings.enabled
-                  ? "البوت متوقف"
-                  : settings.whitelist_mode
-                    ? `يرد على الأرقام المسموح بها فقط (${settings.whitelist_numbers.length})`
-                    : "يرد على كل العملاء"}
-              </AdminBadge>
-            ) : null}
-          </div>
+          <ul className="grid gap-2 sm:grid-cols-3">
+            {[
+              {
+                ok: check.missingSecrets.length === 0,
+                warn: false,
+                text: check.missingSecrets.length ? `أسرار ناقصة: ${check.missingSecrets.join("، ")}` : "الأسرار موجودة",
+              },
+              {
+                ok: check.app.ok,
+                warn: false,
+                text: check.app.ok ? "الاتصال بالموقع يعمل" : `الاتصال بالموقع لا يعمل (${check.app.status})`,
+              },
+              ...(settings
+                ? [
+                    {
+                      ok: settings.enabled && !settings.whitelist_mode,
+                      warn: settings.enabled && settings.whitelist_mode,
+                      text: !settings.enabled
+                        ? "البوت متوقف"
+                        : settings.whitelist_mode
+                          ? `يرد على الأرقام المسموح بها فقط (${settings.whitelist_numbers.length})`
+                          : "يرد على كل العملاء",
+                    },
+                  ]
+                : []),
+            ].map((item) => (
+              <li key={item.text} className="flex items-center gap-2.5 rounded-xl bg-fill px-3 py-2.5 text-[14px]">
+                <span
+                  aria-hidden
+                  className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+                    item.ok ? "bg-[var(--success)]" : item.warn ? "bg-[var(--warning)]" : "bg-[var(--danger)]"
+                  }`}
+                />
+                <span className="min-w-0 font-medium">{item.text}</span>
+              </li>
+            ))}
+          </ul>
         )}
       </AdminCard>
 
@@ -95,10 +115,28 @@ export default async function BotSettingsPage() {
           <AdminKpiTile label="متوسط تكلفة الرد" value={usd(live30 ? total30 / live30 : 0)} />
         </div>
         {cost.length ? (
-          <div className="mt-4 overflow-x-auto">
+          <>
+          <ul className="mt-4 space-y-1.5 md:hidden">
+            {cost.slice(0, 14).map((r) => {
+              const max = Math.max(...cost.slice(0, 14).map((x) => x.cost_usd), 0.0001);
+              return (
+                <li key={r.day} className="flex items-center gap-3 text-[13px]">
+                  <span className="w-12 shrink-0 tabular-nums text-muted" dir="ltr">{r.day.slice(5)}</span>
+                  <span className="relative h-2.5 flex-1 overflow-hidden rounded-full bg-fill">
+                    <span
+                      className="absolute inset-y-0 start-0 rounded-full bg-[var(--accent)]"
+                      style={{ width: `${Math.max(3, (r.cost_usd / max) * 100)}%` }}
+                    />
+                  </span>
+                  <span className="w-14 shrink-0 text-end font-semibold tabular-nums" dir="ltr">{usd(r.cost_usd)}</span>
+                </li>
+              );
+            })}
+          </ul>
+          <div className="mt-4 hidden overflow-x-auto md:block">
             <table className="w-full text-sm">
               <thead>
-                <tr className="text-muted">
+                <tr className="admin-eyebrow">
                   <th className="p-2 text-start">اليوم</th>
                   <th className="p-2 text-start">تشغيلات</th>
                   <th className="p-2 text-start">رموز داخلة</th>
@@ -121,6 +159,7 @@ export default async function BotSettingsPage() {
               </tbody>
             </table>
           </div>
+          </>
         ) : (
           <p className="mt-3 text-sm text-muted">لا توجد تشغيلات بعد.</p>
         )}
@@ -130,15 +169,15 @@ export default async function BotSettingsPage() {
         {runs.length ? (
           <ul className="divide-y divide-line text-sm">
             {runs.map((r) => (
-              <li key={r.id} className="flex flex-wrap items-center gap-2 py-2">
+              <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
                 <AdminBadge size="sm" hue={r.outcome === "replied" ? "emerald" : r.outcome === "handoff" || r.outcome === "voice_note" ? "amber" : r.outcome === "failed" || r.outcome === "fallback" ? "red" : "slate"}>
                   {OUTCOME_LABEL[r.outcome] ?? r.outcome}
                 </AdminBadge>
-                <span className="text-muted" dir="ltr">{new Date(r.created_at).toISOString().slice(0, 16).replace("T", " ")}</span>
+                <span className="tabular-nums text-muted" dir="ltr">{new Date(r.created_at).toISOString().slice(5, 16).replace("T", " ")}</span>
                 <span dir="ltr">{usd(Number(r.cost_usd))}</span>
                 {r.latency_ms != null ? <span className="text-muted">{(r.latency_ms / 1000).toFixed(1)} ث</span> : null}
                 {r.conversation_id ? (
-                  <Link className="text-brand underline" href={`/admin/whatsapp/${r.conversation_id}`}>المحادثة</Link>
+                  <Link className="ms-auto text-[13px] font-semibold text-brand hover:underline" href={`/admin/whatsapp/${r.conversation_id}`}>فتح المحادثة</Link>
                 ) : null}
                 {r.skip_reason ? <span className="text-muted">({r.skip_reason})</span> : null}
                 {r.error ? <span className="w-full truncate text-xs text-danger" dir="ltr">{r.error}</span> : null}

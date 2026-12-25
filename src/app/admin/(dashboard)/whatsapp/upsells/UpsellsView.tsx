@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { AdminBadge, AdminButton, AdminCard, AdminEmptyState, AdminInput, AdminSelect, AdminTextarea } from "@/components/admin/ui";
+import { AdminActionMenu, AdminBadge, AdminButton, AdminCard, AdminEmptyState, AdminInput, AdminSelect, AdminTextarea } from "@/components/admin/ui";
 import type { UpsellStats } from "@/lib/whatsapp/upsell-admin";
 import { deleteUpsellOfferAction, saveUpsellOfferAction, setUpsellOfferActiveAction } from "./actions";
 
@@ -155,10 +155,15 @@ function OfferForm({
         </div>
         <fieldset className="space-y-2">
           <legend className="text-sm font-semibold">يُرسل العرض بعد طلب أحد هذه المنتجات</legend>
-          <div className="grid gap-1 sm:grid-cols-2">
+          <div className="grid gap-1.5 sm:grid-cols-2">
             {products.map((p) => (
-              <label key={p.id} className="flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={d.triggerProductIds.includes(p.id)} onChange={() => toggleTrigger(p.id)} />
+              <label
+                key={p.id}
+                className={`flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-sm transition ${
+                  d.triggerProductIds.includes(p.id) ? "bg-brand-soft font-semibold" : "bg-fill hover:bg-fill-strong"
+                }`}
+              >
+                <input type="checkbox" className="h-5 w-5 shrink-0" checked={d.triggerProductIds.includes(p.id)} onChange={() => toggleTrigger(p.id)} />
                 {p.name_ar}
                 {p.id === d.offerProductId ? <span className="text-xs text-muted">(المنتج المعروض نفسه)</span> : null}
               </label>
@@ -166,8 +171,8 @@ function OfferForm({
           </div>
           <p className="text-xs text-muted">عرض قطعة إضافية: يُرسل فقط لمن طلب قطعة واحدة</p>
         </fieldset>
-        <label className="flex items-center gap-2 text-sm font-semibold">
-          <input type="checkbox" checked={d.isActive} onChange={(e) => set("isActive", e.target.checked)} />
+        <label className="flex min-h-[48px] cursor-pointer items-center gap-3 rounded-xl bg-fill px-3.5 text-sm font-semibold">
+          <input type="checkbox" className="h-5 w-5" checked={d.isActive} onChange={(e) => set("isActive", e.target.checked)} />
           العرض مفعّل
         </label>
         <div className="flex flex-wrap items-center gap-3">
@@ -239,15 +244,22 @@ function OfferCard({ offer, products, onEdit }: { offer: UpsellOfferView; produc
             <AdminButton variant="sm-ghost" onClick={() => run(() => setUpsellOfferActiveAction(offer.id, !offer.is_active))} disabled={pending}>
               {offer.is_active ? "إيقاف" : "تفعيل"}
             </AdminButton>
-            <AdminButton
-              variant="danger"
-              onClick={() => {
-                if (window.confirm(`حذف العرض «${offer.name}» وإحصاءاته؟ لا يمكن التراجع.`)) run(() => deleteUpsellOfferAction(offer.id));
-              }}
-              disabled={pending}
-            >
-              حذف
-            </AdminButton>
+            <AdminActionMenu
+              title={offer.name}
+              items={[
+                {
+                  label: "حذف العرض",
+                  tone: "danger",
+                  disabled: pending,
+                  onSelect: () => run(() => deleteUpsellOfferAction(offer.id)),
+                  confirm: {
+                    title: "حذف العرض",
+                    message: `حذف العرض «${offer.name}» وإحصاءاته؟ لا يمكن التراجع.`,
+                    confirmLabel: "حذف",
+                  },
+                },
+              ]}
+            />
             {err ? <span className="text-sm text-danger">{err}</span> : null}
           </div>
         </div>

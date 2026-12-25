@@ -451,14 +451,14 @@ export function MarketingView({ data }: { data: MarketingData }) {
               </div>
             ) : null}
 
-            <div className="rounded-xl border border-line bg-fill p-3">
+            <div className="rounded-xl bg-fill p-3">
               <p className="text-xs font-semibold text-muted">{a.marketing.templatePreview}</p>
               <p className="mt-2 whitespace-pre-wrap text-sm" dir="auto">{renderTemplateBody(selectedTemplate.body, params)}</p>
               {selectedTemplate.footer ? <p className="mt-2 text-xs text-muted">{selectedTemplate.footer}</p> : null}
               {selectedTemplate.buttons.length ? (
                 <div className="mt-2 flex flex-wrap gap-2">
                   {selectedTemplate.buttons.map((b, i) => (
-                    <span key={i} className="rounded-full border border-line px-3 py-1 text-xs">{b.text}</span>
+                    <span key={i} className="rounded-full bg-surface px-3 py-1 text-xs font-medium text-brand shadow-sm">{b.text}</span>
                   ))}
                 </div>
               ) : null}
@@ -480,8 +480,8 @@ export function MarketingView({ data }: { data: MarketingData }) {
                 key={type}
                 type="button"
                 onClick={() => setAudienceType(type)}
-                className={`admin-tab-pill ${audienceType === type ? "" : ""}`}
-                data-active={audienceType === type}
+                className="admin-chip"
+                data-active={audienceType === type ? "true" : undefined}
               >
                 {AUDIENCE_LABEL[type]}
               </button>
@@ -615,6 +615,57 @@ export function MarketingView({ data }: { data: MarketingData }) {
         {data.campaigns.length === 0 ? (
           <AdminEmptyState title={a.marketing.historyEmpty} />
         ) : (
+          <>
+          <ul className="divide-y divide-line md:hidden">
+            {data.campaigns.map((c: CampaignRow) => (
+              <li key={c.id} className="px-4 py-3.5">
+                <div className="flex items-center gap-2">
+                  <p className="min-w-0 flex-1 truncate text-[15px] font-semibold text-ink">
+                    {c.channel === "template" ? (
+                      <span dir="ltr">{c.templateName}</span>
+                    ) : (
+                      <span className="text-muted">{a.marketing.oldCampaign}</span>
+                    )}
+                  </p>
+                  <AdminBadge hue={STATUS_HUE[c.status]} size="sm">
+                    {STATUS_LABEL[c.status]}
+                  </AdminBadge>
+                </div>
+                <p className="mt-0.5 text-[13px] text-muted">
+                  {formatDate(c.createdAt)} · {AUDIENCE_LABEL[c.audienceType]}
+                </p>
+                <div className="mt-2 grid grid-cols-3 gap-2 text-center">
+                  <div className="rounded-lg bg-fill px-2 py-1.5">
+                    <p className="text-[11px] text-muted">{a.marketing.colRecipients}</p>
+                    <p className="font-semibold tabular-nums">{c.totalRecipients}</p>
+                  </div>
+                  <div className="rounded-lg bg-fill px-2 py-1.5">
+                    <p className="text-[11px] text-muted">{a.marketing.colSent}</p>
+                    <p className="font-semibold tabular-nums text-success">{c.sentCount}</p>
+                  </div>
+                  <div className="rounded-lg bg-fill px-2 py-1.5">
+                    <p className="text-[11px] text-muted">{a.marketing.colFailed}</p>
+                    <p className={`font-semibold tabular-nums ${c.failedCount > 0 ? "text-danger" : ""}`}>{c.failedCount}</p>
+                  </div>
+                </div>
+                <div className="mt-2 flex gap-2">
+                  <AdminButton variant="sm-ghost" onClick={() => void onOpenRecipients(c.id)}>
+                    {a.marketing.recipientsListTitle}
+                  </AdminButton>
+                  {c.status === "failed" && c.channel === "template" ? (
+                    <AdminButton
+                      variant="sm-ghost"
+                      disabled={resumingId === c.id}
+                      onClick={() => void onResume(c.id)}
+                    >
+                      {resumingId === c.id ? a.marketing.resuming : a.marketing.resume}
+                    </AdminButton>
+                  ) : null}
+                </div>
+              </li>
+            ))}
+          </ul>
+          <div className="hidden md:block">
           <AdminTable>
             <AdminTableHead>
               <AdminTableRow>
@@ -673,6 +724,8 @@ export function MarketingView({ data }: { data: MarketingData }) {
               ))}
             </AdminTableBody>
           </AdminTable>
+          </div>
+          </>
         )}
       </AdminCard>
 
@@ -723,7 +776,7 @@ function RecipientsDrawer({
               {AUDIENCE_LABEL[campaign.audienceType]} · {STATUS_LABEL[campaign.status]}
             </p>
           </div>
-          <button type="button" onClick={onClose} className="min-h-[40px] shrink-0 rounded-xl border border-line bg-surface px-3 py-2 text-sm font-medium">
+          <button type="button" onClick={onClose} className="admin-btn-secondary !min-h-[40px] shrink-0 !px-3 !py-2 text-sm">
             {a.marketing.close}
           </button>
         </div>
@@ -735,7 +788,7 @@ function RecipientsDrawer({
           ) : (
             <ul className="space-y-2">
               {rows.map((r) => (
-                <li key={r.id} className="flex items-center justify-between gap-2 rounded-lg border border-line px-3 py-2 text-sm">
+                <li key={r.id} className="flex items-center justify-between gap-2 rounded-lg bg-fill px-3 py-2 text-sm">
                   <span className="min-w-0 truncate">
                     {r.customerName ?? "—"} <span className="text-muted" dir="ltr">{r.phone}</span>
                   </span>
