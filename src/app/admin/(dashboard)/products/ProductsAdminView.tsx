@@ -6,7 +6,7 @@ import { memo, useEffect, useMemo, useState, useTransition } from "react";
 import { deleteProductAction, updateProductTestStatusAction } from "./actions";
 import type { AdminProductPipelineRow } from "./types";
 import { adminAr as a } from "@/locales/admin-ar";
-import { PlusIcon } from "@/components/admin/AdminIcons";
+import { PlusIcon, SearchIcon } from "@/components/admin/AdminIcons";
 import { formatMoney } from "@/lib/currency";
 import {
   AdminActionMenu,
@@ -15,6 +15,7 @@ import {
   AdminEmptyState,
   AdminLinkButton,
   AdminPageHeader,
+  AdminSortTh,
   productPipelineHue,
 } from "@/components/admin/ui";
 import {
@@ -227,10 +228,30 @@ export function ProductsAdminView({ products, currency }: Props) {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const filtered = useMemo(
-    () => filterProductsByTab(products, tab),
-    [products, tab],
-  );
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<{ key: "name" | "price" | "margin"; dir: "asc" | "desc" } | null>(null);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    let rows = filterProductsByTab(products, tab);
+    if (q) rows = rows.filter((p) => p.name_ar.toLowerCase().includes(q) || p.slug.toLowerCase().includes(q));
+    if (sort) {
+      const unit = (p: AdminProductPipelineRow) => (p.discount_price != null ? Number(p.discount_price) : Number(p.price));
+      const value = (p: AdminProductPipelineRow): number | string =>
+        sort.key === "name" ? p.name_ar : sort.key === "price" ? unit(p) : codMarginPercent(p.price, p.discount_price, p.cost_price) ?? -Infinity;
+      rows = [...rows].sort((x, y) => {
+        const a1 = value(x);
+        const b1 = value(y);
+        const c = typeof a1 === "string" ? a1.localeCompare(String(b1), "ar") : (a1 as number) - (b1 as number);
+        return sort.dir === "asc" ? c : -c;
+      });
+    }
+    return rows;
+  }, [products, tab, query, sort]);
+
+  const sortBy = (key: "name" | "price" | "margin") =>
+    setSort((cur) => (cur?.key === key ? (cur.dir === "asc" ? { key, dir: "desc" } : null) : { key, dir: "asc" }));
+  const dirOf = (key: "name" | "price" | "margin") => (sort?.key === key ? sort.dir : null);
 
   const [renderCount, setRenderCount] = useState(INITIAL_RENDER);
 
@@ -326,15 +347,28 @@ export function ProductsAdminView({ products, currency }: Props) {
         ))}
       </div>
 
+      <label className="mt-3 flex min-h-[44px] items-center gap-2 rounded-xl bg-[var(--input-bg)] px-3.5 focus-within:ring-4 focus-within:ring-[var(--admin-ring)] md:max-w-sm">
+        <SearchIcon size={18} className="shrink-0 text-muted" />
+        <input
+          type="search"
+          enterKeyHint="search"
+          className="min-w-0 flex-1 bg-transparent text-base text-ink outline-none placeholder:text-[var(--subtle)]"
+          placeholder="ابحث باسم المنتج…"
+          aria-label="ابحث باسم المنتج"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+      </label>
+
       {error ? (
-        <p className="mt-4 text-sm text-danger" role="alert">
+        <p className="admin-alert-error mt-4" role="alert">
           {error}
         </p>
       ) : null}
 
       {filtered.length === 0 ? (
         <div className="admin-card mt-5">
-          <AdminEmptyState title={a.pipeline.emptyTab} />
+          <AdminEmptyState title={query.trim() ? "لا توجد منتجات بهذا الاسم" : a.pipeline.emptyTab} />
         </div>
       ) : (
         <>
@@ -397,17 +431,17 @@ export function ProductsAdminView({ products, currency }: Props) {
                     {tab === "research" ? (
                       <>
                         <th className="px-4 py-3 text-start">{a.pipeline.image}</th>
-                        <th className="px-4 py-3 text-start">{a.products.name}</th>
-                        <th className="px-4 py-3 text-start">{a.pipeline.priceColumn}</th>
+                        <AdminSortTh dir={dirOf("name")} onSort={() => sortBy("name")}>{a.products.name}</AdminSortTh>
+                        <AdminSortTh dir={dirOf("price")} onSort={() => sortBy("price")}>{a.pipeline.priceColumn}</AdminSortTh>
                         <th className="px-4 py-3 text-start">{a.pipeline.sourcingType}</th>
-                        <th className="px-4 py-3 text-start">{a.pipeline.codMargin}</th>
+                        <AdminSortTh dir={dirOf("margin")} onSort={() => sortBy("margin")}>{a.pipeline.codMargin}</AdminSortTh>
                         <th className="px-4 py-3" />
                       </>
                     ) : (
                       <>
-                        <th className="px-4 py-3 text-start">{a.products.name}</th>
+                        <AdminSortTh dir={dirOf("name")} onSort={() => sortBy("name")}>{a.products.name}</AdminSortTh>
                         <th className="px-4 py-3 text-start">{a.products.slug}</th>
-                        <th className="px-4 py-3 text-start">{a.products.price}</th>
+                        <AdminSortTh dir={dirOf("price")} onSort={() => sortBy("price")}>{a.products.price}</AdminSortTh>
                         <th className="px-4 py-3" />
                       </>
                     )}

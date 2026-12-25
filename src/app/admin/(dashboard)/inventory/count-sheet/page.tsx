@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { adminAr as a } from "@/locales/admin-ar";
 import { AdminPageHeader } from "@/components/admin/ui";
@@ -42,9 +43,9 @@ export default async function InventoryCountSheetPage() {
       `}</style>
       <div className="count-sheet space-y-4" dir="rtl">
         <div className="count-sheet-actions flex items-center justify-between gap-3">
-          <a href="/admin/inventory" className="inline-flex min-h-[36px] items-center text-[14px] font-medium text-brand">
+          <Link href="/admin/inventory" className="inline-flex min-h-[36px] items-center text-[14px] font-medium text-brand">
             {a.inventory.backToInventory}
-          </a>
+          </Link>
           <PrintButton label={a.inventory.countSheetPrint} />
         </div>
         <h1 className="admin-page-title">{title}</h1>

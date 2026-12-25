@@ -123,6 +123,8 @@ export function TransactionsExplorer({
 
   const set = (patch: TransactionFilters) => setForm((cur) => ({ ...cur, ...patch }));
   const busy = pending || formQuery !== query;
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const activeFilters = (["from", "to", "type", "accountId", "partyId", "categoryId"] as const).filter((k) => Boolean(form[k])).length;
 
   return (
     <>
@@ -137,7 +139,17 @@ export function TransactionsExplorer({
             value={form.q ?? ""}
             onChange={(e) => set({ q: e.target.value })}
           />
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <button
+            type="button"
+            className="admin-chip w-full justify-center md:hidden"
+            data-active={activeFilters > 0 ? "true" : undefined}
+            aria-expanded={filtersOpen}
+            onClick={() => setFiltersOpen((v) => !v)}
+          >
+            {filtersOpen ? "إخفاء الفلاتر" : "فلترة"}
+            {activeFilters > 0 ? <span className="admin-chip-count">{activeFilters}</span> : null}
+          </button>
+          <div className={`${filtersOpen ? "grid" : "hidden"} grid-cols-2 gap-3 md:grid lg:grid-cols-4`}>
             <AdminInput
               label={t.month}
               type="month"

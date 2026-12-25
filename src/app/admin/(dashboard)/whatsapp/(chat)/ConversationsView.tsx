@@ -247,7 +247,11 @@ export function ConversationsView({
           {FILTERS.map((f) => (
             <button key={f} type="button" aria-pressed={filter === f} className={chip(filter === f)} onClick={() => setFilter(f)}>
               {t.filters[f]}
-              {f === "attention" && attentionCount > 0 ? ` ${attentionCount}` : ""}
+              {f === "attention" && attentionCount > 0 ? (
+                <span className="ms-1 inline-flex min-w-[20px] items-center justify-center rounded-full bg-[var(--chat-brand)] px-1.5 text-[11px] font-bold leading-5 text-white tabular-nums">
+                  {attentionCount}
+                </span>
+              ) : null}
             </button>
           ))}
         </div>
@@ -255,7 +259,7 @@ export function ConversationsView({
 
       <ul className="min-h-0 flex-1 overflow-y-auto overscroll-contain" aria-label={t.title}>
         {loadError ? (
-          <li className="p-6 text-center text-sm text-danger">{t.loadError}</li>
+          <li className="p-4"><p className="admin-alert-error text-center !text-sm">{t.loadError}</p></li>
         ) : rows.length === 0 ? (
           <li className="p-6 text-center text-sm text-muted">{t.empty}</li>
         ) : visible.length === 0 ? (
