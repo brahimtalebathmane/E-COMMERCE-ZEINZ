@@ -38,18 +38,25 @@ async function automationTick(base, key) {
   }
 }
 
-/** 139: Purchase on delivery. Never throws. */
-async function metaPurchase() {
-  const siteUrl = (process.env.URL || process.env.NEXT_PUBLIC_SITE_URL || "").replace(/\/$/, "");
-  const secret = process.env.CRON_SECRET?.trim();
-  if (!siteUrl || !secret) {
-    console.error("[meta-purchase] Missing URL or CRON_SECRET");
+/**
+ * 139: Purchase on delivery. Never throws. Authenticates with the service-role
+ * key (always present here: the tick itself needs it); the site URL falls back
+ * to the production domain, because URL is not always set at run time.
+ */
+async function metaPurchase(key) {
+  const siteUrl = (process.env.URL || process.env.NEXT_PUBLIC_SITE_URL || "https://zeinee.com")
+    .trim()
+    .replace(/^['"]|['"]$/g, "")
+    .replace(/\/$/, "");
+  if (!key) {
+    console.error("[meta-purchase] Missing SUPABASE_SERVICE_ROLE_KEY");
+    await heartbeat("meta-purchase", false, null, "missing_config");
     return;
   }
   try {
     const res = await fetch(`${siteUrl}/api/cron/meta-purchase`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${secret}` },
+      headers: { Authorization: `Bearer ${key}` },
       signal: AbortSignal.timeout(20_000),
     });
     const body = await res.text();
@@ -66,7 +73,7 @@ export default async function handler() {
   const base = (process.env.NEXT_PUBLIC_SUPABASE_URL || "").trim().replace(/^['"]|['"]$/g, "").replace(/\/$/, "");
   const key = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim().replace(/^['"]|['"]$/g, "");
 
-  const purchase = metaPurchase();
+  const purchase = metaPurchase(key);
   if (!base || !key) {
     console.error("[wa-automation-tick] Missing NEXT_PUBLIC_SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY");
     await purchase;

@@ -1,12 +1,18 @@
 import { NextResponse } from "next/server";
+import { isServiceCaller } from "@/lib/auth/service-bearer";
 import { dispatchMetaEvent } from "@/lib/meta/dispatch";
-import { createServiceClient } from "@/lib/supabase/service";
+import { createServiceClient, normalizeEnv } from "@/lib/supabase/service";
 
-function authorizeCron(request: Request): boolean {
-  const secret = process.env.CRON_SECRET?.trim();
-  if (!secret) return false;
+/** CRON_SECRET (like meta-stuck-events) or the service-role key (the minute tick has it for sure). */
+async function authorizeCron(request: Request): Promise<boolean> {
   const auth = request.headers.get("authorization")?.trim() ?? "";
-  return auth === `Bearer ${secret}`;
+  const secret = process.env.CRON_SECRET?.trim();
+  if (secret && auth === `Bearer ${secret}`) return true;
+  return isServiceCaller(
+    auth,
+    normalizeEnv(process.env.SUPABASE_SERVICE_ROLE_KEY),
+    normalizeEnv(process.env.NEXT_PUBLIC_SUPABASE_URL),
+  );
 }
 
 /** Jobs started per run at most, and the time after which no new one starts. */
@@ -27,10 +33,11 @@ type JobRow = { id: number; payload: { order_id?: unknown } | null };
  *   sent or a final skip (already sent, returned, deleted, too old…) → jobs_complete
  *   a Meta or network failure, or an exception                       → jobs_fail (retried with backoff, dead after 10)
  * Called every minute by netlify/functions/wa-automation-tick-scheduled.mjs.
- * Secured with CRON_SECRET, like /api/cron/meta-stuck-events.
+ * Secured with CRON_SECRET, like /api/cron/meta-stuck-events, or the
+ * service-role key (what the tick sends).
  */
 export async function POST(request: Request) {
-  if (!authorizeCron(request)) {
+  if (!(await authorizeCron(request))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
