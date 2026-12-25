@@ -174,18 +174,41 @@ async function postToBot(body: Record<string, unknown>): Promise<Response | null
   return last;
 }
 
+/**
+ * 134: a hand-off that still failed after the retries is queued (kind wa_bot_post,
+ * one per action + message) and replayed by the minute tick (netlify/lib/jobs.mjs),
+ * so the customer is answered once wa-bot is back.
+ */
+async function queueHandoff(body: Record<string, unknown>): Promise<void> {
+  try {
+    const { error } = await db.rpc("jobs_enqueue", {
+      p_kind: "wa_bot_post",
+      p_payload: body,
+      p_dedupe_key: `wa_bot_post:${String(body.action)}:${String(body.message_id ?? body.conversation_id)}`,
+      p_delay_seconds: 30,
+      p_max_attempts: 6,
+    });
+    if (error) throw new Error(error.message);
+    log("wa-bot hand-off queued for the minute tick", { action: body.action, conversationId: body.conversation_id });
+  } catch (error) {
+    log("wa-bot hand-off could not be queued", { action: body.action, conversationId: body.conversation_id, error: error instanceof Error ? error.message : String(error) });
+  }
+}
+
 async function startAutomation(m: NewCustomerMessage, route: Exclude<Route, "run">): Promise<void> {
   try {
-    const res = await postToBot({
+    const handoff = {
       action: route === "agent" ? "agent_message" : "button",
       conversation_id: m.conversationId,
       message_id: m.messageId,
       sent_at: m.sentAt,
       wa_id: m.waId ?? null,
       payload: m.buttonPayload ?? null,
-    });
+    };
+    const res = await postToBot(handoff);
     if (!res) {
       log("automation: wa-bot unreachable after retries", { route, conversationId: m.conversationId });
+      await queueHandoff(handoff);
       return;
     }
     if (res.status !== 202) log("automation: wa-bot did not accept", { route, conversationId: m.conversationId, status: res.status });
@@ -202,16 +225,18 @@ async function startBot(messages: NewCustomerMessage[]): Promise<void> {
       const route = await routeOf(m);
       if (route !== "run") return startAutomation(m, route);
       try {
-        const res = await postToBot({
+        const handoff = {
           action: "run",
           conversation_id: m.conversationId,
           message_id: m.messageId,
           sent_at: m.sentAt,
           typing_sent: m.typingSent === true,
           ...(m.unavailable ? { unavailable: true } : {}),
-        });
+        };
+        const res = await postToBot(handoff);
         if (!res) {
           log("wa-bot unreachable after retries", { conversationId: m.conversationId });
+          await queueHandoff(handoff);
           return;
         }
         if (res.status !== 202) log("wa-bot did not accept the run", { conversationId: m.conversationId, status: res.status });

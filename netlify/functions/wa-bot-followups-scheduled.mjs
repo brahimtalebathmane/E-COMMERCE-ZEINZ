@@ -1,4 +1,6 @@
 /**
+ * (Phase 3, 2026-12-25: calls wa-automation, a second deployment of the wa-bot code
+ * used only for scheduled work, so ticks never share isolates with customer replies.)
  * Netlify scheduled function — runs every 10 minutes.
  * Asks the `wa-bot` Supabase Edge Function to send the due automatic
  * follow-ups (v6 phase 3; there is no pg_cron on the database). Does nothing
@@ -17,7 +19,7 @@ export default async function handler() {
   }
 
   try {
-    const res = await fetch(`${base}/functions/v1/wa-bot`, {
+    const res = await fetch(`${base}/functions/v1/wa-automation`, {
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, apikey: key, "Content-Type": "application/json" },
       body: JSON.stringify({ action: "followups_tick" }),
