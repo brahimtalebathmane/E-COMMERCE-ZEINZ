@@ -1,0 +1,37 @@
+# CI for ZEINZ: every push and pull request to main is checked.
+# Lint, type-check (app + Edge Functions), unit tests and the PGlite migration checks.
+# Edge Functions are deployed from main only (pinned commit), so a red main means
+# "do not deploy this commit".
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Lint
+        run: npx next lint --quiet
+      - name: Type-check app
+        run: npx tsc --noEmit -p tsconfig.json
+      - name: Type-check Edge Functions
+        run: npx tsc -p supabase/functions/tsconfig.json
+      - name: Unit tests
+        run: npm test
+      - name: Migration checks (PGlite)
+        run: npm run test:migrations
