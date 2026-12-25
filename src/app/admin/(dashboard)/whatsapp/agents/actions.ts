@@ -45,3 +45,23 @@ export async function setAgentAvailableAction(agentId: string, available: boolea
     return { ok: false, error: error instanceof Error ? error.message : "تعذّر التغيير." };
   }
 }
+
+export type AgentPortalLinkResult = { ok: true; url: string } | { ok: false; error: string };
+
+/**
+ * 138: a private read-only portal link for one agent (his open orders and his
+ * account). A new link revokes the previous one; it expires after 30 days.
+ * The team hands it over themselves: nothing is sent from here.
+ */
+export async function createAgentPortalLinkAction(agentId: string): Promise<AgentPortalLinkResult> {
+  try {
+    if (!UUID.test(agentId)) return { ok: false, error: "مندوب غير صالح." };
+    const session = await assertAnyPermission([PERMISSIONS.manage_whatsapp_bot, PERMISSIONS.manage_treasury]);
+    const { data, error } = await createServiceClient().rpc("agent_portal_issue", { p_party: agentId, p_user: session.user.id });
+    if (error || typeof data !== "string") return { ok: false, error: error?.message ?? "تعذّر إنشاء الرابط." };
+    const site = (process.env.NEXT_PUBLIC_SITE_URL || "https://zeinee.com").trim().replace(/\/$/, "");
+    return { ok: true, url: `${site}/agent/${data}` };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : "تعذّر إنشاء الرابط." };
+  }
+}

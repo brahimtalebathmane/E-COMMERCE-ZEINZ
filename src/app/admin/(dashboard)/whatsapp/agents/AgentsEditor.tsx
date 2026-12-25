@@ -7,7 +7,8 @@ import { AdminBadge, AdminButton, AdminCard } from "@/components/admin/ui";
 import type { AgentRow } from "@/lib/automation/agents";
 import { agentLanguages, DELIVERY_LANGUAGES, LANGUAGE_LABEL, type DeliveryLanguage } from "@/lib/automation/logic";
 import type { AgentCancelStats } from "@/lib/automation/cancel-rate";
-import { setAgentAvailableAction, updateAgentAction } from "./actions";
+import Link from "next/link";
+import { createAgentPortalLinkAction, setAgentAvailableAction, updateAgentAction } from "./actions";
 import { AgentCancelRate } from "./AgentCancelRate";
 
 function AgentCard({ agent, stats }: { agent: AgentRow; stats: AgentCancelStats | null | undefined }) {
@@ -17,6 +18,7 @@ function AgentCard({ agent, stats }: { agent: AgentRow; stats: AgentCancelStats 
   const [fee, setFee] = useState(agent.default_delivery_fee === null ? "" : String(agent.default_delivery_fee));
   const [dispatch, setDispatch] = useState(agent.dispatch_enabled);
   const [languages, setLanguages] = useState<DeliveryLanguage[]>(agentLanguages(agent));
+  const [portalUrl, setPortalUrl] = useState<string | null>(null);
   // At least one language stays checked: the last one cannot be unticked.
   const toggleLanguage = (l: DeliveryLanguage, on: boolean) =>
     setLanguages((cur) => {
@@ -37,6 +39,22 @@ function AgentCard({ agent, stats }: { agent: AgentRow; stats: AgentCancelStats 
       const r = await setAgentAvailableAction(agent.id, !agent.is_available);
       if (r.ok) router.refresh();
       else toast.error(r.error);
+    });
+
+  const portal = () =>
+    start(async () => {
+      const r = await createAgentPortalLinkAction(agent.id);
+      if (!r.ok) {
+        toast.error(r.error);
+        return;
+      }
+      setPortalUrl(r.url);
+      try {
+        await navigator.clipboard.writeText(r.url);
+        toast.success("تم نسخ رابط البوابة. أرسله للمندوب بنفسك؛ الرابط القديم لم يعد يعمل.");
+      } catch {
+        toast.success("تم إنشاء رابط البوابة.");
+      }
     });
 
   const input = "min-h-[40px] w-full rounded-xl border border-[var(--accent-muted)] bg-canvas px-3 py-2 text-sm";
@@ -92,7 +110,16 @@ function AgentCard({ agent, stats }: { agent: AgentRow; stats: AgentCancelStats 
         <AdminButton variant="ghost" onClick={toggle} disabled={pending}>
           {agent.is_available ? "اجعله غير متاح" : "اجعله متاحاً اليوم"}
         </AdminButton>
+        <AdminButton variant="ghost" onClick={portal} disabled={pending}>
+          رابط بوابة المندوب
+        </AdminButton>
+        <Link href={`/admin/treasury/agents/${agent.id}`} className="inline-flex min-h-[40px] items-center rounded-xl px-3 text-sm font-semibold text-brand">
+          حسابه في الخزينة
+        </Link>
       </div>
+      {portalUrl ? (
+        <input dir="ltr" readOnly className={`${input} mt-2 text-xs`} value={portalUrl} onFocus={(e) => e.currentTarget.select()} aria-label="رابط بوابة المندوب" />
+      ) : null}
     </AdminCard>
   );
 }

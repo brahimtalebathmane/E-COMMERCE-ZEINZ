@@ -18,6 +18,8 @@ type Health = {
   failed_bot_runs_1h: number;
   dead_jobs_24h?: number;
   waiting_jobs?: number;
+  treasury_issues?: { unbalanced_transfers: number; broken_reversals: number; journal_imbalance: number };
+  status_violations_24h?: number;
   tracking_started: boolean;
 };
 
@@ -59,6 +61,11 @@ export async function SystemHealthCard() {
   if (health.failed_bot_runs_1h >= 3) problems.push(`${health.failed_bot_runs_1h} رد للبوت فشل في آخر ساعة`);
   if ((health.dead_jobs_24h ?? 0) > 0) problems.push(`${health.dead_jobs_24h} مهمة خلفية فشلت نهائيا في آخر 24 ساعة (رسائل لم تصل للبوت)`);
   if ((health.waiting_jobs ?? 0) > 0) problems.push(`${health.waiting_jobs} مهمة خلفية تنتظر منذ أكثر من 10 دقائق`);
+  const t = health.treasury_issues;
+  if (t && (t.unbalanced_transfers > 0 || t.broken_reversals > 0 || Number(t.journal_imbalance) !== 0)) {
+    problems.push(`الخزينة: ${t.unbalanced_transfers} تحويل غير متوازن، ${t.broken_reversals} عكس لا يلغي أصله`);
+  }
+  if ((health.status_violations_24h ?? 0) > 0) problems.push(`${health.status_violations_24h} تغيير حالة طلب خارج القواعد في آخر 24 ساعة`);
   if (problems.length === 0) return null;
 
   return (
