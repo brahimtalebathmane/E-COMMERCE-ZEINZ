@@ -389,6 +389,15 @@ html:has(.admin-root) body {
   min-height: 1.5em;
 }
 
+/* Ticks and radios in the brand colour, a size the thumb can hit. */
+.admin-shell input[type="checkbox"],
+.admin-shell input[type="radio"] {
+  accent-color: var(--accent);
+  min-width: 1rem;
+  min-height: 1rem;
+  cursor: pointer;
+}
+
 /* Any native file field left in the admin still gets a matching button. */
 .admin-shell input[type="file"] {
   max-width: 100%;

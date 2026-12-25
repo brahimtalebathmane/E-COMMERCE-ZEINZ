@@ -7,7 +7,7 @@ import { adminAr as a } from "@/locales/admin-ar";
 import { formatMoney } from "@/lib/currency";
 import { formatDateAr } from "@/lib/format-date";
 import { settlementPreview } from "@/lib/treasury/calculations";
-import { AdminBadge, AdminButton, AdminCard, AdminInput, AdminSelect } from "@/components/admin/ui";
+import { AdminBadge, AdminButton, AdminCard, AdminEmptyState, AdminInput, AdminSelect } from "@/components/admin/ui";
 import type { AgentBalance, TreasuryAccount, TreasuryParty, UnsettledOrder } from "@/lib/treasury/data";
 import { assignAgentAction, settleAction } from "../actions";
 import { AgentBalanceSummary, FeeSplit } from "../AgentBalanceSummary";
@@ -129,7 +129,7 @@ export function SettleForm({
       <li className="flex min-h-[44px] items-center gap-3 py-2 text-xs text-muted">
         <input
           type="checkbox"
-          className="h-5 w-5 shrink-0 md:h-auto md:w-auto"
+          className="h-5 w-5 shrink-0 rounded accent-[var(--accent)] md:h-4 md:w-4"
           aria-label={a.treasury.selectAll}
           disabled={saving || !canManage}
           checked={list.length > 0 && list.every((o) => ticked.has(o.orderId))}
@@ -141,7 +141,7 @@ export function SettleForm({
         <li key={o.orderId} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3 text-sm md:py-2">
           <input
             type="checkbox"
-            className="h-5 w-5 shrink-0 md:h-auto md:w-auto"
+            className="h-5 w-5 shrink-0 rounded accent-[var(--accent)] md:h-4 md:w-4"
             disabled={saving || !canManage}
             checked={ticked.has(o.orderId)}
             onChange={(e) => toggle(o.orderId, e.target.checked)}
@@ -210,18 +210,22 @@ export function SettleForm({
   return (
     <div className="space-y-5">
       <AdminCard>
-        <AdminSelect
-          label={a.treasury.chooseAgent}
-          value={selectedAgentId ?? ""}
-          onChange={(e) => router.push(`/admin/treasury/settle?agent=${e.target.value}`)}
-          className="sm:w-64"
-        >
+        <p className="mb-2 text-[13px] font-semibold text-muted">{a.treasury.chooseAgent}</p>
+        <div className="admin-chip-strip" role="radiogroup" aria-label={a.treasury.chooseAgent}>
           {agents.map((ag) => (
-            <option key={ag.id} value={ag.id}>
+            <button
+              key={ag.id}
+              type="button"
+              role="radio"
+              aria-checked={ag.id === selectedAgentId}
+              className="admin-chip"
+              data-active={ag.id === selectedAgentId}
+              onClick={() => router.push(`/admin/treasury/settle?agent=${ag.id}`, { scroll: false })}
+            >
               {ag.name}
-            </option>
+            </button>
           ))}
-        </AdminSelect>
+        </div>
         {balance ? (
           <div className="mt-4">
             <AgentBalanceSummary balance={balance} />
@@ -261,7 +265,7 @@ export function SettleForm({
       ) : null}
 
       {settleable === 0 ? (
-        <p className="text-sm text-muted">{a.treasury.noUnsettled}</p>
+        <div className="admin-card"><AdminEmptyState title={a.treasury.noUnsettled} /></div>
       ) : (
         <>
           {sales.length > 0 ? (
@@ -293,17 +297,17 @@ export function SettleForm({
 
       {canManage && settleable > 0 ? (
         <AdminCard>
-          <div className="space-y-2 text-sm">
-            <label className="flex min-h-[44px] items-center gap-2 md:min-h-0">
-              <input type="radio" className="h-5 w-5 shrink-0 md:h-auto md:w-auto" name="keep-fees" checked={keepFees} disabled={saving} onChange={() => setKeepFees(true)} />
+          <div className="grid gap-2 text-[14px] sm:grid-cols-2" role="radiogroup">
+            <label className={`flex min-h-[48px] cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 transition-colors ${keepFees ? "bg-brand-soft font-semibold text-ink ring-1 ring-[var(--accent)]" : "bg-fill"}`}>
+              <input type="radio" className="h-4 w-4 shrink-0 accent-[var(--accent)]" name="keep-fees" checked={keepFees} disabled={saving} onChange={() => setKeepFees(true)} />
               {a.treasury.agentKeepsFees}
             </label>
-            <label className="flex min-h-[44px] items-center gap-2 md:min-h-0">
-              <input type="radio" className="h-5 w-5 shrink-0 md:h-auto md:w-auto" name="keep-fees" checked={!keepFees} disabled={saving} onChange={() => setKeepFees(false)} />
+            <label className={`flex min-h-[48px] cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 transition-colors ${!keepFees ? "bg-brand-soft font-semibold text-ink ring-1 ring-[var(--accent)]" : "bg-fill"}`}>
+              <input type="radio" className="h-4 w-4 shrink-0 accent-[var(--accent)]" name="keep-fees" checked={!keepFees} disabled={saving} onChange={() => setKeepFees(false)} />
               {a.treasury.agentKeepsFeesOff}
             </label>
           </div>
-          <dl className="mt-4 grid grid-cols-2 gap-3 text-sm sm:grid-cols-3">
+          <dl className="mt-4 grid grid-cols-2 gap-2 text-sm sm:grid-cols-3 [&>div]:rounded-xl [&>div]:bg-fill [&>div]:px-3 [&>div]:py-2.5">
             <div>
               <dt className="text-xs text-muted">{a.treasury.collected}</dt>
               <dd className="break-words font-bold tabular-nums" dir="ltr">
@@ -323,7 +327,7 @@ export function SettleForm({
             </div>
             <div className="col-span-2 sm:col-span-1">
               <dt className="text-xs text-muted">{a.treasury.expected}</dt>
-              <dd className={`font-bold tabular-nums ${preview.expectedNet < 0 ? "text-warning" : "text-success"}`} dir="ltr">
+              <dd className={`text-[18px] font-bold tabular-nums ${preview.expectedNet < 0 ? "text-warning" : "text-success"}`} dir="ltr">
                 {formatMoney(preview.expectedNet, "MRU")}
               </dd>
             </div>
@@ -344,17 +348,29 @@ export function SettleForm({
           {missingFee ? <p className="mt-1 text-xs text-warning">{a.treasury.feeMissing}</p> : null}
 
           <div className="mt-4 grid gap-3 sm:grid-cols-3">
-            <AdminInput
-              label={a.treasury.received}
-              hint={a.treasury.receivedHint}
-              type="number"
-              inputMode="decimal"
-              step="0.01"
-              dir="ltr"
-              value={received}
-              disabled={saving}
-              onChange={(e) => setReceived(e.target.value)}
-            />
+            <div className="space-y-1.5">
+              <AdminInput
+                label={a.treasury.received}
+                hint={a.treasury.receivedHint}
+                type="number"
+                inputMode="decimal"
+                step="0.01"
+                dir="ltr"
+                value={received}
+                disabled={saving}
+                onChange={(e) => setReceived(e.target.value)}
+              />
+              {preview.expectedNet > 0 && received.trim() === "" ? (
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => setReceived(String(Math.round(preview.expectedNet * 100) / 100))}
+                  className="inline-flex min-h-[32px] items-center rounded-full bg-brand-soft px-3 text-[13px] font-semibold text-brand"
+                >
+                  استلمتُ المبلغ المتوقع (<span dir="ltr">{formatMoney(preview.expectedNet, "MRU")}</span>)
+                </button>
+              ) : null}
+            </div>
             <AdminSelect label={a.treasury.receivedInto} value={accountId} disabled={saving} onChange={(e) => setAccountId(e.target.value)}>
               {accounts.map((acc) => (
                 <option key={acc.id} value={acc.id}>
@@ -383,9 +399,9 @@ export function SettleForm({
           <div className="mt-3">
             <AdminInput label={a.treasury.note} value={note} disabled={saving} onChange={(e) => setNote(e.target.value)} />
           </div>
-          <div className="mt-4 flex justify-end">
+          <div className="admin-sticky-actions md:mt-4 md:justify-end">
             <AdminButton
-              className="w-full sm:w-auto"
+              className="w-full md:w-auto md:min-w-[12rem]"
               disabled={
                 saving ||
                 ticked.size === 0 ||

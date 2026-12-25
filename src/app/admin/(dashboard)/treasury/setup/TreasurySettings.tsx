@@ -213,7 +213,7 @@ export function TreasurySettings({
             <AdminInput label={a.treasury.partyPhone} dir="ltr" value={partyPhone} disabled={busy} onChange={(e) => setPartyPhone(e.target.value)} />
             {partyType === "delivery_agent" ? (
               <label className="flex min-h-[44px] items-center gap-2 text-sm sm:col-span-3 md:min-h-0">
-                <input type="checkbox" className="h-5 w-5 shrink-0 md:h-auto md:w-auto" checked={partyDefault} disabled={busy} onChange={(e) => setPartyDefault(e.target.checked)} />
+                <input type="checkbox" className="h-5 w-5 shrink-0 rounded accent-[var(--accent)] md:h-4 md:w-4" checked={partyDefault} disabled={busy} onChange={(e) => setPartyDefault(e.target.checked)} />
                 {a.treasury.makeDefault}
               </label>
             ) : null}

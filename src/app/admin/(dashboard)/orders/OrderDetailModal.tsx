@@ -26,8 +26,7 @@ import { OrderInvoicePanel } from "./OrderInvoicePanel";
 import { OrderEditDialog } from "./OrderEditDialog";
 import { OrderHistoryPanel } from "./OrderHistoryPanel";
 import { canCollect, CollectButton } from "./CollectionDialog";
-import { AdminBadge } from "@/components/admin/ui";
-import { WaLinkButtons } from "../whatsapp/WaLinkButtons";
+import { AdminBadge, orderStatusHue } from "@/components/admin/ui";
 
 type Props = {
   order: AdminOrderRow | null;
@@ -458,6 +457,160 @@ function OrderDetailSections({
 
   return (
     <div className="space-y-3 [&>section]:rounded-2xl [&>section]:bg-surface [&>section]:p-4">
+      {/* Summary: who, what, how much, and the two ways to reach the customer. */}
+      <section className="!bg-transparent !p-0">
+        <div className="rounded-2xl bg-surface p-4">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <AdminBadge hue={orderStatusHue(order.status)}>{a.orderStatus[order.status]}</AdminBadge>
+            {order.short_code ? (
+              <span className="rounded-full bg-fill px-2 py-0.5 font-mono text-[12px] text-muted" dir="ltr">#{order.short_code}</span>
+            ) : null}
+            <span className="ms-auto text-[12px] text-muted">{dateStr}</span>
+          </div>
+          <div className="mt-3 flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="break-words text-[19px] font-bold leading-snug">{order.customer_name?.trim() || a.orders.customer}</p>
+              <p className="mt-0.5 text-[14px] text-muted">
+                {product?.name_ar ?? a.orders.productUnknown}
+                {order.quantity > 1 ? <span dir="ltr">{` × ${order.quantity}`}</span> : null}
+              </p>
+            </div>
+            <p className="shrink-0 text-[20px] font-bold tabular-nums" dir="ltr">
+              {formatMoney(toFiniteNumber(order?.total_price), order?.currency ?? "MRU")}
+            </p>
+          </div>
+          {order.phone ? (
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <a href={`tel:${order.phone}`} className="admin-btn-secondary !min-h-[42px] !text-brand">
+                اتصال
+              </a>
+              <a
+                href={`https://wa.me/${(order.wa_conversations?.wa_id ?? order.phone).replace(/[^\d]/g, "")}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="admin-btn-secondary !min-h-[42px] !text-brand"
+              >
+                واتساب
+              </a>
+            </div>
+          ) : null}
+        </div>
+      </section>
+
+      {canEditStatus ? (
+      <section>
+        <h3 className="admin-eyebrow">
+          {a.orders.sectionActions}
+        </h3>
+        <div className="mt-3 flex flex-col gap-3">
+          {onCollect && canCollect({ ...order, products: product }) ? (
+            <CollectButton status={order.status} onClick={() => onCollect(order.id)} />
+          ) : null}
+          <select
+            disabled={saving}
+            className="admin-input"
+            value={draftStatus}
+            onChange={(e) => onDraftStatusChange(e.target.value as OrderStatus)}
+          >
+            {(
+              [
+                "pending",
+                "confirmed",
+                "shipped",
+                "cancelled",
+                "requires_human_intervention",
+                "internal_return",
+              ] as OrderStatus[]
+            ).map((value) => {
+              if (!canChangeOrderStatus(access, value) && value !== order?.status) return null;
+              return (
+                <option key={value} value={value}>
+                  {a.orderStatus[value]}
+                </option>
+              );
+            })}
+          </select>
+          {draftStatus === "internal_return" &&
+          order.status === "shipped" &&
+          order.products?.fulfillment_type !== "affiliate" ? (
+            <fieldset className="rounded-xl bg-fill p-3">
+              <legend className="px-1 text-xs font-semibold text-ink">
+                {a.orders.returnDispositionTitle}
+              </legend>
+              <div className="mt-1 flex flex-col gap-2 text-sm sm:flex-row sm:gap-4">
+                {(["resellable", "damaged"] as const).map((value) => (
+                  <label key={value} className="flex min-h-[40px] items-center gap-2">
+                    <input
+                      type="radio"
+                      name="return-disposition"
+                      value={value}
+                      disabled={saving}
+                      checked={returnDisposition === value}
+                      onChange={() => onReturnDispositionChange(value)}
+                    />
+                    {value === "resellable" ? a.orders.returnResellable : a.orders.returnDamaged}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          ) : null}
+          <button
+            type="button"
+            disabled={saving || !hasChanges || !canChangeOrderStatus(access, draftStatus)}
+            onClick={onSaveChanges}
+            className={`w-full ${hasChanges ? "admin-btn-primary" : "admin-btn-secondary"}`}
+          >
+            {saving ? a.orders.savingChanges : a.orders.saveChanges}
+          </button>
+        </div>
+        <div className="mt-3 border-t border-line pt-3">
+          <label className="admin-eyebrow">
+            {a.orders.orderDateEdit}
+          </label>
+          <div className="mt-2">
+            <OrderDateEditor order={order} onOrderUpdated={onOrderUpdated} />
+          </div>
+        </div>
+        <div className="mt-3 border-t border-line pt-3">
+          <label className="admin-eyebrow">
+            {a.orders.quantity}
+          </label>
+          <div className="mt-2">
+            <QuantityEditor order={order} onOrderUpdated={onOrderUpdated} />
+          </div>
+        </div>
+        <div className="mt-3 border-t border-line pt-3">
+          <label className="admin-eyebrow">
+            {a.orders.deliveryCost}
+          </label>
+          <div className="mt-2">
+            <DeliveryCostEditor order={order} onOrderUpdated={onOrderUpdated} />
+          </div>
+        </div>
+        <div className="mt-3 border-t border-line pt-3">
+          <OrderAutomationPanel
+            // Reloads after a delivery / collection (payment and delivery state).
+            key={`${order.id}-${order.status}-${order.uncollected === true}-${editVersion}`}
+            orderId={order.id}
+            onPriceSaved={(total) => onOrderUpdated(order.id, { total_price: total })}
+            onResent={() => onOrderUpdated(order.id, { delivery_state: "offered", delivery_agent_id: null, treasury_parties: null })}
+            onLanguageChanged={(language) => onOrderUpdated(order.id, { customer_language: language })}
+          />
+        </div>
+        {canDeleteOrders ? (
+        <div className="mt-3 border-t border-line pt-3">
+          <button
+            type="button"
+            disabled={saving}
+            className="min-h-[44px] w-full rounded-xl border border-transparent bg-[var(--hue-red-bg)] px-4 py-2 text-sm font-semibold text-danger transition hover:brightness-110"
+            onClick={() => onDeleted(order.id)}
+          >
+            {a.orders.delete}
+          </button>
+        </div>
+        ) : null}
+      </section>
+      ) : null}
       {canEditOrder ? (
         <button
           type="button"
@@ -511,11 +664,6 @@ function OrderDetailSections({
             <dt className="text-muted">مندوب التوصيل</dt>
             <dd className="break-words">{order?.treasury_parties?.name ?? "بدون مندوب"}</dd>
           </div>
-          {order?.wa_conversations?.wa_id ? (
-            <div className="flex justify-end">
-              <WaLinkButtons waId={order.wa_conversations.wa_id} call />
-            </div>
-          ) : null}
         </dl>
       </section>
 
@@ -550,17 +698,6 @@ function OrderDetailSections({
                 <div className="flex flex-wrap justify-between gap-2">
                   <dt className="text-muted">{a.orders.productDiscount}</dt>
                   <dd dir="ltr">{formatMoney(toFiniteNumber(product.discount_price), order?.currency ?? "MRU")}</dd>
-                </div>
-              ) : null}
-              {product?.media_url ? (
-                <div className="text-xs text-muted">
-                  {product.media_type === "video"
-                    ? a.orders.mediaVideo
-                    : a.orders.mediaImage}
-                  :{" "}
-                  <span className="break-all font-mono" dir="ltr">
-                    {product.media_url}
-                  </span>
                 </div>
               ) : null}
             </dl>
@@ -598,7 +735,7 @@ function OrderDetailSections({
                 type="button"
                 disabled={Boolean(metaRetrying) || saving}
                 onClick={() => void onMetaRetry("lead")}
-                className="min-h-[44px] rounded-xl border border-line px-3 py-2 text-xs font-semibold disabled:opacity-60"
+                className="admin-btn-secondary !min-h-[36px] !px-3 !text-[13px]"
               >
                 {metaRetrying === "lead" ? a.orders.metaRetrying : a.orders.metaRetryLead}
               </button>
@@ -616,7 +753,7 @@ function OrderDetailSections({
                   type="button"
                   disabled={Boolean(metaRetrying) || saving}
                   onClick={() => void onMetaRetry("purchase")}
-                  className="min-h-[44px] rounded-xl border border-line px-3 py-2 text-xs font-semibold disabled:opacity-60"
+                  className="admin-btn-secondary !min-h-[36px] !px-3 !text-[13px]"
                 >
                   {metaRetrying === "purchase" ? a.orders.metaRetrying : a.orders.metaRetryPurchase}
                 </button>
@@ -635,7 +772,7 @@ function OrderDetailSections({
                   type="button"
                   disabled={Boolean(metaRetrying) || saving}
                   onClick={() => void onMetaRetry("cancel")}
-                  className="min-h-[44px] rounded-xl border border-line px-3 py-2 text-xs font-semibold disabled:opacity-60"
+                  className="admin-btn-secondary !min-h-[36px] !px-3 !text-[13px]"
                 >
                   {metaRetrying === "cancel" ? a.orders.metaRetrying : a.orders.metaRetryCancel}
                 </button>
@@ -650,120 +787,6 @@ function OrderDetailSections({
       {/* 118: hides itself where the invoice does not apply. Reloads when the status or the answer changes. */}
       <OrderInvoicePanel key={`invoice-${order.id}-${order.status}-${order.feedback_status ?? ""}`} orderId={order.id} />
 
-      {canEditStatus ? (
-      <section className="rounded-xl border border-line bg-[var(--card)]/40 p-4">
-        <h3 className="admin-eyebrow">
-          {a.orders.sectionActions}
-        </h3>
-        <div className="mt-3 flex flex-col gap-3">
-          {onCollect && canCollect({ ...order, products: product }) ? (
-            <CollectButton status={order.status} onClick={() => onCollect(order.id)} />
-          ) : null}
-          <select
-            disabled={saving}
-            className="min-h-[44px] w-full max-w-full rounded-xl border border-line bg-canvas px-3 py-2 text-sm disabled:opacity-60"
-            value={draftStatus}
-            onChange={(e) => onDraftStatusChange(e.target.value as OrderStatus)}
-          >
-            {(
-              [
-                "pending",
-                "confirmed",
-                "shipped",
-                "cancelled",
-                "requires_human_intervention",
-                "internal_return",
-              ] as OrderStatus[]
-            ).map((value) => {
-              if (!canChangeOrderStatus(access, value) && value !== order?.status) return null;
-              return (
-                <option key={value} value={value}>
-                  {a.orderStatus[value]}
-                </option>
-              );
-            })}
-          </select>
-          {draftStatus === "internal_return" &&
-          order.status === "shipped" &&
-          order.products?.fulfillment_type !== "affiliate" ? (
-            <fieldset className="rounded-xl bg-fill p-3">
-              <legend className="px-1 text-xs font-semibold text-ink">
-                {a.orders.returnDispositionTitle}
-              </legend>
-              <div className="mt-1 flex flex-col gap-2 text-sm sm:flex-row sm:gap-4">
-                {(["resellable", "damaged"] as const).map((value) => (
-                  <label key={value} className="flex min-h-[40px] items-center gap-2">
-                    <input
-                      type="radio"
-                      name="return-disposition"
-                      value={value}
-                      disabled={saving}
-                      checked={returnDisposition === value}
-                      onChange={() => onReturnDispositionChange(value)}
-                    />
-                    {value === "resellable" ? a.orders.returnResellable : a.orders.returnDamaged}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-          ) : null}
-          <button
-            type="button"
-            disabled={saving || !hasChanges || !canChangeOrderStatus(access, draftStatus)}
-            onClick={onSaveChanges}
-            className="min-h-[44px] w-full rounded-xl border border-line bg-surface px-4 py-2 text-sm font-semibold text-ink transition hover:bg-fill disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {saving ? a.orders.savingChanges : a.orders.saveChanges}
-          </button>
-        </div>
-        <div className="mt-3 border-t border-line pt-3">
-          <label className="text-[11px] font-semibold uppercase tracking-wide text-muted">
-            {a.orders.orderDateEdit}
-          </label>
-          <div className="mt-2">
-            <OrderDateEditor order={order} onOrderUpdated={onOrderUpdated} />
-          </div>
-        </div>
-        <div className="mt-3 border-t border-line pt-3">
-          <label className="text-[11px] font-semibold uppercase tracking-wide text-muted">
-            {a.orders.quantity}
-          </label>
-          <div className="mt-2">
-            <QuantityEditor order={order} onOrderUpdated={onOrderUpdated} />
-          </div>
-        </div>
-        <div className="mt-3 border-t border-line pt-3">
-          <label className="text-[11px] font-semibold uppercase tracking-wide text-muted">
-            {a.orders.deliveryCost}
-          </label>
-          <div className="mt-2">
-            <DeliveryCostEditor order={order} onOrderUpdated={onOrderUpdated} />
-          </div>
-        </div>
-        <div className="mt-3 border-t border-line pt-3">
-          <OrderAutomationPanel
-            // Reloads after a delivery / collection (payment and delivery state).
-            key={`${order.id}-${order.status}-${order.uncollected === true}-${editVersion}`}
-            orderId={order.id}
-            onPriceSaved={(total) => onOrderUpdated(order.id, { total_price: total })}
-            onResent={() => onOrderUpdated(order.id, { delivery_state: "offered", delivery_agent_id: null, treasury_parties: null })}
-            onLanguageChanged={(language) => onOrderUpdated(order.id, { customer_language: language })}
-          />
-        </div>
-        {canDeleteOrders ? (
-        <div className="mt-3 border-t border-line pt-3">
-          <button
-            type="button"
-            disabled={saving}
-            className="min-h-[44px] w-full rounded-xl border border-transparent bg-[var(--hue-red-bg)] px-4 py-2 text-sm font-semibold text-danger transition hover:brightness-110"
-            onClick={() => onDeleted(order.id)}
-          >
-            {a.orders.delete}
-          </button>
-        </div>
-        ) : null}
-      </section>
-      ) : null}
     </div>
   );
 }
