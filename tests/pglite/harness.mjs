@@ -80,6 +80,20 @@ export async function freshDb({ before, beforeEach } = {}) {
   return db;
 }
 
+/**
+ * Owner-only functions (116) need an active owner profile. Since 130 a new
+ * auth user starts as an inactive staff profile, so tests promote one here.
+ */
+export const OWNER_ID = "00000000-0000-4000-8000-0000000000aa";
+export async function ensureOwner(db, id = OWNER_ID) {
+  await db.query(
+    `insert into auth.users (id, email, raw_user_meta_data) values ($1, $2, '{}') on conflict (id) do nothing`,
+    [id, `owner-${id.slice(-4)}@example.test`],
+  );
+  await db.query(`update public.profiles set role = 'owner', permissions = '[]'::jsonb, is_active = true where id = $1`, [id]);
+  return id;
+}
+
 /** Inserts a product with the columns production requires; returns its id. */
 export async function insertProduct(db, { slug, iso, fulfillment = "owned", currency, price = 100, costPrice = null }) {
   const cur = currency ?? (fulfillment === "owned" ? "MRU" : iso === "KW" ? "KWD" : "SAR");

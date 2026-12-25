@@ -32,6 +32,7 @@ test("parse: valid values kept in canonical order, junk ignored", () => {
     productId: PRODUCT,
     source: "manual",
     delivery: null,
+    feedback: null,
     q: "ahmed",
   });
   assert.deepEqual(parseOrderListFilters({ older: "45", product: "x", source: "web", from: "2026-13-45", delivery: "lost" }), EMPTY_ORDER_FILTERS);

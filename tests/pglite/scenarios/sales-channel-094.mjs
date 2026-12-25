@@ -6,7 +6,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { createReporter, ensureCountry, freshDb, insertProduct, readMigration, scalar } from "../harness.mjs";
+import { createReporter, ensureCountry, ensureOwner, freshDb, insertProduct, OWNER_ID, readMigration, scalar } from "../harness.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const DOWN = fs.readFileSync(path.resolve(here, "../../../supabase/rollbacks/094_product_sales_channel.down.sql"), "utf8");
@@ -51,6 +51,7 @@ async function snapshot(db) {
 export default async function run() {
   const r = createReporter("094 — sales channel (landing page / WhatsApp)");
   const db = await freshDb({ before: "094" });
+  await ensureOwner(db);
   await ensureCountry(db, "SA", "SAR");
   const complete = await insertProduct(db, { slug: "c-complete", iso: "MR", price: 1500, costPrice: 600 });
   await fillLanding(db, complete);
@@ -128,9 +129,9 @@ export default async function run() {
   });
 
   // --- (d) A WhatsApp product sells end to end ----------------------------
-  await db.query(`select public.inventory_go_live(${MR}, $1::jsonb)`, [JSON.stringify([{ product_id: owned, quantity: 5 }])]);
+  await db.query(`select public.inventory_go_live(${MR}, $1::jsonb, p_user => '${OWNER_ID}')`, [JSON.stringify([{ product_id: owned, quantity: 5 }])]);
   await db.query(
-    `select public.treasury_go_live(${MR}, current_date, $1::jsonb, 'Agent', null, '[]'::jsonb)`,
+    `select public.treasury_go_live(${MR}, current_date, $1::jsonb, 'Agent', null, '[]'::jsonb, p_user => '${OWNER_ID}')`,
     [JSON.stringify([{ name: "Cash", type: "cash", opening_balance: 0 }])],
   );
   const agent = String(await scalar(db, `select id from public.treasury_parties where name = 'Agent'`));

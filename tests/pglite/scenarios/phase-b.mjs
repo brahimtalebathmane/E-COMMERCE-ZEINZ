@@ -1,6 +1,6 @@
 // Phase B (071/072): inventory ledger, order → stock sync, go-live rules,
 // restocks, adjustments, compare-and-set status changes.
-import { createReporter, freshDb, insertProduct, readMigration, scalar } from "../harness.mjs";
+import { createReporter, ensureOwner, freshDb, insertProduct, OWNER_ID, readMigration, scalar } from "../harness.mjs";
 
 const MR = `(select id from public.countries where iso_code = 'MR')`;
 const SA = `(select id from public.countries where iso_code = 'SA')`;
@@ -32,6 +32,7 @@ const orderMoves = (db, orderId) =>
 export default async function run() {
   const r = createReporter("Phase B — inventory");
   const db = await freshDb();
+  await ensureOwner(db);
 
   const p1 = await insertProduct(db, { slug: "mr-1", iso: "MR", costPrice: 400 });
   const p2 = await insertProduct(db, { slug: "mr-2", iso: "MR", costPrice: 50 });
@@ -49,15 +50,15 @@ export default async function run() {
     db.query(`select public.create_stock_purchase(${MR}, 's', current_date, 0, null, $1::jsonb)`,
       [JSON.stringify([{ product_id: p1, quantity: 1, unit_cost: 1 }])]), "inventory_not_live");
   await r.fails("go-live refused for Saudi Arabia", () =>
-    db.query(`select public.inventory_go_live(${SA}, '[]'::jsonb)`), "local-operations");
+    db.query(`select public.inventory_go_live(${SA}, '[]'::jsonb, p_user => '${OWNER_ID}')`), "local-operations");
 
   // --- Go-live with the opening count -----------------------------------
   await r.ok("go-live records the opening count", async () => {
-    await db.query(`select public.inventory_go_live(${MR}, $1::jsonb)`,
+    await db.query(`select public.inventory_go_live(${MR}, $1::jsonb, p_user => '${OWNER_ID}')`,
       [JSON.stringify([{ product_id: p1, quantity: 10 }, { product_id: p2, quantity: 5 }])]);
     return r.equal([await onHand(db, p1), await onHand(db, p2)], [10, 5]);
   });
-  await r.fails("go-live only once", () => db.query(`select public.inventory_go_live(${MR}, '[]'::jsonb)`), "inventory_already_live");
+  await r.fails("go-live only once", () => db.query(`select public.inventory_go_live(${MR}, '[]'::jsonb, p_user => '${OWNER_ID}')`), "inventory_already_live");
   await r.fails("go-live date cannot be changed", () =>
     db.exec(`update public.inventory_settings set go_live_at = now() - interval '1 day'`), "cannot be changed");
 
@@ -153,11 +154,11 @@ export default async function run() {
 
   // --- Manual adjustments -------------------------------------------------
   await r.fails("adjustment needs a reason", () =>
-    db.query(`select public.record_inventory_adjustment(${MR}, $1, -1, 'adjustment', '  ')`, [p1]), "reason");
+    db.query(`select public.record_inventory_adjustment(${MR}, $1, -1, 'adjustment', '  ', p_user => '${OWNER_ID}')`, [p1]), "reason");
   await r.fails("damage must remove stock", () =>
-    db.query(`select public.record_inventory_adjustment(${MR}, $1, 2, 'damage', 'broken')`, [p1]), "negative");
+    db.query(`select public.record_inventory_adjustment(${MR}, $1, 2, 'damage', 'broken', p_user => '${OWNER_ID}')`, [p1]), "negative");
   await r.ok("adjustment with a reason", async () => {
-    await db.query(`select public.record_inventory_adjustment(${MR}, $1, -2, 'damage', 'broken in storage')`, [p1]);
+    await db.query(`select public.record_inventory_adjustment(${MR}, $1, -2, 'damage', 'broken in storage', p_user => '${OWNER_ID}')`, [p1]);
     return r.equal(await onHand(db, p1), 17);
   });
   await r.fails("low-stock threshold can't be negative", () =>

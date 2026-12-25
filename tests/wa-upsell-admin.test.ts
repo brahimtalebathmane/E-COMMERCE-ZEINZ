@@ -15,7 +15,8 @@ test("upsell offer validation: trims, dedupes triggers, checks product and price
   assert.equal((validateUpsellOffer({ ...base, specialPrice: "" }, sellable) as { special_price: null }).special_price, null);
   assert.equal(typeof validateUpsellOffer({ ...base, specialPrice: "-1" }, sellable), "string");
   assert.equal(typeof validateUpsellOffer({ ...base, triggerProductIds: [] }, sellable), "string");
-  assert.equal(typeof validateUpsellOffer({ ...base, triggerProductIds: [B] }, sellable), "string");
+  // 117: the offered product may trigger its own offer ("one more piece").
+  assert.deepEqual((validateUpsellOffer({ ...base, triggerProductIds: [B] }, sellable) as { trigger_product_ids: string[] }).trigger_product_ids, [B]);
   assert.equal(typeof validateUpsellOffer(base, new Set([A])), "string");
   assert.equal(typeof validateUpsellOffer({ ...base, imageUrl: "http://x" }, sellable), "string");
 });

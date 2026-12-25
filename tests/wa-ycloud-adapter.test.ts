@@ -436,7 +436,7 @@ test("a tapped template button carries its payload", () => {
   assert.equal(t.buttonPayload, null);
 });
 
-test("a closed 24h window, a rate limit and a network error map to clear failures", async () => {
+test("a closed 24h window, a rate limit and a network error map to clear failures (network: not retried)", async () => {
   const { p } = provider([
     okJson({ error: { status: 400, code: "WHATSAPP_ERROR", message: "x", whatsappApiError: { code: 131047, message: "Re-engagement message" } } }, 400),
     okJson({ error: { status: 429, code: "TOO_MANY_REQUESTS", message: "slow down" } }, 429),
@@ -449,7 +449,9 @@ test("a closed 24h window, a rate limit and a network error map to clear failure
   assert.equal(limited.ok, false);
   assert.equal(!limited.ok && limited.retryable, true);
   const network = await p.sendText(to, "c");
-  assert.equal(!network.ok && network.retryable, true);
+  // A network error is ambiguous (the message may have gone out), so it is never retried: no duplicate sends.
+  assert.equal(network.ok, false);
+  assert.equal(!network.ok && network.retryable, false);
   const failed = await p.sendText(to, "d");
   assert.equal(!failed.ok && failed.errorCode, "131026");
 });

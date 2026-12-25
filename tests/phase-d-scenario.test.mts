@@ -5,7 +5,7 @@
 import { before, test } from "node:test";
 import assert from "node:assert/strict";
 
-import { freshDb, insertProduct, scalar } from "./pglite/harness.mjs";
+import { ensureOwner, freshDb, insertProduct, OWNER_ID, scalar } from "./pglite/harness.mjs";
 import { buildProductProfitRows, sumProfitTotals, type ProfitOrderInput } from "../src/lib/analytics/profit.ts";
 import {
   bucketCash,
@@ -46,6 +46,7 @@ const balanceSum = async () =>
 
 before(async () => {
   db = await freshDb();
+  await ensureOwner(db);
   today = String(await scalar(db, `select public.treasury_today()::text`));
   const p1 = await insertProduct(db, { slug: "mr-a", iso: "MR", costPrice: 400 });
   const p2 = await insertProduct(db, { slug: "mr-b", iso: "MR" }); // no cost price
@@ -53,7 +54,7 @@ before(async () => {
   ids.p2 = p2;
 
   await db.query(
-    `select public.treasury_go_live(${MR}, current_date, $1::jsonb, 'Ahmed', null, '[]'::jsonb)`,
+    `select public.treasury_go_live(${MR}, current_date, $1::jsonb, 'Ahmed', null, '[]'::jsonb, p_user => '${OWNER_ID}')`,
     [JSON.stringify([{ name: "Cash", type: "cash", opening_balance: 10000 }, { name: "Bankily", type: "mobile_wallet" }])],
   );
   const agent = String(await scalar(db, `select id from public.treasury_parties where name = 'Ahmed'`));
@@ -89,9 +90,9 @@ before(async () => {
   await add(bankily, "stock_purchases", 1500);
   await db.query(`select public.treasury_transfer(${MR}, $1, $2, 2000, current_date, null)`, [cash, bankily]);
   const mistake = await add(cash, "daily_expenses", 200);
-  await db.query(`select public.treasury_reverse($1, 'typed twice')`, [mistake]);
+  await db.query(`select public.treasury_reverse($1, 'typed twice', p_user => '${OWNER_ID}')`, [mistake]);
   const cashBalance = Number(await scalar(db, `select balance from public.treasury_account_balances where name = 'Cash'`));
-  await db.query(`select public.treasury_cash_count($1, $2, 'found 50')`, [cash, cashBalance + 50]);
+  await db.query(`select public.treasury_cash_count($1, $2, 'found 50', p_user => '${OWNER_ID}')`, [cash, cashBalance + 50]);
 
   await db.query(`insert into public.product_ad_spend_daily (product_id, date, amount) values ($1, current_date, 500)`, [p1]);
 });

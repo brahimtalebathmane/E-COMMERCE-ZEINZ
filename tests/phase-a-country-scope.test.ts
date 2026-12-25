@@ -114,7 +114,8 @@ test("fetchAllRows: reads past 1000 rows and orders by every given column", asyn
   const keys = new Set(result.rows.map((r) => `${r.product_id}|${r.date}`));
   assert.equal(keys.size, 1200, "no row may appear on two pages");
   assert.deepEqual(table.calls[0], ["date", "product_id"]);
-  assert.equal(table.calls.length, 2);
+  // Page 0 alone, then the next pages three at a time (PARALLEL_PAGES): 1 + 3 reads, the last two empty.
+  assert.equal(table.calls.length, 4);
 });
 
 test("fetchAllRows: a single column still works", async () => {

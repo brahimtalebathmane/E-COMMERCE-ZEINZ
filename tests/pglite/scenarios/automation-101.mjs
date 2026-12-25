@@ -2,7 +2,7 @@
 import path from "node:path";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
-import { createReporter, freshDb, insertProduct, readMigration, scalar } from "../harness.mjs";
+import { createReporter, ensureOwner, freshDb, insertProduct, OWNER_ID, readMigration, scalar } from "../harness.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ROLLBACK = path.resolve(here, "../../../supabase/rollbacks/101_automation_daily_report.down.sql");
@@ -10,9 +10,10 @@ const ROLLBACK = path.resolve(here, "../../../supabase/rollbacks/101_automation_
 export default async function run() {
   const r = createReporter("101 — daily report");
   const db = await freshDb();
+  await ensureOwner(db);
   const product = await insertProduct(db, { slug: "rep-101", iso: "MR", price: 1500 });
   const country = await scalar(db, `select country_id from public.products where id = $1`, [product]);
-  await db.query(`select public.treasury_go_live($1, current_date, '[{"name":"Cash","type":"cash"}]'::jsonb, 'Default', null, '[]'::jsonb)`, [country]);
+  await db.query(`select public.treasury_go_live($1, current_date, '[{"name":"Cash","type":"cash"}]'::jsonb, 'Default', null, '[]'::jsonb, p_user => '${OWNER_ID}')`, [country]);
   const agent = await scalar(db, `insert into public.treasury_parties (country_id, name, type, default_delivery_fee) values ($1, 'Ali', 'delivery_agent', 150) returning id`, [country]);
   const order = async (unit = 1500) =>
     scalar(db, `insert into public.orders (product_id, country_id, currency, customer_name, phone, total_price, unit_price, quantity, status, source, manual_sale_channel)

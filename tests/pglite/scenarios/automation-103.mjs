@@ -4,7 +4,7 @@
 import path from "node:path";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
-import { createReporter, freshDb, insertProduct, scalar } from "../harness.mjs";
+import { createReporter, ensureOwner, freshDb, insertProduct, OWNER_ID, scalar } from "../harness.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ROLLBACK = path.resolve(here, "../../../supabase/rollbacks/103_automation_fixes_agents_postpone_cancel.down.sql");
@@ -12,9 +12,10 @@ const ROLLBACK = path.resolve(here, "../../../supabase/rollbacks/103_automation_
 export default async function run() {
   const r = createReporter("103 — agents (codes, links, limit), postponement, cancel note, customer cancel");
   const db = await freshDb();
+  await ensureOwner(db);
   const product = await insertProduct(db, { slug: "auto-103", iso: "MR", price: 1300 });
   const country = await scalar(db, `select country_id from public.products where id = $1`, [product]);
-  await db.query(`select public.treasury_go_live($1, current_date, '[{"name":"Cash","type":"cash"}]'::jsonb, 'Default', null, '[]'::jsonb)`, [country]);
+  await db.query(`select public.treasury_go_live($1, current_date, '[{"name":"Cash","type":"cash"}]'::jsonb, 'Default', null, '[]'::jsonb, p_user => '${OWNER_ID}')`, [country]);
   const agent = async (name, phone) =>
     scalar(db, `insert into public.treasury_parties (country_id, name, type, whatsapp_phone, default_delivery_fee, dispatch_enabled, is_available, available_since)
                 values ($1, $2, 'delivery_agent', $3, 150, true, true, now()) returning id`, [country, name, phone]);

@@ -1,6 +1,6 @@
 // Phase C (073/074): treasury — go-live, delivery-agent settlements, transfers,
 // reversals, cash count, stock purchase payment, append-only ledger.
-import { createReporter, freshDb, insertProduct, readMigration, scalar } from "../harness.mjs";
+import { createReporter, ensureOwner, freshDb, insertProduct, OWNER_ID, readMigration, scalar } from "../harness.mjs";
 
 const MR = `(select id from public.countries where iso_code = 'MR')`;
 const SA = `(select id from public.countries where iso_code = 'SA')`;
@@ -34,6 +34,7 @@ async function settle(db, { agent, account, sales = [], returns = [], keepFees =
 export default async function run() {
   const r = createReporter("Phase C — treasury");
   const db = await freshDb();
+  await ensureOwner(db);
   const p1 = await insertProduct(db, { slug: "mr-1", iso: "MR", costPrice: 400 });
   const aff = await insertProduct(db, { slug: "sa-1", iso: "SA", fulfillment: "affiliate" });
 
@@ -57,7 +58,7 @@ export default async function run() {
   // --- Go-live ---------------------------------------------------------------
   await r.ok("go-live: accounts with opening balances, default agent, carried-over order", async () => {
     await db.query(
-      `select public.treasury_go_live(${MR}, current_date, $1::jsonb, 'Ahmed', '+22233333333', $2::jsonb)`,
+      `select public.treasury_go_live(${MR}, current_date, $1::jsonb, 'Ahmed', '+22233333333', $2::jsonb, p_user => '${OWNER_ID}')`,
       [JSON.stringify([{ name: "Cash", type: "cash", opening_balance: 1000 }, { name: "Bankily", type: "mobile_wallet", opening_balance: 0 }]),
        JSON.stringify([oldUnpaid])],
     );
@@ -67,7 +68,7 @@ export default async function run() {
   const cash = await accountId(db, "Cash");
   const bankily = await accountId(db, "Bankily");
   await r.fails("go-live only once", () =>
-    db.query(`select public.treasury_go_live(${MR}, current_date, '[{"name":"X","type":"cash"}]'::jsonb, 'B', null, '[]'::jsonb)`),
+    db.query(`select public.treasury_go_live(${MR}, current_date, '[{"name":"X","type":"cash"}]'::jsonb, 'B', null, '[]'::jsonb, p_user => '${OWNER_ID}')`),
     "treasury_already_live");
   await r.fails("no treasury for Saudi Arabia", () =>
     db.query(`insert into public.treasury_accounts (country_id, name, type) values (${SA}, 'x', 'cash')`), "local_only");
@@ -151,17 +152,17 @@ export default async function run() {
     r.equal(await scalar(db, `select counted_in_profit_by from public.treasury_categories where system_key = 'transfer'`), "none"));
   const leg = await scalar(db, `select id from public.treasury_transactions where transfer_group_id = $1 limit 1`, [group]);
   await r.ok("reversing a transfer reverses both legs", async () => {
-    const n = await scalar(db, `select public.treasury_reverse($1, 'typed wrong account')`, [leg]);
+    const n = await scalar(db, `select public.treasury_reverse($1, 'typed wrong account', p_user => '${OWNER_ID}')`, [leg]);
     return r.equal([n, await balance(db, "Cash"), await balance(db, "Bankily")], [2, 1520, 530]);
   });
-  await r.fails("a transaction is reversed only once", () => db.query(`select public.treasury_reverse($1, 'again')`, [leg]), "already reversed");
+  await r.fails("a transaction is reversed only once", () => db.query(`select public.treasury_reverse($1, 'again', p_user => '${OWNER_ID}')`, [leg]), "already reversed");
   await r.fails("a reversal cannot be reversed", async () => {
     const rev = await scalar(db, `select id from public.treasury_transactions where reverses_id = $1`, [leg]);
-    await db.query(`select public.treasury_reverse($1, 'x')`, [rev]);
+    await db.query(`select public.treasury_reverse($1, 'x', p_user => '${OWNER_ID}')`, [rev]);
   }, "cannot be reversed");
   await r.fails("settlement entries are corrected by voiding, not reversing", async () => {
     const t = await scalar(db, `select id from public.treasury_transactions where settlement_id = $1 limit 1`, [settlementId]);
-    await db.query(`select public.treasury_reverse($1, 'x')`, [t]);
+    await db.query(`select public.treasury_reverse($1, 'x', p_user => '${OWNER_ID}')`, [t]);
   }, "voiding the settlement");
 
   // --- Quick add ---------------------------------------------------------------
@@ -179,14 +180,14 @@ export default async function run() {
 
   // --- Cash count ---------------------------------------------------------------
   await r.fails("a cash count difference needs a reason", () =>
-    db.query(`select public.treasury_cash_count($1, 1300, null)`, [cash]), "reason");
+    db.query(`select public.treasury_cash_count($1, 1300, null, p_user => '${OWNER_ID}')`, [cash]), "reason");
   await r.ok("cash count records the difference as an adjustment", async () => {
-    const diff = await scalar(db, `select public.treasury_cash_count($1, 1300, 'counted the box')`, [cash]);
+    const diff = await scalar(db, `select public.treasury_cash_count($1, 1300, 'counted the box', p_user => '${OWNER_ID}')`, [cash]);
     return r.equal([Number(diff), await balance(db, "Cash")], [-20, 1300]);
   });
 
   // --- Stock purchase paid from the treasury ------------------------------------
-  await db.query(`select public.inventory_go_live(${MR}, $1::jsonb)`, [JSON.stringify([{ product_id: p1, quantity: 5 }])]);
+  await db.query(`select public.inventory_go_live(${MR}, $1::jsonb, p_user => '${OWNER_ID}')`, [JSON.stringify([{ product_id: p1, quantity: 5 }])]);
   const purchase = await scalar(db,
     `select public.create_stock_purchase(${MR}, 'Supplier', current_date, 50, null, $1::jsonb)`,
     [JSON.stringify([{ product_id: p1, quantity: 2, unit_cost: 100 }])]);
@@ -202,7 +203,7 @@ export default async function run() {
   await ship(db, f);
   const wrong = await settle(db, { agent, account: cash, sales: [{ order_id: f }], received: 360 });
   await r.ok("voiding a settlement reverses it and frees the order", async () => {
-    await db.query(`select public.treasury_void_settlement($1, 'ticked the wrong order')`, [wrong]);
+    await db.query(`select public.treasury_void_settlement($1, 'ticked the wrong order', p_user => '${OWNER_ID}')`, [wrong]);
     const listed = Number(await scalar(db, `select count(*) from public.treasury_unsettled_orders where order_id = $1`, [f]));
     return r.equal([listed, await balance(db, "Cash")], [1, 1050]);
   });

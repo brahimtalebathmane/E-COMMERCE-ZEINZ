@@ -881,12 +881,16 @@ test("typing: shown before the debounce when the bot will answer; never for a ga
   assert.deepEqual(typed, []);
 });
 
-test("upsell choice: most specific, then latest; never the ordered product or one the bot cannot sell", () => {
+test("upsell choice: most specific, then latest; the ordered product only for a 1-piece order (117); never one the bot cannot sell", () => {
   const p = (id: string) => ({ id, name_ar: id, name_fr: null, price: 100, old_price: null, currency: "MRU", description: null, bot_notes: null, image_url: null, sort: 0 });
   const o = (id: string, offer: string, triggers: string[], at: string) => ({ id, image_url: null, message: "m", offer_product_id: offer, special_price: null, trigger_product_ids: triggers, updated_at: at });
   const products = [p("A"), p("B"), p("C")];
   const offers = [o("wide", "B", ["A", "C"], "2026-11-28T10:00:00Z"), o("narrow", "C", ["A"], "2026-11-01T10:00:00Z"), o("self", "A", ["A"], "2026-11-28T11:00:00Z"), o("gone", "Z", ["A"], "2026-11-28T12:00:00Z")];
-  assert.equal(pickUpsell(offers, "A", products)?.id, "narrow");
+  // 117: a same-product offer is allowed on a 1-piece order, and «self» is the latest of the most specific.
+  assert.equal(pickUpsell(offers, "A", products)?.id, "self");
+  // Two pieces or more: no same-product offer, so the next most specific one.
+  assert.equal(pickUpsell(offers, "A", products, 2)?.id, "narrow");
+  assert.equal(pickUpsell([offers[2], offers[3]], "A", products, 2), null, "only the same product and an unsellable one");
   assert.equal(pickUpsell([offers[0], o("wide2", "C", ["A", "B"], "2026-11-28T11:00:00Z")], "A", products)?.id, "wide2");
   assert.equal(pickUpsell(offers, "B", products), null);
   assert.match(upsellText("أضف حزاماً", 400, 500, "ar"), /أضف حزاماً\n\n💰 \*400 أوقية\* بدل 500 أوقية\n🚚 التوصيل مجاني مع طلبك/);

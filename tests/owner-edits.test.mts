@@ -4,7 +4,7 @@
 import { before, test } from "node:test";
 import assert from "node:assert/strict";
 
-import { freshDb, insertProduct, scalar } from "./pglite/harness.mjs";
+import { ensureOwner, freshDb, insertProduct, scalar } from "./pglite/harness.mjs";
 import { saleMismatches } from "../src/lib/treasury/reconciliation.ts";
 
 type Db = Awaited<ReturnType<typeof freshDb>>;
@@ -36,10 +36,11 @@ const change = (id: string, from: string, to: string) => db.query(`select public
 before(async () => {
   db = await freshDb();
   await db.query(`insert into auth.users (id, email, raw_user_meta_data) values ($1, 'owner@x', '{}'), ($2, 'staff@x', '{"role":"staff"}')`, [OWNER, STAFF]);
+  await ensureOwner(db, OWNER);
   ids.p1 = await insertProduct(db, { slug: "e-1", iso: "MR", costPrice: 100 });
   ids.p2 = await insertProduct(db, { slug: "e-2", iso: "MR", costPrice: 50 });
-  await db.query(`select public.inventory_go_live(${MR}, $1::jsonb)`, [JSON.stringify([{ product_id: ids.p1, quantity: 10 }])]);
-  await db.query(`select public.treasury_go_live(${MR}, current_date, $1::jsonb, 'Ahmed', null, '[]'::jsonb)`, [
+  await db.query(`select public.inventory_go_live(${MR}, $1::jsonb, p_user => '${OWNER}')`, [JSON.stringify([{ product_id: ids.p1, quantity: 10 }])]);
+  await db.query(`select public.treasury_go_live(${MR}, current_date, $1::jsonb, 'Ahmed', null, '[]'::jsonb, p_user => '${OWNER}')`, [
     JSON.stringify([{ name: "Cash", type: "cash", opening_balance: 1000 }, { name: "Bank", type: "bank" }]),
   ]);
   ids.cash = String(await scalar(db, `select id from public.treasury_accounts where name = 'Cash'`));

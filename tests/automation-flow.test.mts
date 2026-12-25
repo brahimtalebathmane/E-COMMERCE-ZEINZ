@@ -16,7 +16,7 @@
 import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import type Anthropic from "@anthropic-ai/sdk";
-import { freshDb, insertProduct } from "./pglite/harness.mjs";
+import { ensureOwner, freshDb, insertProduct, OWNER_ID } from "./pglite/harness.mjs";
 import { pgliteSupabase } from "./support/pglite-supabase.mts";
 import { createBotStore, type BotDb } from "../supabase/functions/_shared/bot/store.ts";
 import { runBot, type BotDeps } from "../supabase/functions/_shared/bot/engine.ts";
@@ -173,12 +173,13 @@ const agentSays = async (phone: string, body: string, payload: string | null = n
 
 before(async () => {
   db = await freshDb();
+  await ensureOwner(db);
   productId = await insertProduct(db, { slug: "watch-auto", iso: "MR", price: 1500 });
   await db.query(`update public.products set bot_enabled = true, discount_price = 1200 where id = $1`, [productId]);
   // A shop rule with the «no discount» line the negotiation patch replaces (read once: rules are cached 60 s).
   await db.query(`insert into public.bot_rules (title, content) values ('الأسعار', '- لا تعطِ أي تخفيض أبداً، ولا تذكر سعراً سابقاً')`);
   country = (await one<{ c: string }>(`select country_id as c from public.products where id = $1`, [productId])).c;
-  await db.query(`select public.treasury_go_live($1, current_date, '[{"name":"Bankily","type":"mobile_wallet"}]'::jsonb, 'Default', null, '[]'::jsonb)`, [country]);
+  await db.query(`select public.treasury_go_live($1, current_date, '[{"name":"Bankily","type":"mobile_wallet"}]'::jsonb, 'Default', null, '[]'::jsonb, p_user => '${OWNER_ID}')`, [country]);
   const agent = async (name: string, phone: string) =>
     (await one<{ id: string }>(
       `insert into public.treasury_parties (country_id, name, type, whatsapp_phone, default_delivery_fee, dispatch_enabled) values ($1, $2, 'delivery_agent', $3, 150, true) returning id`,

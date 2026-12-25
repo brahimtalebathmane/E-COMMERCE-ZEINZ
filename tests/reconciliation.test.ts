@@ -127,6 +127,26 @@ test("splitRevenue: settled / with agents / outside the treasury", () => {
     settled: { count: 1, amount: 1000 },
     withAgents: { count: 1, amount: 700 },
     outside: { count: 1, amount: 300 },
+    interiorAwaiting: { count: 0, amount: 0 },
+  });
+});
+
+test("splitRevenue: interior orders whose payment waits for confirmation get their own bucket (119)", () => {
+  const split = splitRevenue(
+    [
+      { id: "a", totalPrice: 1000 },
+      { id: "d", totalPrice: 450 },
+      { id: "c", totalPrice: 300 },
+    ],
+    new Set(["a"]),
+    new Set(),
+    new Set(["d"]),
+  );
+  assert.deepEqual(split, {
+    settled: { count: 1, amount: 1000 },
+    withAgents: { count: 0, amount: 0 },
+    outside: { count: 1, amount: 300 },
+    interiorAwaiting: { count: 1, amount: 450 },
   });
 });
 
