@@ -37,7 +37,7 @@ import {
   previousMonth,
   type Period,
 } from "@/lib/analytics/period";
-import { AdminBadge, AdminPageHeader, KPI_ACCENT } from "@/components/admin/ui";
+import { AdminBadge, KPI_ACCENT } from "@/components/admin/ui";
 import type { AnalyticsData } from "./data";
 import { isUnattributedSignificant, type UnattributedDay } from "@/lib/analytics/unattributed-spend";
 import { monthLabel } from "./PeriodFilterBar";
@@ -248,8 +248,7 @@ export function AnalyticsView({
   }
 
   return (
-    <div className="space-y-8">
-      <AdminPageHeader title={a.analytics.title} subtitle={a.analytics.subtitle} />
+    <div className="space-y-6">
 
       <section className="admin-card p-4 sm:p-5">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -362,7 +361,7 @@ export function AnalyticsView({
               return (
                 <div
                   key={row.productId}
-                  className={`p-4 sm:p-5 ${missingCost ? "bg-amber-400/5" : ""}`}
+                  className={`p-4 sm:p-5 ${missingCost ? "bg-[var(--hue-amber-bg)]" : ""}`}
                 >
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0">
@@ -381,7 +380,7 @@ export function AnalyticsView({
                         ) : null}
                         {row.internalReturns > 0 ? (
                           <span
-                            className="inline-flex items-center rounded-full border border-slate-400/30 bg-slate-400/10 px-2 py-0.5 text-[10px] font-semibold text-slate-300"
+                            className="inline-flex items-center rounded-full bg-fill px-2 py-0.5 text-[11px] font-semibold text-muted"
                             title={a.analytics.returnsNote}
                           >
                             {a.analytics.colReturns}: {row.internalReturns}
@@ -599,8 +598,8 @@ function SummaryTile({
 }) {
   return (
     <div className="admin-card p-4">
-      <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">{label}</p>
-      <p className={`mt-2 truncate text-base font-bold ${tone ?? "text-ink"}`}>{value}</p>
+      <p className="admin-eyebrow">{label}</p>
+      <p className={`mt-2 truncate text-lg font-bold tabular-nums tracking-tight ${tone ?? "text-ink"}`}>{value}</p>
       {sub ? (
         <p className={`mt-0.5 text-xs tabular-nums ${tone ?? "text-muted"}`} dir="ltr">
           {sub}
@@ -882,17 +881,14 @@ function CombinedTrendChart({
             </label>
           ) : null}
           {showGranularityToggle ? (
-            <div className="inline-flex overflow-hidden rounded-lg border border-line">
+            <div className="inline-flex gap-1 rounded-xl bg-fill p-1">
               {(["daily", "weekly"] as Granularity[]).map((g) => (
                 <button
                   key={g}
                   type="button"
                   onClick={() => onGranularityChange(g)}
-                  className={`px-3 py-1.5 text-xs font-semibold transition ${
-                    granularity === g
-                      ? "bg-brand text-white"
-                      : "bg-transparent text-muted hover:text-ink"
-                  }`}
+                  data-active={granularity === g ? "true" : undefined}
+                  className="admin-segment !min-h-[32px] !px-3 !text-[13px]"
                 >
                   {g === "daily" ? a.analytics.granularityDaily : a.analytics.granularityWeekly}
                 </button>

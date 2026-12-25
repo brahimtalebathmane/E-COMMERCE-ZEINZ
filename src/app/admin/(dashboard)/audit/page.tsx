@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { adminAr as a } from "@/locales/admin-ar";
-import { AdminBadge, AdminCard, AdminPageHeader } from "@/components/admin/ui";
+import { AdminBadge, AdminCard, AdminEmptyState, AdminPageHeader } from "@/components/admin/ui";
 import { assertOwnerUser } from "@/lib/auth/admin";
 import { createServiceClient } from "@/lib/supabase/service";
-import { formatDateTimeAr } from "@/lib/format-date";
+import { formatDateAr, formatDateTimeAr } from "@/lib/format-date";
 import { auditChanges } from "@/lib/owner-edits/patch";
 import { enforceAdminRoute } from "@/lib/auth/route-guard";
 
@@ -53,12 +53,41 @@ export default async function OwnerAuditPage({
     for (const p of profiles ?? []) names.set(String(p.id), String(p.display_name || p.email || ""));
   }
 
+  const chipHref = (e: string) => {
+    const q = new URLSearchParams();
+    if (from) q.set("from", from);
+    if (to) q.set("to", to);
+    if (e) q.set("entity", e);
+    const qs = q.toString();
+    return qs ? `/admin/audit?${qs}` : "/admin/audit";
+  };
+
+  // Group rows by day so a long log reads as a timeline.
+  const groups: { day: string; label: string; items: typeof rows }[] = [];
+  for (const r of rows) {
+    const day = String(r.created_at).slice(0, 10);
+    const last = groups[groups.length - 1];
+    if (last && last.day === day) last.items.push(r);
+    else groups.push({ day, label: formatDateAr(String(r.created_at)), items: [r] });
+  }
+
   return (
     <div className="space-y-5">
       <AdminPageHeader title={t.auditTitle} subtitle={t.auditSubtitle} />
 
+      <nav className="admin-chip-strip" aria-label={t.auditEntity}>
+        <Link href={chipHref("")} className="admin-chip" data-active={entity === "" ? "true" : undefined}>
+          {t.auditAll}
+        </Link>
+        {ENTITIES.map((e) => (
+          <Link key={e} href={chipHref(e)} className="admin-chip" data-active={entity === e ? "true" : undefined}>
+            {t.auditEntities[e]}
+          </Link>
+        ))}
+      </nav>
+
       <AdminCard>
-        <form method="get" className="grid gap-3 sm:grid-cols-4 sm:items-end">
+        <form method="get" className="grid grid-cols-2 gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
           <label className="block space-y-1.5">
             <span className="text-xs font-semibold">{t.auditFrom}</span>
             <input type="date" name="from" defaultValue={from} dir="ltr" className="admin-input" />
@@ -67,18 +96,8 @@ export default async function OwnerAuditPage({
             <span className="text-xs font-semibold">{t.auditTo}</span>
             <input type="date" name="to" defaultValue={to} dir="ltr" className="admin-input" />
           </label>
-          <label className="block space-y-1.5">
-            <span className="text-xs font-semibold">{t.auditEntity}</span>
-            <select name="entity" defaultValue={entity} className="admin-input">
-              <option value="">{t.auditAll}</option>
-              {ENTITIES.map((e) => (
-                <option key={e} value={e}>
-                  {t.auditEntities[e]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className="flex gap-2">
+          {entity ? <input type="hidden" name="entity" value={entity} /> : null}
+          <div className="col-span-2 flex gap-2 sm:col-span-1">
             <button type="submit" className="admin-btn-primary flex-1">
               {t.auditApply}
             </button>
@@ -93,10 +112,16 @@ export default async function OwnerAuditPage({
       {(data?.length ?? 0) > LIMIT ? <p className="admin-alert-warn">{t.auditTruncated}</p> : null}
 
       {rows.length === 0 ? (
-        <p className="text-[15px] text-muted">{t.auditEmpty}</p>
+        <AdminEmptyState title={t.auditEmpty} />
       ) : (
+        <div className="space-y-6">
+          {groups.map((g) => (
+            <section key={g.day} className="space-y-2.5">
+              <h2 className="admin-eyebrow px-1">
+                {g.label} · {g.items.length}
+              </h2>
         <ul className="space-y-3">
-          {rows.map((r) => {
+          {g.items.map((r) => {
             const action = r.action as keyof typeof t.auditActions;
             const changes = auditChanges(r.old_data as Record<string, unknown> | null, r.new_data as Record<string, unknown> | null);
             return (
@@ -132,6 +157,9 @@ export default async function OwnerAuditPage({
             );
           })}
         </ul>
+            </section>
+          ))}
+        </div>
       )}
     </div>
   );

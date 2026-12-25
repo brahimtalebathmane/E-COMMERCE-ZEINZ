@@ -29,36 +29,29 @@ export function PeriodFilterBar({ period, monthsWithData, onChange, syncing }: P
   const isLastMonth = period.kind === "month" && period.month === lastMonthKey;
   const pickedMonth = period.kind === "month" ? period.month : "";
 
-  function segClass(active: boolean): string {
-    return `px-3 py-1.5 text-xs font-semibold transition ${
-      active
-        ? "bg-brand text-white"
-        : "bg-transparent text-muted hover:text-ink"
-    }`;
-  }
 
   return (
-    <section className="admin-card p-3 sm:p-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="inline-flex overflow-hidden rounded-lg border border-line">
-          <button type="button" className={segClass(isAll)} onClick={() => onChange({ kind: "all" })}>
+    <section>
+      <div className="admin-chip-strip items-center">
+          <button type="button" className="admin-chip" data-active={isAll ? "true" : undefined} onClick={() => onChange({ kind: "all" })}>
             {a.analytics.periodAll}
           </button>
           <button
             type="button"
-            className={segClass(isThisMonth)}
+            className="admin-chip"
+            data-active={isThisMonth ? "true" : undefined}
             onClick={() => onChange({ kind: "month", month: thisMonthKey })}
           >
             {a.analytics.periodThisMonth}
           </button>
           <button
             type="button"
-            className={segClass(isLastMonth)}
+            className="admin-chip"
+            data-active={isLastMonth ? "true" : undefined}
             onClick={() => onChange({ kind: "month", month: lastMonthKey })}
           >
             {a.analytics.periodLastMonth}
           </button>
-        </div>
 
         {monthsWithData.length > 0 ? (
           <select
@@ -68,7 +61,8 @@ export function PeriodFilterBar({ period, monthsWithData, onChange, syncing }: P
               if (value) onChange({ kind: "month", month: value });
               else onChange({ kind: "all" });
             }}
-            className="admin-input w-full !text-xs sm:w-auto"
+            className="admin-chip !min-h-[38px] !w-auto appearance-none border-0 pe-8 outline-none"
+            data-active={pickedMonth && !isThisMonth && !isLastMonth ? "true" : undefined}
             aria-label={a.analytics.periodPickMonth}
           >
             <option value="">{a.analytics.periodPickMonth}</option>
@@ -81,7 +75,7 @@ export function PeriodFilterBar({ period, monthsWithData, onChange, syncing }: P
         ) : null}
 
         {syncing ? (
-          <span className="text-xs text-muted">{a.analytics.periodSyncing}</span>
+          <span className="shrink-0 text-xs text-muted">{a.analytics.periodSyncing}</span>
         ) : null}
       </div>
     </section>

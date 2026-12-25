@@ -7,6 +7,7 @@ import { loadOpexForProfit } from "@/lib/treasury/reconciliation-data";
 import { AnalyticsPageClient } from "./AnalyticsPageClient";
 import { loadAnalyticsData, loadAffiliateAnalyticsData } from "./data";
 import { enforceAdminRoute } from "@/lib/auth/route-guard";
+import { AdminPageHeader } from "@/components/admin/ui";
 
 export const dynamic = "force-dynamic";
 
@@ -34,8 +35,8 @@ export default async function AdminAnalyticsPage({
   if (!result.ok) {
     return (
       <div>
-        <h1 className="text-2xl font-semibold">{a.analytics.title}</h1>
-        <p className="mt-4 text-sm text-danger">
+        <AdminPageHeader title={a.analytics.title} />
+        <p className="admin-alert-error" role="alert">
           {a.orders.loadError} {result.error}
         </p>
       </div>

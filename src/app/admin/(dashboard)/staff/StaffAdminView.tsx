@@ -14,7 +14,31 @@ import {
   type StaffRow,
 } from "./actions";
 import { CheckIcon, PlusIcon } from "@/components/admin/AdminIcons";
-import { AdminBadge, AdminButton, AdminPageHeader } from "@/components/admin/ui";
+import {
+  AdminActionMenu,
+  AdminBadge,
+  AdminButton,
+  AdminEmptyState,
+  AdminPageHeader,
+} from "@/components/admin/ui";
+
+function initials(name: string): string {
+  const parts = name.trim().split(/[\s@._-]+/).filter(Boolean);
+  return (parts[0]?.[0] ?? "؟").toUpperCase() + (parts[1]?.[0] ?? "").toUpperCase();
+}
+
+function StaffAvatar({ name, active }: { name: string; active: boolean }) {
+  return (
+    <span
+      aria-hidden
+      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-sm font-bold ${
+        active ? "bg-brand-soft text-brand" : "bg-fill text-muted"
+      }`}
+    >
+      {initials(name)}
+    </span>
+  );
+}
 
 type Props = {
   initialStaff: StaffRow[];
@@ -63,8 +87,8 @@ function PermissionToggles({
             key={perm.key}
             className={`flex min-h-[56px] cursor-pointer items-start gap-3 rounded-xl border px-3 py-3 transition ${
               checked
-                ? "border-line bg-[var(--accent)]/10"
-                : "border-line-strong bg-fill hover:bg-fill-strong"
+                ? "border-[var(--accent)] bg-brand-soft"
+                : "border-transparent bg-fill hover:bg-fill-strong"
             } ${disabled ? "pointer-events-none opacity-60" : ""}`}
           >
             <input
@@ -87,10 +111,11 @@ function PermissionToggles({
 
 function PermissionLegend() {
   return (
-    <div className="rounded-xl border border-line bg-fill px-3 py-2.5">
-      <p className="text-[10px] font-bold uppercase tracking-wide text-muted">
+    <details className="group rounded-xl bg-fill px-3 py-2.5 lg:open:pb-3" open>
+      <summary className="admin-eyebrow flex cursor-pointer list-none items-center justify-between">
         {a.staff.permissionLegendTitle}
-      </p>
+        <span aria-hidden className="text-muted transition group-open:rotate-180">⌄</span>
+      </summary>
       <ul className="mt-2 grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
         {PERMISSION_CATALOG.map((perm) => (
           <li key={perm.key} className="text-xs leading-snug text-ink">
@@ -100,7 +125,7 @@ function PermissionLegend() {
           </li>
         ))}
       </ul>
-    </div>
+    </details>
   );
 }
 
@@ -117,7 +142,7 @@ function PermissionMatrix({ permissions }: { permissions: PermissionKey[] }) {
             className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-semibold ${
               granted
                 ? "border-transparent bg-[var(--hue-emerald-bg)] text-success"
-                : "border-line bg-fill text-[var(--muted)]/50"
+                : "border-transparent bg-fill text-[var(--muted)]/60"
             }`}
           >
             {granted ? <CheckIcon size={12} /> : null}
@@ -268,7 +293,9 @@ export function StaffAdminView({ initialStaff }: Props) {
       ) : null}
 
       {staff.length === 0 ? (
-        <p className="admin-card mt-6 p-6 text-sm text-muted">{a.staff.empty}</p>
+        <div className="mt-6">
+          <AdminEmptyState title={a.staff.empty} />
+        </div>
       ) : (
         <>
           <div className="mt-6">
@@ -302,14 +329,19 @@ export function StaffAdminView({ initialStaff }: Props) {
                 {staff.map((row) => (
                   <tr key={row.id} className="transition-colors hover:bg-fill">
                     <td className="px-4 py-3 align-middle">
-                      <p className="truncate font-semibold text-ink">
-                        {row.displayName || row.email || a.staff.unnamed}
-                      </p>
-                      {row.email ? (
-                        <p className="mt-0.5 truncate text-xs text-muted" dir="ltr">
-                          {row.email}
-                        </p>
-                      ) : null}
+                      <div className="flex min-w-0 items-center gap-3">
+                        <StaffAvatar name={row.displayName || row.email || "?"} active={row.isActive} />
+                        <div className="min-w-0">
+                          <p className="truncate font-semibold text-ink">
+                            {row.displayName || row.email || a.staff.unnamed}
+                          </p>
+                          {row.email ? (
+                            <p className="mt-0.5 truncate text-xs text-muted" dir="ltr">
+                              {row.email}
+                            </p>
+                          ) : null}
+                        </div>
+                      </div>
                     </td>
                     {PERMISSION_CATALOG.map((perm) => {
                       const granted = row.permissions.includes(perm.key);
@@ -334,22 +366,28 @@ export function StaffAdminView({ initialStaff }: Props) {
                       </AdminBadge>
                     </td>
                     <td className="px-4 py-3 align-middle">
-                      <div className="flex items-center justify-end gap-2">
-                        <button
-                          type="button"
-                          onClick={() => openEdit(row)}
-                          className="rounded-lg border border-line-strong px-3 py-1.5 text-xs font-semibold transition hover:bg-fill-strong"
-                        >
+                      <div className="flex items-center justify-end gap-1">
+                        <AdminButton type="button" variant="sm-ghost" onClick={() => openEdit(row)}>
                           {a.staff.edit}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={pending}
-                          onClick={() => onToggleSuspend(row)}
-                          className="rounded-lg border border-line-strong px-3 py-1.5 text-xs font-semibold transition hover:bg-fill-strong disabled:opacity-60"
-                        >
-                          {row.isActive ? a.staff.suspend : a.staff.reactivate}
-                        </button>
+                        </AdminButton>
+                        <AdminActionMenu
+                          title={row.displayName || row.email || a.staff.unnamed}
+                          items={[
+                            {
+                              label: row.isActive ? a.staff.suspend : a.staff.reactivate,
+                              tone: row.isActive ? "danger" : undefined,
+                              disabled: pending,
+                              onSelect: () => onToggleSuspend(row),
+                              confirm: row.isActive
+                                ? {
+                                    title: a.staff.suspend,
+                                    message: row.displayName || row.email || a.staff.unnamed,
+                                    confirmLabel: a.staff.suspend,
+                                  }
+                                : undefined,
+                            },
+                          ]}
+                        />
                       </div>
                     </td>
                   </tr>
@@ -362,30 +400,27 @@ export function StaffAdminView({ initialStaff }: Props) {
           <div className="mt-4 space-y-3 lg:hidden">
             {staff.map((row) => (
               <article key={row.id} className="admin-card p-4 sm:p-5">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="min-w-0 flex-1 truncate text-base font-bold">
-                    {row.displayName || row.email || a.staff.unnamed}
-                  </h2>
-                  <span
-                    className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                      row.isActive
-                        ? "border border-transparent bg-[var(--hue-emerald-bg)] text-success"
-                        : "border border-transparent bg-[var(--hue-red-bg)] text-danger"
-                    }`}
-                  >
-                    {row.isActive ? a.staff.active : a.staff.suspended}
-                  </span>
+                <div className="flex items-start gap-3">
+                  <StaffAvatar name={row.displayName || row.email || "?"} active={row.isActive} />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <h2 className="min-w-0 flex-1 truncate text-[15px] font-bold">
+                        {row.displayName || row.email || a.staff.unnamed}
+                      </h2>
+                      <AdminBadge hue={row.isActive ? "emerald" : "red"} size="sm">
+                        {row.isActive ? a.staff.active : a.staff.suspended}
+                      </AdminBadge>
+                    </div>
+                    {row.email ? (
+                      <p className="mt-0.5 truncate text-[13px] text-muted" dir="ltr">
+                        {row.email}
+                      </p>
+                    ) : null}
+                  </div>
                 </div>
-                {row.email ? (
-                  <p className="mt-1 truncate text-sm text-muted" dir="ltr">
-                    {row.email}
-                  </p>
-                ) : null}
 
                 <div className="mt-3">
-                  <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted">
-                    {a.staff.permissionsTitle}
-                  </p>
+                  <p className="admin-eyebrow mb-1.5">{a.staff.permissionsTitle}</p>
                   {row.permissions.length === 0 ? (
                     <span className="text-xs text-muted">{a.staff.noPermissions}</span>
                   ) : (
@@ -393,24 +428,33 @@ export function StaffAdminView({ initialStaff }: Props) {
                   )}
                 </div>
 
-                <div className="mt-4 grid grid-cols-2 gap-2">
+                <div className="mt-4 flex items-center gap-2">
                   <AdminButton
                     type="button"
-                    variant="sm-ghost"
+                    variant="secondary"
                     onClick={() => openEdit(row)}
-                    className="w-full"
+                    className="flex-1"
                   >
                     {a.staff.edit}
                   </AdminButton>
-                  <AdminButton
-                    type="button"
-                    variant="sm-ghost"
-                    disabled={pending}
-                    onClick={() => onToggleSuspend(row)}
-                    className="w-full"
-                  >
-                    {row.isActive ? a.staff.suspend : a.staff.reactivate}
-                  </AdminButton>
+                  <AdminActionMenu
+                    title={row.displayName || row.email || a.staff.unnamed}
+                    items={[
+                      {
+                        label: row.isActive ? a.staff.suspend : a.staff.reactivate,
+                        tone: row.isActive ? "danger" : undefined,
+                        disabled: pending,
+                        onSelect: () => onToggleSuspend(row),
+                        confirm: row.isActive
+                          ? {
+                              title: a.staff.suspend,
+                              message: row.displayName || row.email || a.staff.unnamed,
+                              confirmLabel: a.staff.suspend,
+                            }
+                          : undefined,
+                      },
+                    ]}
+                  />
                 </div>
               </article>
             ))}
@@ -437,6 +481,7 @@ export function StaffAdminView({ initialStaff }: Props) {
             className="relative z-10 flex max-h-[min(92dvh,900px)] w-full max-w-2xl flex-col admin-sheet-panel rounded-t-[24px] bg-[var(--admin-elevated)] shadow-[var(--admin-shadow-lg)] sm:max-h-[90vh] sm:rounded-2xl"
           >
             <div className="border-b border-line px-4 py-4 sm:px-6">
+              <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-fill-strong sm:hidden" aria-hidden />
               <h2 className="text-lg font-bold">
                 {editingRow ? a.staff.editEmployee : a.staff.newEmployee}
               </h2>
@@ -497,9 +542,9 @@ export function StaffAdminView({ initialStaff }: Props) {
               </div>
             </div>
             <div className="flex flex-col-reverse gap-2 border-t border-line px-4 py-4 sm:flex-row sm:justify-end sm:px-6">
-              <button type="button" onClick={closeForm} className="min-h-[44px] rounded-xl border border-line-strong px-4 py-2 text-sm font-semibold">
+              <AdminButton type="button" variant="secondary" onClick={closeForm}>
                 {a.staff.cancel}
-              </button>
+              </AdminButton>
               <button
                 type="button"
                 disabled={pending}

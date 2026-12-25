@@ -11,6 +11,7 @@ import {
   type Period,
 } from "@/lib/analytics/period";
 import { AnalyticsView } from "./AnalyticsView";
+import { AdminPageHeader } from "@/components/admin/ui";
 import { AffiliateAnalyticsSection } from "./AffiliateAnalyticsSection";
 import { PeriodFilterBar } from "./PeriodFilterBar";
 import type { AnalyticsData, AffiliateAnalyticsData } from "./data";
@@ -172,7 +173,8 @@ export function AnalyticsPageClient({
   }
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
+      <AdminPageHeader title={a.analytics.title} subtitle={a.analytics.subtitle} />
       <PeriodFilterBar
         period={period}
         monthsWithData={monthsWithData}
@@ -185,9 +187,7 @@ export function AnalyticsPageClient({
             <p
               key={item.key}
               className={
-                item.tone === "red"
-                  ? "rounded-xl border border-transparent bg-[var(--hue-red-bg)] px-4 py-3 text-xs font-semibold text-danger"
-                  : "rounded-xl border border-amber-400/30 bg-amber-400/5 px-4 py-3 text-xs text-warning"
+                item.tone === "red" ? "admin-alert-error !text-[13px] font-semibold" : "admin-alert-warn !text-[13px]"
               }
             >
               {item.text}

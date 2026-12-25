@@ -2,7 +2,15 @@
 
 import { useState, useTransition } from "react";
 import { adminAr as a } from "@/locales/admin-ar";
-import { AdminBadge, AdminButton, AdminPageHeader } from "@/components/admin/ui";
+import {
+  AdminActionMenu,
+  AdminBadge,
+  AdminButton,
+  AdminEmptyState,
+  AdminPageHeader,
+  AdminSheet,
+  AdminSheetActions,
+} from "@/components/admin/ui";
 import { PlusIcon } from "@/components/admin/AdminIcons";
 import {
   createCountryAction,
@@ -101,7 +109,6 @@ export function CountriesAdminView({ initialCountries }: Props) {
   }
 
   function remove(country: CountryAdminRow) {
-    if (!window.confirm(a.countries.deleteConfirm)) return;
     startTransition(async () => {
       const result = await deleteCountryAction(country.id);
       if (!result.ok) {
@@ -126,76 +133,80 @@ export function CountriesAdminView({ initialCountries }: Props) {
       />
 
       {error && editingId === null ? (
-        <p className="mb-4 rounded-xl border border-transparent bg-[var(--hue-red-bg)] px-4 py-3 text-sm text-danger">
+        <p className="admin-alert-error mb-4" role="alert">
           {error}
         </p>
       ) : null}
 
-      <div className="admin-card overflow-x-auto p-0">
-        <table className="w-full min-w-[640px] text-sm">
-          <thead>
-            <tr className="border-b border-line text-start text-xs font-bold uppercase tracking-wide text-muted">
-              <th className="px-4 py-3 text-start">{a.countries.colCountry}</th>
-              <th className="px-4 py-3 text-start">{a.countries.colCurrency}</th>
-              <th className="px-4 py-3 text-start">{a.countries.colStatus}</th>
-              <th className="px-4 py-3 text-start">{a.countries.colActions}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {countries.length === 0 ? (
-              <tr>
-                <td colSpan={4} className="px-4 py-8 text-center text-muted">
-                  {a.countries.empty}
-                </td>
-              </tr>
-            ) : (
-              countries.map((c) => (
-                <tr key={c.id} className="border-b border-line last:border-0">
-                  <td className="px-4 py-3">
-                    <p className="font-semibold">{c.name_ar}</p>
-                    <p className="text-xs text-muted" dir="ltr">
-                      {c.name_fr} · {c.iso_code}
-                    </p>
-                  </td>
-                  <td className="px-4 py-3" dir="ltr">
-                    {c.currency}
-                  </td>
-                  <td className="px-4 py-3">
-                    <AdminBadge hue={c.is_active ? "emerald" : "neutral"}>
-                      {c.is_active ? a.countries.isActive : a.countries.inactive}
-                    </AdminBadge>
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="flex flex-wrap gap-2">
-                      <AdminButton variant="sm-ghost" onClick={() => openEdit(c)}>
-                        {a.countries.edit}
-                      </AdminButton>
-                      <AdminButton
-                        variant="danger"
-                        className="!min-h-[44px] !px-3 !py-2 text-xs"
-                        onClick={() => remove(c)}
-                        disabled={pending}
-                      >
-                        {a.countries.delete}
-                      </AdminButton>
-                    </div>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+      {countries.length === 0 ? (
+        <AdminEmptyState title={a.countries.empty} />
+      ) : (
+        <div className="admin-card overflow-hidden">
+          <ul className="divide-y divide-line">
+            {countries.map((c) => (
+              <li key={c.id} className="flex items-center gap-3 px-4 py-3.5 md:px-5">
+                <span
+                  aria-hidden
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-fill text-[13px] font-bold tracking-wide text-ink"
+                  dir="ltr"
+                >
+                  {c.iso_code}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[15px] font-semibold text-ink">{c.name_ar}</p>
+                  <p className="mt-0.5 truncate text-[13px] text-muted" dir="ltr">
+                    {c.name_fr} · {c.currency}
+                  </p>
+                </div>
+                <AdminBadge hue={c.is_active ? "emerald" : "neutral"} size="sm">
+                  {c.is_active ? a.countries.isActive : a.countries.inactive}
+                </AdminBadge>
+                <AdminButton variant="sm-ghost" onClick={() => openEdit(c)} className="hidden sm:inline-flex">
+                  {a.countries.edit}
+                </AdminButton>
+                <AdminActionMenu
+                  title={c.name_ar}
+                  items={[
+                    { label: a.countries.edit, onSelect: () => openEdit(c) },
+                    {
+                      label: a.countries.delete,
+                      tone: "danger",
+                      disabled: pending,
+                      onSelect: () => remove(c),
+                      confirm: {
+                        title: a.countries.delete,
+                        message: a.countries.deleteConfirm,
+                        confirmLabel: a.countries.delete,
+                      },
+                    },
+                  ]}
+                />
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {editingId !== null ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--overlay)] p-4">
-          <div className="admin-card w-full max-w-lg space-y-4 p-5">
-            <h2 className="text-lg font-bold">
-              {editingId === "new" ? a.countries.newCountry : a.countries.editCountry}
-            </h2>
+        <AdminSheet
+          title={editingId === "new" ? a.countries.newCountry : a.countries.editCountry}
+          onClose={closeForm}
+          busy={pending}
+          footer={
+            <AdminSheetActions>
+              <AdminButton variant="secondary" onClick={closeForm} disabled={pending}>
+                {a.countries.cancel}
+              </AdminButton>
+              <AdminButton onClick={submit} disabled={pending}>
+                {editingId === "new" ? a.countries.create : a.countries.save}
+              </AdminButton>
+            </AdminSheetActions>
+          }
+        >
+          <div className="space-y-4">
 
             {error ? (
-              <p className="rounded-xl border border-transparent bg-[var(--hue-red-bg)] px-4 py-3 text-sm text-danger">
+              <p className="admin-alert-error" role="alert">
                 {error}
               </p>
             ) : null}
@@ -204,7 +215,7 @@ export function CountriesAdminView({ initialCountries }: Props) {
               <div>
                 <label className="text-sm font-medium">{a.countries.nameAr}</label>
                 <input
-                  className="mt-1 w-full admin-input"
+                  className="mt-1 admin-input"
                   value={form.name_ar}
                   onChange={(e) => setForm((f) => ({ ...f, name_ar: e.target.value }))}
                 />
@@ -212,7 +223,7 @@ export function CountriesAdminView({ initialCountries }: Props) {
               <div>
                 <label className="text-sm font-medium">{a.countries.nameFr}</label>
                 <input
-                  className="mt-1 w-full admin-input"
+                  className="mt-1 admin-input"
                   value={form.name_fr}
                   onChange={(e) => setForm((f) => ({ ...f, name_fr: e.target.value }))}
                   dir="ltr"
@@ -221,7 +232,7 @@ export function CountriesAdminView({ initialCountries }: Props) {
               <div>
                 <label className="text-sm font-medium">{a.countries.isoCode}</label>
                 <input
-                  className="mt-1 w-full admin-input"
+                  className="mt-1 admin-input"
                   value={form.iso_code}
                   onChange={(e) =>
                     setForm((f) => ({ ...f, iso_code: e.target.value.toUpperCase() }))
@@ -234,7 +245,7 @@ export function CountriesAdminView({ initialCountries }: Props) {
               <div>
                 <label className="text-sm font-medium">{a.countries.currency}</label>
                 <input
-                  className="mt-1 w-full admin-input"
+                  className="mt-1 admin-input"
                   value={form.currency}
                   onChange={(e) =>
                     setForm((f) => ({ ...f, currency: e.target.value.toUpperCase() }))
@@ -247,7 +258,7 @@ export function CountriesAdminView({ initialCountries }: Props) {
               <div>
                 <label className="text-sm font-medium">{a.countries.metaPixelPublic}</label>
                 <input
-                  className="mt-1 w-full admin-input"
+                  className="mt-1 admin-input"
                   value={form.meta_pixel_id_public}
                   onChange={(e) =>
                     setForm((f) => ({ ...f, meta_pixel_id_public: e.target.value }))
@@ -258,7 +269,7 @@ export function CountriesAdminView({ initialCountries }: Props) {
               <div>
                 <label className="text-sm font-medium">{a.countries.metaPixelServer}</label>
                 <input
-                  className="mt-1 w-full admin-input"
+                  className="mt-1 admin-input"
                   value={form.meta_pixel_id_server}
                   onChange={(e) =>
                     setForm((f) => ({ ...f, meta_pixel_id_server: e.target.value }))
@@ -269,7 +280,7 @@ export function CountriesAdminView({ initialCountries }: Props) {
             </div>
             <p className="text-xs text-muted">{a.countries.metaPixelHint}</p>
 
-            <label className="flex items-center gap-2 text-sm">
+            <label className="flex min-h-[48px] cursor-pointer items-center gap-3 rounded-xl bg-fill px-3 text-sm font-medium">
               <input
                 type="checkbox"
                 className="h-5 w-5 accent-[var(--accent)]"
@@ -279,16 +290,8 @@ export function CountriesAdminView({ initialCountries }: Props) {
               {a.countries.isActive}
             </label>
 
-            <div className="flex justify-end gap-2">
-              <AdminButton variant="ghost" onClick={closeForm} disabled={pending}>
-                {a.countries.cancel}
-              </AdminButton>
-              <AdminButton onClick={submit} disabled={pending}>
-                {editingId === "new" ? a.countries.create : a.countries.save}
-              </AdminButton>
-            </div>
           </div>
-        </div>
+        </AdminSheet>
       ) : null}
     </div>
   );
