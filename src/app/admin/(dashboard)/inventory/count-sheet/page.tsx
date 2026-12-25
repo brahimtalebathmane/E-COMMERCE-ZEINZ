@@ -41,13 +41,17 @@ export default async function InventoryCountSheetPage() {
         }
       `}</style>
       <div className="count-sheet space-y-4" dir="rtl">
-        <div className="count-sheet-actions flex justify-end">
+        <div className="count-sheet-actions flex items-center justify-between gap-3">
+          <a href="/admin/inventory" className="inline-flex min-h-[36px] items-center text-[14px] font-medium text-brand">
+            {a.inventory.backToInventory}
+          </a>
           <PrintButton label={a.inventory.countSheetPrint} />
         </div>
-        <h1 className="text-xl font-bold">{title}</h1>
-        <table className="w-full text-sm">
+        <h1 className="admin-page-title">{title}</h1>
+        <div className="admin-card overflow-x-auto p-4 print:p-0 print:shadow-none">
+        <table className="w-full min-w-[520px] text-sm">
           <thead>
-            <tr className="border-b border-line text-start">
+            <tr className="admin-eyebrow border-b border-line text-start">
               <th className="py-2 text-start">#</th>
               <th className="py-2 text-start">{a.inventory.colProduct}</th>
               <th className="py-2 text-start">{a.inventory.countSheetCost}</th>
@@ -69,6 +73,7 @@ export default async function InventoryCountSheetPage() {
             ))}
           </tbody>
         </table>
+        </div>
       </div>
     </div>
   );

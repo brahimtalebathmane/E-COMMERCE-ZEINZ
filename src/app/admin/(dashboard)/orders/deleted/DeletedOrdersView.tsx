@@ -106,7 +106,7 @@ export function DeletedOrdersView({
   }
 
   return (
-    <AdminCard title={a.deletedOrders.title} noPadding>
+    <AdminCard noPadding>
       <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3 sm:px-5">
         <p className="text-xs text-muted">
           {a.deletedOrders.countLabel.replace("{count}", String(total))}
@@ -134,7 +134,48 @@ export function DeletedOrdersView({
         </div>
       ) : (
         <>
-          <div className="overflow-x-auto">
+          <ul className="divide-y divide-line md:hidden">
+            {visibleRows.map((row) => (
+              <li key={row.id} className="flex items-start gap-3 px-4 py-3.5">
+                <input
+                  type="checkbox"
+                  className="mt-1 h-5 w-5 shrink-0"
+                  checked={selected.has(row.id)}
+                  onChange={() => toggle(row.id)}
+                  aria-label={a.deletedOrders.selectRow}
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <p className="min-w-0 flex-1 truncate text-[15px] font-semibold">{row.customer_name ?? "—"}</p>
+                    <span className="shrink-0 font-semibold tabular-nums" dir="ltr">
+                      {formatMoney(Number(row.total_price) || 0, row.currency)}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 truncate text-[13px] text-muted">
+                    {productName(row)} · <span dir="ltr">{row.phone ?? "—"}</span>
+                  </p>
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <AdminBadge hue={orderStatusHue(row.status)} size="sm">
+                      {a.orderStatus[row.status]}
+                    </AdminBadge>
+                    <span className="text-[12px] text-muted">
+                      {a.deletedOrders.colDeletedAt}: <span dir="ltr">{DATE_FORMATTER.format(new Date(row.deleted_at))}</span>
+                    </span>
+                    <AdminButton
+                      type="button"
+                      variant="sm-ghost"
+                      className="ms-auto"
+                      disabled={pending}
+                      onClick={() => setConfirming({ ids: [row.id] })}
+                    >
+                      {a.deletedOrders.restore}
+                    </AdminButton>
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+          <div className="hidden overflow-x-auto md:block">
             <AdminTable>
               <AdminTableHead>
                 <AdminTableRow>
@@ -155,6 +196,7 @@ export function DeletedOrdersView({
                     <AdminTd>
                       <input
                         type="checkbox"
+                        className="h-4 w-4"
                         checked={selected.has(row.id)}
                         onChange={() => toggle(row.id)}
                         aria-label={a.deletedOrders.selectRow}
@@ -178,7 +220,7 @@ export function DeletedOrdersView({
                     <AdminTd align="end">
                       <AdminButton
                         type="button"
-                        variant="ghost"
+                        variant="sm-ghost"
                         disabled={pending}
                         onClick={() => setConfirming({ ids: [row.id] })}
                       >

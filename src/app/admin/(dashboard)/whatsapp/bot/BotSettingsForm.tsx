@@ -67,12 +67,12 @@ export function BotSettingsForm({ settings }: { settings: BotSettingsRow }) {
       }
     >
       <div className="space-y-5">
-        <label className="flex cursor-pointer items-start gap-3 rounded-xl bg-fill px-3.5 py-3 text-sm">
-          <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0" checked={form.whitelistMode} onChange={(e) => set("whitelistMode", e.target.checked)} />
-          <span>
+        <label className="flex cursor-pointer items-start justify-between gap-4 rounded-xl bg-fill px-3.5 py-3 text-sm">
+          <span className="min-w-0">
             <span className="font-semibold">وضع التجربة: الرد على الأرقام المسموح بها فقط</span>
             <span className="block text-muted">أوقفه للرد على كل العملاء (الإطلاق).</span>
           </span>
+          <input type="checkbox" role="switch" className="admin-switch mt-0.5" checked={form.whitelistMode} onChange={(e) => set("whitelistMode", e.target.checked)} />
         </label>
         <AdminTextarea
           label="الأرقام المسموح بها (رقم في كل سطر)"
@@ -140,11 +140,11 @@ export function BotSettingsForm({ settings }: { settings: BotSettingsRow }) {
         </details>
 
         {has089 ? (
-          <label className="flex cursor-pointer items-start gap-3 rounded-xl bg-fill px-3.5 py-3 text-sm">
-            <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0" checked={form.followupsEnabled} onChange={(e) => set("followupsEnabled", e.target.checked)} />
-            <span>
+          <label className="flex cursor-pointer items-start justify-between gap-4 rounded-xl bg-fill px-3.5 py-3 text-sm">
+            <span className="min-w-0">
               المتابعة التلقائية: تذكير من سكت بعد ردنا (حتى تذكيرين في كل مرحلة، من 08:00 إلى 22:00، داخل نافذة واتساب 24 ساعة)
             </span>
+            <input type="checkbox" role="switch" className="admin-switch mt-0.5" checked={form.followupsEnabled} onChange={(e) => set("followupsEnabled", e.target.checked)} />
           </label>
         ) : null}
 

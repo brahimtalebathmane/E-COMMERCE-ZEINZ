@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { adminAr as a } from "@/locales/admin-ar";
 import { AdminLinkButton, AdminPageHeader } from "@/components/admin/ui";
 import { todayKeyNouakchott } from "@/lib/format-date";
@@ -47,10 +46,9 @@ export default async function InventoryRestockPage() {
 
   return (
     <div className="space-y-5">
-      <Link href="/admin/inventory" className="inline-flex min-h-[36px] items-center text-[14px] font-medium text-brand">
-        {a.inventory.backToInventory}
-      </Link>
-      <AdminPageHeader title={a.inventory.restockTitle} />
+      <AdminPageHeader
+        back={{ href: "/admin/inventory", label: a.inventory.backToInventory }}
+        title={a.inventory.restockTitle} />
       <RestockForm products={products} today={todayKeyNouakchott()} accounts={accounts} />
     </div>
   );

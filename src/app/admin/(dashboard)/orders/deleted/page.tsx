@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AdminPageHeader } from "@/components/admin/ui";
 import { adminAr as a } from "@/locales/admin-ar";
 import { getAdminSession } from "@/lib/auth/admin";
 import { hasPermission, PERMISSIONS } from "@/lib/auth/permissions";
@@ -131,16 +132,12 @@ export default async function DeletedOrdersPage({ searchParams }: Props) {
 
   return (
     <div className="space-y-4">
-      <p className="text-sm">
-        <Link
-          href="/admin/orders"
-          className="text-brand underline-offset-2 hover:underline"
-        >
-          {a.deletedOrders.backToOrders}
-        </Link>
-      </p>
+      <AdminPageHeader
+        back={{ href: "/admin/orders", label: a.deletedOrders.backToOrders }}
+        title={a.deletedOrders.title}
+      />
       {outsideScopeCount > 0 ? (
-        <p className="rounded-xl border border-amber-400/30 bg-amber-400/5 px-4 py-3 text-xs text-warning">
+        <p className="admin-alert-warn !text-[13px]">
           {a.deletedOrders.outsideScope.replace("{count}", String(outsideScopeCount))}{" "}
           <Link
             href="/admin/orders/deleted?allCountries=1"

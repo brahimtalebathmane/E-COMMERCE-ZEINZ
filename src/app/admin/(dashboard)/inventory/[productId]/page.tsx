@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { adminAr as a } from "@/locales/admin-ar";
 import { AdminPageHeader } from "@/components/admin/ui";
@@ -37,9 +36,6 @@ export default async function InventoryProductPage({
 
   return (
     <div className="space-y-5">
-      <Link href="/admin/inventory" className="inline-flex min-h-[36px] items-center text-[14px] font-medium text-brand">
-        {a.inventory.backToInventory}
-      </Link>
       <ProductStockPanel
         row={row}
         movements={movements}

@@ -171,8 +171,8 @@ function OfferForm({
           </div>
           <p className="text-xs text-muted">عرض قطعة إضافية: يُرسل فقط لمن طلب قطعة واحدة</p>
         </fieldset>
-        <label className="flex min-h-[48px] cursor-pointer items-center gap-3 rounded-xl bg-fill px-3.5 text-sm font-semibold">
-          <input type="checkbox" className="h-5 w-5" checked={d.isActive} onChange={(e) => set("isActive", e.target.checked)} />
+        <label className="flex min-h-[48px] cursor-pointer flex-row-reverse items-center justify-between gap-3 rounded-xl bg-fill px-3.5 text-sm font-semibold">
+          <input type="checkbox" role="switch" className="admin-switch" checked={d.isActive} onChange={(e) => set("isActive", e.target.checked)} />
           العرض مفعّل
         </label>
         <div className="flex flex-wrap items-center gap-3">

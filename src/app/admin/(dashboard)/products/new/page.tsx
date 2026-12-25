@@ -7,7 +7,9 @@ export default async function NewProductPage() {
   await enforceAdminRoute();
   return (
     <div>
-      <AdminPageHeader title={a.newProduct.title} subtitle={a.newProduct.researchHint} />
+      <AdminPageHeader
+        back={{ href: "/admin/products", label: a.landingSetup.backToPipeline }}
+        title={a.newProduct.title} subtitle={a.newProduct.researchHint} />
       <ResearchProductForm mode="create" />
     </div>
   );

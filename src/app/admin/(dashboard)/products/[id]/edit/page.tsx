@@ -32,7 +32,9 @@ export default async function EditProductPage({ params }: PageProps) {
   return (
     <div>
       <AdminPageHeader
+        back={{ href: "/admin/products", label: a.landingSetup.backToPipeline }}
         title={a.editProduct.title}
+        subtitle={product.name_ar || undefined}
         actions={
           product.sales_channel === "landing_page" && product.test_status !== "failed" ? (
             <AdminLinkButton href={`/admin/products/${id}/landing-setup`} variant="ghost">

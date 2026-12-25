@@ -119,7 +119,12 @@ export function TreasurySettings({
           ))}
         </ul>
         {isOwner ? (
-          <div className="mt-4 grid gap-2 border-t border-line pt-4 sm:grid-cols-3 sm:items-end">
+          <details className="group mt-4 border-t border-line pt-3">
+            <summary className="flex min-h-[44px] cursor-pointer list-none items-center gap-2 text-[14px] font-semibold text-brand">
+              <span aria-hidden className="flex h-6 w-6 items-center justify-center rounded-full bg-brand-soft text-base leading-none transition group-open:rotate-45">+</span>
+              إضافة حساب
+            </summary>
+          <div className="mt-3 grid gap-2 sm:grid-cols-3 sm:items-end">
             <AdminInput label={a.treasury.newAccount} value={accName} disabled={busy} onChange={(e) => setAccName(e.target.value)} />
             <AdminSelect label={a.treasury.accountType} value={accType} disabled={busy} onChange={(e) => setAccType(e.target.value as AccountType)}>
               {(["cash", "bank", "mobile_wallet", "person_custody"] as const).map((t) => (
@@ -156,6 +161,7 @@ export function TreasurySettings({
               </AdminButton>
             </div>
           </div>
+          </details>
         ) : null}
       </AdminCard>
 
@@ -201,7 +207,12 @@ export function TreasurySettings({
           ))}
         </ul>
         {canManage ? (
-          <div className="mt-4 grid gap-2 border-t border-line pt-4 sm:grid-cols-3 sm:items-end">
+          <details className="group mt-4 border-t border-line pt-3">
+            <summary className="flex min-h-[44px] cursor-pointer list-none items-center gap-2 text-[14px] font-semibold text-brand">
+              <span aria-hidden className="flex h-6 w-6 items-center justify-center rounded-full bg-brand-soft text-base leading-none transition group-open:rotate-45">+</span>
+              إضافة طرف
+            </summary>
+          <div className="mt-3 grid gap-2 sm:grid-cols-3 sm:items-end">
             <AdminInput label={a.treasury.partyName} value={partyName} disabled={busy} onChange={(e) => setPartyName(e.target.value)} />
             <AdminSelect label={a.treasury.partyType} value={partyType} disabled={busy} onChange={(e) => setPartyType(e.target.value as PartyType)}>
               {(["delivery_agent", "supplier", "employee", "other"] as const).map((t) => (
@@ -238,6 +249,7 @@ export function TreasurySettings({
               </AdminButton>
             </div>
           </div>
+          </details>
         ) : null}
       </AdminCard>
 
@@ -269,7 +281,12 @@ export function TreasurySettings({
           ))}
         </ul>
         {canManage ? (
-          <div className="mt-4 grid gap-2 border-t border-line pt-4 sm:grid-cols-4 sm:items-end">
+          <details className="group mt-4 border-t border-line pt-3">
+            <summary className="flex min-h-[44px] cursor-pointer list-none items-center gap-2 text-[14px] font-semibold text-brand">
+              <span aria-hidden className="flex h-6 w-6 items-center justify-center rounded-full bg-brand-soft text-base leading-none transition group-open:rotate-45">+</span>
+              إضافة فئة
+            </summary>
+          <div className="mt-3 grid gap-2 sm:grid-cols-4 sm:items-end">
             <AdminInput label={a.treasury.newCategory} value={catName} disabled={busy} onChange={(e) => setCatName(e.target.value)} />
             <AdminSelect label={a.treasury.parentCategory} value={catParent} disabled={busy} onChange={(e) => setCatParent(e.target.value)}>
               <option value="">—</option>
@@ -328,6 +345,7 @@ export function TreasurySettings({
               </AdminButton>
             </div>
           </div>
+          </details>
         ) : null}
       </AdminCard>
     </div>

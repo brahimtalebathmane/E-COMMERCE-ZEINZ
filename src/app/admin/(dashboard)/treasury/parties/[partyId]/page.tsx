@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { adminAr as a } from "@/locales/admin-ar";
-import { AdminCard, AdminPageHeader } from "@/components/admin/ui";
+import { AdminCard, AdminEmptyState, AdminKpiTile, AdminPageHeader } from "@/components/admin/ui";
 import { formatMoney } from "@/lib/currency";
 import { loadAccounts, loadCategories, loadParties, loadTransactions } from "@/lib/treasury/data";
 import { monthBounds } from "@/lib/treasury/filters";
@@ -54,6 +54,16 @@ export default async function TreasuryPartyPage({
       />
       <TreasuryTabs />
 
+      <div className="grid grid-cols-2 gap-3 sm:max-w-md">
+        <AdminKpiTile label={a.treasury.nav.transactions} value={String(transactions.count)} />
+        <AdminKpiTile
+          label="الصافي"
+          value={formatMoney(net, "MRU")}
+          tone={net < 0 ? "red" : "emerald"}
+          emphasize
+        />
+      </div>
+
       <form method="get" className="flex flex-wrap items-end gap-2">
         <label className="block min-w-0 basis-full space-y-1.5 sm:basis-auto">
           <span className="text-xs font-semibold">{a.treasury.search.month}</span>
@@ -81,7 +91,7 @@ export default async function TreasuryPartyPage({
         }
       >
         {transactions.rows.length === 0 ? (
-          <p className="p-4 text-sm text-muted">{a.treasury.statementEmpty}</p>
+          <div className="p-4"><AdminEmptyState title={a.treasury.statementEmpty} /></div>
         ) : (
           <TransactionsTable
             rows={transactions.rows}

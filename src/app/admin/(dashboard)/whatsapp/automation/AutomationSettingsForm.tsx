@@ -81,33 +81,34 @@ export function AutomationSettingsForm({ settings, whitelist }: { settings: Auto
   return (
     <div className="space-y-4">
       <AdminCard>
-        <label className="flex items-start gap-3">
-          <input type="checkbox" className="mt-1 h-5 w-5" checked={testMode} onChange={(e) => setTestMode(e.target.checked)} />
-          <span>
+        <label className="flex cursor-pointer items-start justify-between gap-4">
+          <span className="min-w-0">
             <span className="font-semibold">وضع الاختبار</span>{" "}
             <AdminBadge hue={testMode ? "amber" : "emerald"}>{testMode ? "مفعّل" : "متوقف"}</AdminBadge>
             <span className="mt-1 block text-sm text-muted">
               لا يُرسل أي سلوك جديد إلا لأرقام القائمة البيضاء للبوت: {whitelist.length ? whitelist.join("، ") : "لا يوجد رقم بعد"}. أوقفه فقط بعد التجربة.
             </span>
           </span>
+          <input type="checkbox" role="switch" className="admin-switch mt-0.5" checked={testMode} onChange={(e) => setTestMode(e.target.checked)} />
         </label>
       </AdminCard>
 
       <AdminCard>
         <h2 className="mb-3 font-semibold">المفاتيح (فعّلها واحداً واحداً: A ثم D ثم E/F ثم إلغاء الزبون ثم C ثم الفيديو ثم G)</h2>
-        <div className="space-y-3">
+        <div className="divide-y divide-line">
           {AUTOMATION_SWITCHES.filter((s) => s.key in settings).map((s) => (
-            <label key={s.key} className="flex items-start gap-3">
-              <input
-                type="checkbox"
-                className="mt-1 h-5 w-5"
-                checked={switches[s.key]}
-                onChange={(e) => setSwitches((x) => ({ ...x, [s.key]: e.target.checked }))}
-              />
-              <span>
+            <label key={s.key} className="flex cursor-pointer items-start justify-between gap-4 py-3 first:pt-0 last:pb-0">
+              <span className="min-w-0">
                 <span className="font-semibold">{s.label}</span>
                 <span className="block text-sm text-muted">{s.hint}</span>
               </span>
+              <input
+                type="checkbox"
+                role="switch"
+                className="admin-switch mt-0.5"
+                checked={switches[s.key]}
+                onChange={(e) => setSwitches((x) => ({ ...x, [s.key]: e.target.checked }))}
+              />
             </label>
           ))}
         </div>
@@ -157,14 +158,15 @@ export function AutomationSettingsForm({ settings, whitelist }: { settings: Auto
             <p className="mb-3 text-sm text-muted">كل إشعار يفتح طلبه أو محادثته. ما لم يُذكر هنا لا يُرسل.</p>
             <div className="grid gap-2 sm:grid-cols-2">
               {NOTIFY_KINDS.map((k) => (
-                <label key={k.kind} className="flex items-start gap-3 text-sm">
+                <label key={k.kind} className="flex min-h-[48px] cursor-pointer items-center justify-between gap-3 rounded-xl bg-fill px-3.5 py-2 text-sm">
+                  <span className="min-w-0">{k.label}</span>
                   <input
                     type="checkbox"
-                    className="mt-0.5 h-5 w-5"
+                    role="switch"
+                    className="admin-switch"
                     checked={kinds[k.kind] === true}
                     onChange={(e) => setKinds((x) => ({ ...x, [k.kind]: e.target.checked }))}
                   />
-                  <span>{k.label}</span>
                 </label>
               ))}
             </div>
@@ -188,7 +190,7 @@ export function AutomationSettingsForm({ settings, whitelist }: { settings: Auto
         </>
       ) : null}
 
-      <div className="flex items-center gap-3">
+      <div className="admin-sticky-actions flex items-center gap-3">
         <AdminButton onClick={save} disabled={pending}>
           {pending ? "جارٍ الحفظ…" : "حفظ"}
         </AdminButton>

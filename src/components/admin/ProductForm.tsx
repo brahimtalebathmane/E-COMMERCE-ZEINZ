@@ -697,7 +697,7 @@ export function ProductForm({ mode, initial, countries }: Props) {
 
   return (
     <form onSubmit={onSubmit} className="mx-auto max-w-3xl space-y-8 text-start" dir="rtl">
-      <div className="rounded-xl border border-line bg-surface p-4">
+      <div className="rounded-2xl bg-brand-soft p-4 md:p-5">
         <h2 className="text-base font-bold text-ink">
           {isLandingSetup ? "إعدادات صفحة الهبوط" : a.productForm.productDataTitle}
         </h2>
@@ -716,7 +716,7 @@ export function ProductForm({ mode, initial, countries }: Props) {
       ) : null}
 
       {!showLandingFields ? (
-        <div className="rounded-xl border border-transparent bg-[var(--hue-emerald-bg)] p-4 text-sm" role="note">
+        <div className="rounded-xl bg-[var(--hue-emerald-bg)] p-4 text-sm" role="note">
           {a.productForm.whatsappOnlyBanner}
         </div>
       ) : null}
@@ -734,7 +734,7 @@ export function ProductForm({ mode, initial, countries }: Props) {
         <p className="text-xs text-muted">{a.productForm.landingSectionHint}</p>
       ) : null}
 
-      <section className="rounded-xl border border-line bg-surface p-4 text-sm">
+      <section className="admin-card p-4 text-sm md:p-5">
           <label className="text-sm font-medium">{a.productForm.slugLabel}</label>
           <p className="mt-1 text-xs text-muted">{a.productForm.slugHint}</p>
           <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center" dir="ltr">
@@ -787,7 +787,7 @@ export function ProductForm({ mode, initial, countries }: Props) {
         <>
         <section className="sm:col-span-2 space-y-4 admin-card p-4 md:p-5">
           <div>
-            <h3 className="text-sm font-semibold text-ink">{a.productForm.sectionBrand}</h3>
+            <h3 className="admin-section-title">{a.productForm.sectionBrand}</h3>
             <p className="mt-1 text-xs text-muted">{a.productForm.sectionBrandHint}</p>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
@@ -827,7 +827,7 @@ export function ProductForm({ mode, initial, countries }: Props) {
 
         <section className="sm:col-span-2 space-y-3 admin-card p-4 md:p-5">
           <div>
-            <h3 className="text-sm font-semibold text-ink">{a.productForm.sectionHeader}</h3>
+            <h3 className="admin-section-title">{a.productForm.sectionHeader}</h3>
             <p className="mt-1 text-xs text-muted">{a.productForm.sectionHeaderHint}</p>
           </div>
           <div>
@@ -1051,7 +1051,7 @@ export function ProductForm({ mode, initial, countries }: Props) {
         </>
         ) : null}
         <div className="sm:col-span-2 admin-card p-4 md:p-5">
-          <h3 className="text-sm font-semibold">{a.productForm.sectionPipeline}</h3>
+          <h3 className="admin-section-title">{a.productForm.sectionPipeline}</h3>
           <p className="mt-1 text-xs text-muted">{a.productForm.sectionPipelineHint}</p>
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
             <div>
@@ -1128,7 +1128,7 @@ export function ProductForm({ mode, initial, countries }: Props) {
           </div>
         </div>
         <div className="sm:col-span-2 admin-card p-4 md:p-5">
-          <h3 className="text-sm font-semibold">{a.productForm.sectionFulfillment}</h3>
+          <h3 className="admin-section-title">{a.productForm.sectionFulfillment}</h3>
           <p className="mt-1 text-xs text-muted">{a.productForm.sectionFulfillmentHint}</p>
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
             <div className="sm:col-span-2">
@@ -1631,9 +1631,9 @@ export function ProductForm({ mode, initial, countries }: Props) {
         </>
         ) : null}
 
-        <section className="sm:col-span-2 space-y-4 rounded-xl border border-dashed border-line bg-canvas p-4">
+        <section className="sm:col-span-2 space-y-4 rounded-2xl border border-dashed border-line-strong p-4 md:p-5">
           <div>
-            <h3 className="text-sm font-semibold text-ink">{a.productForm.sectionIntegrations}</h3>
+            <h3 className="admin-section-title">{a.productForm.sectionIntegrations}</h3>
             <p className="mt-1 text-xs text-muted">{a.productForm.sectionIntegrationsHint}</p>
           </div>
           <div>
@@ -1664,10 +1664,10 @@ export function ProductForm({ mode, initial, countries }: Props) {
       </div>
 
       {error ? (
-        <p className="text-sm text-danger dark:text-danger">{error}</p>
+        <p className="admin-alert-error" role="alert">{error}</p>
       ) : null}
 
-      <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-10 -mx-4 flex flex-col gap-2 border-t border-line bg-[var(--background)]/95 px-4 py-3 md:backdrop-blur sm:flex-row sm:flex-wrap sm:gap-3 lg:static lg:mx-0 lg:border-0 lg:bg-transparent lg:px-0 lg:py-0 lg:backdrop-blur-none">
+      <div className="admin-sticky-actions [&>*]:flex-1 md:[&>*]:flex-none">
         <button
           type="submit"
           disabled={busy}
@@ -1688,7 +1688,7 @@ export function ProductForm({ mode, initial, countries }: Props) {
             type="button"
             disabled={busy}
             onClick={() => void onDelete()}
-            className="admin-btn-ghost w-full !bg-[var(--hue-red-bg)] !text-[var(--danger)] hover:brightness-110 sm:w-auto"
+            className="admin-btn-danger w-full sm:w-auto"
           >
             {a.productForm.delete}
           </button>

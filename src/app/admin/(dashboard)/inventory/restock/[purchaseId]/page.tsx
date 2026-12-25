@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { adminAr as a } from "@/locales/admin-ar";
 import { AdminPageHeader } from "@/components/admin/ui";
@@ -35,10 +34,9 @@ export default async function OwnerRestockEditPage({ params }: { params: Promise
 
   return (
     <div className="space-y-5">
-      <Link href="/admin/inventory" className="inline-flex min-h-[44px] items-center text-[15px] font-semibold text-brand">
-        {a.inventory.backToInventory}
-      </Link>
-      <AdminPageHeader title={a.owner.editRestockTitle} />
+      <AdminPageHeader
+        back={{ href: "/admin/inventory", label: a.inventory.backToInventory }}
+        title={a.owner.editRestockTitle} />
       <OwnerRestockEditor purchase={purchase} products={rows.map((r) => ({ id: r.productId, name: r.name }))} />
     </div>
   );

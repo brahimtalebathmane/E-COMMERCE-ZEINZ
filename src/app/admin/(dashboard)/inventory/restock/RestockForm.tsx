@@ -229,9 +229,10 @@ export function RestockForm({
           </AdminButton>
         </div>
 
-        <div className="mt-5 flex flex-col gap-3 border-t border-line pt-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="admin-sticky-actions mt-5 items-center justify-between md:border-t md:border-line md:pt-4">
           <p className="text-sm">
-            {a.inventory.restockTotal}: <span className="font-bold" dir="ltr">{formatMoney(invoiceTotal, "MRU")}</span>
+            <span className="block text-[12px] text-muted md:inline md:text-sm">{a.inventory.restockTotal}</span>{" "}
+            <span className="text-[17px] font-bold tabular-nums" dir="ltr">{formatMoney(invoiceTotal, "MRU")}</span>
           </p>
           <AdminButton disabled={saving || !valid} onClick={() => void submit()}>
             {saving ? a.inventory.saving : a.inventory.restockSubmit}

@@ -280,10 +280,11 @@ export function CountriesAdminView({ initialCountries }: Props) {
             </div>
             <p className="text-xs text-muted">{a.countries.metaPixelHint}</p>
 
-            <label className="flex min-h-[48px] cursor-pointer items-center gap-3 rounded-xl bg-fill px-3 text-sm font-medium">
+            <label className="flex min-h-[48px] cursor-pointer flex-row-reverse items-center justify-between gap-3 rounded-xl bg-fill px-3.5 text-sm font-medium">
               <input
                 type="checkbox"
-                className="h-5 w-5 accent-[var(--accent)]"
+                role="switch"
+                className="admin-switch"
                 checked={form.is_active}
                 onChange={(e) => setForm((f) => ({ ...f, is_active: e.target.checked }))}
               />

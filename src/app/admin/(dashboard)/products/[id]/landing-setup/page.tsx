@@ -1,5 +1,4 @@
 import Image from "next/image";
-import Link from "next/link";
 import { ProductForm } from "@/components/admin/ProductForm";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
@@ -68,21 +67,14 @@ export default async function LandingSetupPage({ params }: PageProps) {
   return (
     <div className="space-y-6">
       <AdminPageHeader
+        back={{ href: "/admin/products", label: a.landingSetup.backToPipeline }}
         title={a.landingSetup.title}
         subtitle={a.landingSetup.subtitle}
-        actions={
-          <Link
-            href="/admin/products"
-            className="admin-btn-ghost !min-h-[44px] text-sm"
-          >
-            → {a.landingSetup.backToPipeline}
-          </Link>
-        }
       />
 
       <div className="admin-card flex flex-col gap-4 p-4 sm:flex-row sm:items-center">
         {product.media_url.trim() && product.media_type === "image" ? (
-          <div className="relative mx-auto h-20 w-20 shrink-0 overflow-hidden rounded-xl border border-line sm:mx-0 sm:h-16 sm:w-16">
+          <div className="relative mx-auto h-20 w-20 shrink-0 overflow-hidden rounded-xl bg-fill sm:mx-0 sm:h-16 sm:w-16">
             <Image
               src={product.media_url}
               alt=""

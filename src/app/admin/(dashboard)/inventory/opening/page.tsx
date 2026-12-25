@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { adminAr as a } from "@/locales/admin-ar";
 import { AdminCard, AdminLinkButton, AdminPageHeader } from "@/components/admin/ui";
@@ -46,10 +45,9 @@ export default async function InventoryOpeningPage() {
 
   return (
     <div className="space-y-5">
-      <Link href="/admin/inventory" className="inline-flex min-h-[36px] items-center text-[14px] font-medium text-brand">
-        {a.inventory.backToInventory}
-      </Link>
       <AdminPageHeader
+        back={{ href: "/admin/inventory", label: a.inventory.backToInventory }}
+       
         title={a.inventory.openingTitle}
         actions={
           <AdminLinkButton href="/admin/inventory/count-sheet" variant="ghost">

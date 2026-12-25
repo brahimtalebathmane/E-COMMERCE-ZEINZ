@@ -96,7 +96,11 @@ export function ProductStockPanel({
 
   return (
     <div className="space-y-5">
-      <AdminPageHeader title={row.name} subtitle={a.inventory.historyTitle} />
+      <AdminPageHeader
+        back={{ href: "/admin/inventory", label: a.inventory.backToInventory }}
+        title={row.name}
+        subtitle={a.inventory.historyTitle}
+      />
 
       <section className="grid grid-cols-1 gap-3 min-[380px]:grid-cols-3">
         <AdminKpiTile label={a.inventory.colOnHand} value={String(row.onHand)} accent={KPI_ACCENT.products} />

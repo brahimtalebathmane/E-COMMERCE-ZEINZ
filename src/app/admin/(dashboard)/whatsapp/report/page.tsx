@@ -46,8 +46,11 @@ const code = (r: Row) => (r.code ? `#${r.code}` : r.id ? `#${String(r.id).slice(
 function Section({ n, title, children }: { n: number; title: string; children: ReactNode }) {
   return (
     <AdminCard>
-      <h2 className="mb-3 font-semibold">
-        {n}. {title}
+      <h2 className="admin-section-title mb-3 flex items-center gap-2.5">
+        <span aria-hidden className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand-soft text-[13px] font-bold text-brand tabular-nums">
+          {n}
+        </span>
+        {title}
       </h2>
       <div className="space-y-4">{children}</div>
     </AdminCard>
@@ -71,7 +74,7 @@ function Items({ title, rows, render, chat, always, wa, call }: { title: string;
             const href = chat || (!r.id && r.conversation_id) ? (r.conversation_id ? chatHref(r.conversation_id) : null) : r.id ? orderHref(r.id) : null;
             const waId = wa && r.conversation_id ? wa[r.conversation_id] : null;
             return (
-              <li key={`${String(r.id ?? r.conversation_id ?? "")}-${i}`} className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--border)] px-3 py-1.5">
+              <li key={`${String(r.id ?? r.conversation_id ?? "")}-${i}`} className="flex flex-wrap items-center gap-2 rounded-xl bg-fill px-3 py-2">
                 <div className="min-w-0 flex-1">
                   {href ? (
                     <Link href={href} className="block hover:underline">
@@ -150,18 +153,18 @@ export default async function DailyReportPage({ searchParams }: { searchParams: 
         subtitle="ملخص اليوم، المشاكل المفتوحة، أخطاء الفريق، المندوبون، الإلغاءات، التفاوض (توقيت نواكشوط). كل سطر يفتح طلبه أو محادثته. حدود التأخير تُعدَّل في صفحة الأتمتة."
       />
       <WhatsAppTabs active="report" />
-      <form className="flex items-end gap-2">
+      <form className="flex flex-wrap items-end gap-2">
         <label className="block space-y-1 text-xs font-semibold">
           اليوم
           <input type="date" name="day" defaultValue={day} max={today} dir="ltr" className="admin-input" />
         </label>
-        <button type="submit" className="min-h-[40px] rounded-xl bg-[var(--foreground)] px-4 text-sm font-semibold text-[var(--background)]">
+        <button type="submit" className="admin-btn-primary">
           عرض
         </button>
       </form>
       {error || !r?.summary ? (
         <AdminCard>
-          <p className="text-sm text-danger">تعذّر تحميل التقرير{error ? `: ${error.message}` : ""}.</p>
+          <p className="admin-alert-error">تعذّر تحميل التقرير{error ? `: ${error.message}` : ""}.</p>
         </AdminCard>
       ) : (
         <ReportBody r={r} wa={wa} />
@@ -178,13 +181,13 @@ function ReportBody({ r, wa }: { r: Report; wa: WaIds }) {
   return (
     <>
       <Section n={1} title="الملخص">
-        <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-7">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7">
           <AdminKpiTile label="طلبات جديدة" value={String(s.orders)} />
           <AdminKpiTile label="نسبة التأكيد" value={pct(s.confirmation_rate)} hint={`${s.confirmed} مؤكدة`} />
           <AdminKpiTile label="مسلّمة" value={String(s.delivered)} />
           <AdminKpiTile label="نسبة التسليم" value={pct(s.delivery_rate)} />
           <AdminKpiTile label="ملغاة" value={String(s.cancelled)} />
-          <AdminKpiTile label="المبيعات" value={money(s.sales)} />
+          <AdminKpiTile label="المبيعات" value={money(s.sales)} emphasize />
           <AdminKpiTile label="الربح التقريبي" value={money(s.profit)} />
         </div>
       </Section>
@@ -221,7 +224,7 @@ function ReportBody({ r, wa }: { r: Report; wa: WaIds }) {
       <Section n={4} title="المندوبون">
         <div className="overflow-x-auto">
           <table className="w-full min-w-[640px] text-sm">
-            <thead className="text-xs text-muted">
+            <thead className="admin-eyebrow">
               <tr>
                 {["المندوب", "قبل", "سلّم", "ألغى", "لا يرد", "أجّل", "النقد المستحق عليه", "رسومه"].map((h) => (
                   <th key={h} className="p-2 text-start">
@@ -254,7 +257,7 @@ function ReportBody({ r, wa }: { r: Report; wa: WaIds }) {
         ) : (
           <ul className="flex flex-wrap gap-2 text-sm">
             {Object.entries(r.cancellations.by_reason).map(([k, n]) => (
-              <li key={k} className="rounded-full border border-[var(--border)] px-3 py-1">
+              <li key={k} className="rounded-full bg-fill px-3 py-1.5 font-medium">
                 {REASON[k] ?? k}: <span className="tabular-nums">{n}</span>
               </li>
             ))}

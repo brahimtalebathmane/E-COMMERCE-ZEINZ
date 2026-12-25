@@ -523,10 +523,11 @@ export function StaffAdminView({ initialStaff }: Props) {
                 />
               </div>
               {editingId ? (
-                <label className="flex min-h-[44px] cursor-pointer items-center gap-3 rounded-xl border border-line-strong px-3 py-2">
+                <label className="flex min-h-[48px] cursor-pointer flex-row-reverse items-center justify-between gap-3 rounded-xl bg-fill px-3.5 py-2">
                   <input
                     type="checkbox"
-                    className="h-4 w-4 accent-[var(--accent)]"
+                    role="switch"
+                    className="admin-switch"
                     checked={form.isActive}
                     onChange={(e) => setForm((f) => ({ ...f, isActive: e.target.checked }))}
                   />

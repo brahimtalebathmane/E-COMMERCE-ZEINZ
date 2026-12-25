@@ -30,7 +30,7 @@ export const ProductFormGallerySection = memo(function ProductFormGallerySection
     <section className="sm:col-span-2 space-y-3 admin-card p-4 md:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h3 className="text-sm font-semibold">{a.productForm.gallery}</h3>
+          <h3 className="admin-section-title">{a.productForm.gallery}</h3>
           <p className="mt-1 text-xs text-muted">{a.productForm.galleryHint}</p>
         </div>
         <button
@@ -170,7 +170,7 @@ export const ProductFormCtaStickySection = memo(function ProductFormCtaStickySec
     <>
       <section className="sm:col-span-2 space-y-4 rounded-2xl bg-fill p-4">
         <div>
-          <h3 className="text-sm font-semibold">بانر الطلب (قبل التواصل)</h3>
+          <h3 className="admin-section-title">بانر الطلب (قبل التواصل)</h3>
           <p className="mt-1 text-xs text-muted">
             يظهر بين الأسئلة الشائعة وقسم التواصل. ارفع صورة خلفية أو الصق رابطاً مباشراً، واضبط شفافية الطبقة
             الداكنة فوق الصورة لتحسين وضوح الزر.
@@ -235,7 +235,7 @@ export const ProductFormCtaStickySection = memo(function ProductFormCtaStickySec
         className="sm:col-span-2 space-y-4 admin-card p-4 md:p-5"
       >
         <div>
-          <h3 className="text-sm font-semibold">الشريط السفلي الثابت (أسعار + عدّاد + زر الطلب)</h3>
+          <h3 className="admin-section-title">الشريط السفلي الثابت (أسعار + عدّاد + زر الطلب)</h3>
           <p className="mt-1 text-xs text-muted">
             يظهر ملصقاً على جميع مقاسات الشاشة. الأسعار والخصم من حقول السعر أعلاه. نص زر الطلب من حقول «cta» أعلاه.
             اختياري: وقت انتهاء العرض للعد التنازلي؛ إن ترك فارغاً أو عُطّل العدّاد يُخفى المؤقت ويبقى السعر والزر.
@@ -386,7 +386,7 @@ export const ProductFormFeaturesSection = memo(function ProductFormFeaturesSecti
     <section className="sm:col-span-2 space-y-3 admin-card p-4 md:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h3 className="text-sm font-semibold">{a.productForm.features}</h3>
+          <h3 className="admin-section-title">{a.productForm.features}</h3>
           <p className="mt-1 text-xs text-muted">{a.productForm.featuresHintBilingual}</p>
         </div>
         <button
@@ -490,7 +490,7 @@ export const ProductFormTestimonialsSection = memo(function ProductFormTestimoni
     <section className="sm:col-span-2 space-y-3 admin-card p-4 md:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h3 className="text-sm font-semibold">{a.productForm.testimonialsSection}</h3>
+          <h3 className="admin-section-title">{a.productForm.testimonialsSection}</h3>
           <p className="mt-1 text-xs text-muted">{a.productForm.testimonialsHintBilingual}</p>
         </div>
         <button
@@ -778,7 +778,7 @@ export const ProductFormFaqsSection = memo(function ProductFormFaqsSection({
     <section className="sm:col-span-2 space-y-3 admin-card p-4 md:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h3 className="text-sm font-semibold">{a.productForm.faqSection}</h3>
+          <h3 className="admin-section-title">{a.productForm.faqSection}</h3>
           <p className="mt-1 text-xs text-muted">{a.productForm.faqHintBilingual}</p>
         </div>
         <button
@@ -913,7 +913,7 @@ export const ProductFormSpecsSection = memo(function ProductFormSpecsSection({
     <section className="sm:col-span-2 space-y-3 admin-card p-4 md:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h3 className="text-sm font-semibold">{a.productForm.specsSection}</h3>
+          <h3 className="admin-section-title">{a.productForm.specsSection}</h3>
           <p className="mt-1 text-xs text-muted">{a.productForm.specsHintBilingual}</p>
         </div>
         <button
