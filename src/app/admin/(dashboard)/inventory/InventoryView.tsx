@@ -8,8 +8,10 @@ import { formatDateAr, formatDateTimeAr } from "@/lib/format-date";
 import {
   AdminBadge,
   AdminCard,
+  AdminEmptyState,
   AdminLinkButton,
   AdminPageHeader,
+  AdminSortTh,
   AdminTable,
   AdminTableBody,
   AdminTableHead,
@@ -20,6 +22,7 @@ import {
 import type { PurchaseRow, StockRow } from "@/lib/inventory/data";
 
 type Filter = "all" | "low" | "negative";
+type SortKey = "name" | "onHand" | "reserved" | "available";
 
 function availableClass(level: StockRow["level"]): string {
   if (level === "negative") return "font-bold text-danger";
@@ -44,11 +47,22 @@ export function InventoryView({
   const lowCount = rows.filter((r) => r.level === "low").length;
   const negativeCount = rows.filter((r) => r.level === "negative").length;
 
+  const [sort, setSort] = useState<{ key: SortKey; dir: "asc" | "desc" }>({ key: "name", dir: "asc" });
   const visible = useMemo(() => {
-    if (filter === "low") return rows.filter((r) => r.level === "low");
-    if (filter === "negative") return rows.filter((r) => r.level === "negative");
-    return rows;
-  }, [rows, filter]);
+    const list =
+      filter === "low"
+        ? rows.filter((r) => r.level === "low")
+        : filter === "negative"
+          ? rows.filter((r) => r.level === "negative")
+          : rows;
+    const sign = sort.dir === "asc" ? 1 : -1;
+    return [...list].sort((x, y) =>
+      sort.key === "name" ? sign * x.name.localeCompare(y.name, "ar") : sign * ((x[sort.key] ?? 0) - (y[sort.key] ?? 0)),
+    );
+  }, [rows, filter, sort]);
+  const sortBy = (key: SortKey) =>
+    setSort((s) => (s.key === key ? { key, dir: s.dir === "asc" ? "desc" : "asc" } : { key, dir: key === "name" ? "asc" : "desc" }));
+  const dirOf = (key: SortKey) => (sort.key === key ? sort.dir : null);
 
   return (
     <div className="space-y-5">
@@ -109,9 +123,9 @@ export function InventoryView({
       </div>
 
       {rows.length === 0 ? (
-        <p className="text-sm text-muted">{a.inventory.noProducts}</p>
+        <div className="admin-card"><AdminEmptyState title={a.inventory.noProducts} /></div>
       ) : visible.length === 0 ? (
-        <p className="text-sm text-muted">{a.inventory.noneInFilter}</p>
+        <div className="admin-card"><AdminEmptyState title={a.inventory.noneInFilter} /></div>
       ) : (
         <>
           {/* Phone: one row per product, the available stock large */}
@@ -157,10 +171,10 @@ export function InventoryView({
             <AdminTable>
               <AdminTableHead>
                 <tr>
-                  <AdminTh>{a.inventory.colProduct}</AdminTh>
-                  <AdminTh align="end">{a.inventory.colOnHand}</AdminTh>
-                  <AdminTh align="end">{a.inventory.colReserved}</AdminTh>
-                  <AdminTh align="end">{a.inventory.colAvailable}</AdminTh>
+                  <AdminSortTh dir={dirOf("name")} onSort={() => sortBy("name")}>{a.inventory.colProduct}</AdminSortTh>
+                  <AdminSortTh align="end" dir={dirOf("onHand")} onSort={() => sortBy("onHand")}>{a.inventory.colOnHand}</AdminSortTh>
+                  <AdminSortTh align="end" dir={dirOf("reserved")} onSort={() => sortBy("reserved")}>{a.inventory.colReserved}</AdminSortTh>
+                  <AdminSortTh align="end" dir={dirOf("available")} onSort={() => sortBy("available")}>{a.inventory.colAvailable}</AdminSortTh>
                   <AdminTh align="end">{a.inventory.colThreshold}</AdminTh>
                   <AdminTh align="end">{a.inventory.colHistory}</AdminTh>
                 </tr>

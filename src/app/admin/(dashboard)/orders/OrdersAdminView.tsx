@@ -50,6 +50,7 @@ import {
   AdminActionMenu,
   AdminBadge,
   AdminButton,
+  AdminEmptyState,
   AdminInput,
   AdminPageHeader,
   AdminSelect,
@@ -243,9 +244,14 @@ function MetricPill({
   label,
   value,
   tone,
+  active = false,
+  onClick,
 }: {
   label: string;
   value: number;
+  active?: boolean;
+  /** Filters the list to this status (tap again to clear). */
+  onClick?: () => void;
   tone:
     | "pending"
     | "confirmed"
@@ -264,7 +270,14 @@ function MetricPill({
   } as const;
   const hue = STATUS_HUE_CLASSES[hueMap[tone]];
   return (
-    <div className="flex min-w-0 flex-col gap-0.5 rounded-xl bg-surface px-2.5 py-2 md:min-w-[7.5rem] md:flex-row md:items-center md:gap-2 md:px-3">
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={`admin-pressable flex min-w-0 flex-col gap-0.5 rounded-xl px-2.5 py-2 text-start md:min-w-[7.5rem] md:flex-row md:items-center md:gap-2 md:px-3 ${
+        active ? "bg-[var(--foreground)] text-[var(--background)] [&_*]:!text-[var(--background)]" : "bg-surface shadow-[var(--admin-shadow)]"
+      }`}
+    >
       <span className="flex min-w-0 items-center gap-1.5 text-[11px] font-medium text-muted md:order-2 md:text-[13px]">
         <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${hue.dot}`} aria-hidden />
         <span className="truncate">{label}</span>
@@ -272,7 +285,7 @@ function MetricPill({
       <span className="text-[17px] font-bold tabular-nums leading-tight md:order-1" dir="ltr">
         {value}
       </span>
-    </div>
+    </button>
   );
 }
 
@@ -984,6 +997,19 @@ export function OrdersAdminView({
     }
   }
 
+  /** A summary tile filters the list to its status; the same tile clears it. */
+  function statusFilter(status: OrderStatus) {
+    const active = filters.statuses.length === 1 && filters.statuses[0] === status;
+    return {
+      active,
+      onClick: () => {
+        const next = { ...filters, statuses: active ? [] : [status], q: search };
+        const qs = serializeOrderListFilters(next);
+        router.push(qs ? `/admin/orders?${qs}` : "/admin/orders", { scroll: false });
+      },
+    };
+  }
+
   return (
     <>
       <AdminPageHeader
@@ -1053,7 +1079,7 @@ export function OrdersAdminView({
       ) : null}
 
       {filtersActive && baseCount === 0 ? (
-        <p className="mt-6 text-sm text-muted">{a.orders.filters.noMatches}</p>
+        <div className="admin-card mt-5"><AdminEmptyState title={a.orders.filters.noMatches} /></div>
       ) : null}
 
       <DeliveryQueues
@@ -1097,15 +1123,15 @@ export function OrdersAdminView({
 
         {/* Aggregate metrics for the active segment: one compact strip */}
         <div className="grid grid-cols-4 gap-2 md:flex md:flex-wrap" aria-label={a.orders.segmentSummaryTitle}>
-          <MetricPill label={a.orders.metricPending} value={segmentCounts.pending} tone="pending" />
-          <MetricPill label={a.orders.metricConfirmed} value={segmentCounts.confirmed} tone="confirmed" />
-          <MetricPill label={a.orders.metricShipped} value={segmentCounts.shipped} tone="shipped" />
-          <MetricPill label={a.orders.metricCancelled} value={segmentCounts.cancelled} tone="cancelled" />
+          <MetricPill label={a.orders.metricPending} value={segmentCounts.pending} tone="pending" {...statusFilter("pending")} />
+          <MetricPill label={a.orders.metricConfirmed} value={segmentCounts.confirmed} tone="confirmed" {...statusFilter("confirmed")} />
+          <MetricPill label={a.orders.metricShipped} value={segmentCounts.shipped} tone="shipped" {...statusFilter("shipped")} />
+          <MetricPill label={a.orders.metricCancelled} value={segmentCounts.cancelled} tone="cancelled" {...statusFilter("cancelled")} />
           {segmentCounts.needsAttention > 0 ? (
-            <MetricPill label={a.orders.metricNeedsAttention} value={segmentCounts.needsAttention} tone="attention" />
+            <MetricPill label={a.orders.metricNeedsAttention} value={segmentCounts.needsAttention} tone="attention" {...statusFilter("requires_human_intervention")} />
           ) : null}
           {segmentCounts.internalReturn > 0 ? (
-            <MetricPill label={a.orders.metricInternalReturn} value={segmentCounts.internalReturn} tone="return" />
+            <MetricPill label={a.orders.metricInternalReturn} value={segmentCounts.internalReturn} tone="return" {...statusFilter("internal_return")} />
           ) : null}
         </div>
       </div>
@@ -1198,7 +1224,7 @@ export function OrdersAdminView({
       {listLoading && filteredRows.length === 0 ? <ZeinaLoader size="sm" /> : null}
 
       {baseCount > 0 && filteredRows.length === 0 && !listLoading ? (
-        <p className="mt-6 text-sm text-muted">{a.orders.searchNoResults}</p>
+        <div className="admin-card mt-5"><AdminEmptyState title={a.orders.searchNoResults} /></div>
       ) : null}
 
       {filteredRows.length > 0 ? (

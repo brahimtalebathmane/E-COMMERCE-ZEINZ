@@ -15,6 +15,7 @@ export {
   AdminTableBody,
   AdminTableHead,
   AdminTableRow,
+  AdminSortTh,
   AdminTd,
   AdminTh,
 } from "./AdminTable";

@@ -9,6 +9,7 @@ import { formatDateAr } from "@/lib/format-date";
 import {
   AdminActionMenu,
   AdminButton,
+  AdminEmptyState,
   AdminInput,
   AdminSheet,
   AdminSheetActions,
@@ -69,7 +70,7 @@ export function TransactionsTable({
   }
 
   if (rows.length === 0) {
-    return <p className="p-4 text-sm text-muted">{a.treasury.noTransactions}</p>;
+    return <AdminEmptyState title={a.treasury.noTransactions} />;
   }
 
   const reversibleOf = (t: TreasuryTransaction) =>

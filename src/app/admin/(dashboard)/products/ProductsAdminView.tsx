@@ -12,6 +12,7 @@ import {
   AdminActionMenu,
   AdminBadge,
   AdminButton,
+  AdminEmptyState,
   AdminLinkButton,
   AdminPageHeader,
   productPipelineHue,
@@ -332,7 +333,9 @@ export function ProductsAdminView({ products, currency }: Props) {
       ) : null}
 
       {filtered.length === 0 ? (
-        <p className="mt-10 text-center text-sm text-muted">{a.pipeline.emptyTab}</p>
+        <div className="admin-card mt-5">
+          <AdminEmptyState title={a.pipeline.emptyTab} />
+        </div>
       ) : (
         <>
           {/* Mobile cards */}
