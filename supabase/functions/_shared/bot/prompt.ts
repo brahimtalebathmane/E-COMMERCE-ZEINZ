@@ -246,8 +246,10 @@ function latinTokens(text: string): string[] {
  *   nothing readable (emojis, numbers) → the previous language, default ar.
  */
 export function detectLanguage(all: Array<string | null | undefined>, previous: string | null): BotLanguage {
+  // wa_bot_run_context prefixes a reply with the quoted message of ours
+  // («[العميل يرد على رسالتنا: «…»] …»): that Arabic is ours, not the customer's.
   // Meta's pre-filled ad messages are not the customer's language (shop rules: answer them in Arabic).
-  const texts = all.filter((t) => !t || !AD_PREFILLED.test(t));
+  const texts = all.map(stripQuotedReply).filter((t) => !t || !AD_PREFILLED.test(t));
   // The newest message the customer wrote decides: the ad's pre-filled product
   // name is Arabic even when the customer then writes French ("مكنسة السيارة" +
   // "Le prix"); joining them answered in Arabic and the French reply was rejected.
@@ -256,6 +258,16 @@ export function detectLanguage(all: Array<string | null | undefined>, previous: 
     if (one) return one;
   }
   return detectJoined(texts, previous);
+}
+
+const QUOTED_REPLY_HEAD = "[العميل يرد على رسالتنا: «";
+const QUOTED_REPLY_END = "»] ";
+
+/** The customer's own words: drops a leading quoted-reply prefix (up to the first "»] "). */
+export function stripQuotedReply(text: string | null | undefined): string | null | undefined {
+  if (!text || !text.startsWith(QUOTED_REPLY_HEAD)) return text;
+  const end = text.indexOf(QUOTED_REPLY_END, QUOTED_REPLY_HEAD.length);
+  return end < 0 ? text : text.slice(end + QUOTED_REPLY_END.length);
 }
 
 /** A language only when this one text clearly shows it. */
