@@ -175,7 +175,8 @@ with c(num, file, kind, obj, detail, extra) as (values
   ('036','036_rbac_staff_permissions.sql','function','is_owner_user',null,null),
   ('036','036_rbac_staff_permissions.sql','function','is_active_panel_user',null,null),
   ('036','036_rbac_staff_permissions.sql','function','has_panel_permission',null,null),
-  ('036','036_rbac_staff_permissions.sql','fn_body','handle_new_user',null,'%meta_permissions%'),
+  -- 130 replaced handle_new_user (new users start as inactive staff); both write the 036 columns.
+  ('036','036_rbac_staff_permissions.sql','fn_body','handle_new_user',null,'%public.profiles%display_name%'),
   ('036','036_rbac_staff_permissions.sql','policy','profiles','profiles_select_owner',null),
   ('036','036_rbac_staff_permissions.sql','policy','product_ad_spend','product_ad_spend_select_admin','%has_panel_permission%'),
   -- 037 (its orders_select_admin was later replaced by 042)
@@ -677,7 +678,41 @@ with c(num, file, kind, obj, detail, extra) as (values
   -- 128
   ('128','128_agent_unlimited_open_orders.sql','fn_body','automation_agent_open_orders',null,'%128: no row limit%'),
   ('128','128_agent_unlimited_open_orders.sql','data_zero','automation_settings','max_open_orders_per_agent','select count(*) as n from information_schema.columns where table_schema = ''public'' and table_name = ''automation_settings'' and column_name = ''max_open_orders_per_agent'' and column_default is not null'),
-  ('128','128_agent_unlimited_open_orders.sql','anon_no_exec','public.automation_agent_open_orders(uuid)',null,null)
+  ('128','128_agent_unlimited_open_orders.sql','anon_no_exec','public.automation_agent_open_orders(uuid)',null,null),
+  -- 130
+  ('130','130_lock_signup_and_trigger_grants.sql','fn_body','handle_new_user',null,'%is_active%'),
+  ('130','130_lock_signup_and_trigger_grants.sql','anon_no_exec','public.handle_new_user()',null,null),
+  -- 131
+  ('131','131_baseline_prod_only_objects.sql','table','admins',null,null),
+  ('131','131_baseline_prod_only_objects.sql','table','transport_companies',null,null),
+  ('131','131_baseline_prod_only_objects.sql','function','is_admin',null,null),
+  -- 133
+  ('133','133_system_health.sql','table','system_heartbeats',null,null),
+  ('133','133_system_health.sql','function','system_heartbeat',null,null),
+  ('133','133_system_health.sql','anon_no_exec','public.system_health()',null,null),
+  -- 134
+  ('134','134_jobs_queue.sql','table','jobs',null,null),
+  ('134','134_jobs_queue.sql','function','jobs_enqueue',null,null),
+  ('134','134_jobs_queue.sql','function','jobs_claim',null,null),
+  ('134','134_jobs_queue.sql','anon_no_exec','public.jobs_claim(text, integer, integer)',null,null),
+  -- 135
+  ('135','135_order_status_machine.sql','table','order_status_transitions',null,null),
+  ('135','135_order_status_machine.sql','table','order_status_violations',null,null),
+  ('135','135_order_status_machine.sql','trigger','trg_orders_zz_status_guard',null,null),
+  -- 136
+  ('136','136_customers_items_attribution.sql','table','customers',null,null),
+  ('136','136_customers_items_attribution.sql','trigger','trg_orders_zz_upsert_customer',null,null),
+  ('136','136_customers_items_attribution.sql','view','customer_stats',null,null),
+  ('136','136_customers_items_attribution.sql','view','order_items_v',null,null),
+  ('136','136_customers_items_attribution.sql','view','order_attribution_v',null,null),
+  -- 137
+  ('137','137_treasury_journal_integrity.sql','view','treasury_journal_v',null,null),
+  ('137','137_treasury_journal_integrity.sql','function','treasury_integrity',null,null),
+  ('137','137_treasury_journal_integrity.sql','fn_body','system_health',null,'%treasury_integrity%'),
+  -- 138
+  ('138','138_agent_portal.sql','table','agent_portal_tokens',null,null),
+  ('138','138_agent_portal.sql','function','agent_portal_view',null,null),
+  ('138','138_agent_portal.sql','anon_no_exec','public.agent_portal_view(text)',null,null)
 ),
 notes(file, note) as (values
   ('004_product_whatsapp_e164.sql', 'Was deleted from the repo; restored from git 2026-10-06.'),

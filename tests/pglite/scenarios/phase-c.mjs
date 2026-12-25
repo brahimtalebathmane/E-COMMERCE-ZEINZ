@@ -124,8 +124,11 @@ export default async function run() {
   await change(db, d, "shipped", "internal_return");
   await r.ok("returned order appears as a return fee", async () =>
     r.equal(await scalar(db, `select kind from public.treasury_unsettled_orders where order_id = $1`, [d]), "return_fee"));
-  await r.ok("settling only a return: expected is negative, the owner pays the agent", async () => {
-    await settle(db, { agent, account: cash, returns: [{ order_id: d }], received: -30 });
+  // 127: a return fee is no longer settled with the sales; it is paid from the agent account.
+  await r.fails("a settlement refuses returns", () =>
+    settle(db, { agent, account: cash, returns: [{ order_id: d }], received: -30 }), "fees_from_agent_account");
+  await r.ok("the return fee is paid to the agent as a delivery-fees movement on him", async () => {
+    await db.query(`select public.treasury_add_transaction(${MR}, $1, ${cat("delivery_fees")}, 30, $2, current_date, 'return fee', null)`, [cash, agent]);
     return r.equal(await balance(db, "Cash"), 1520);
   });
 
@@ -241,12 +244,17 @@ export default async function run() {
       await scalar(db, `select has_function_privilege('authenticated', 'public.treasury_settle(uuid, uuid, uuid, date, jsonb, jsonb, boolean, numeric, text, text, uuid)', 'execute')`),
     ], [false, false]));
 
-  for (const file of ["073_treasury.sql", "074_treasury_functions.sql"]) {
-    await r.ok(`${file} re-runs cleanly`, () => db.exec(readMigration(file)).then(() => undefined));
-  }
-  await r.ok("re-run does not duplicate categories or change balances", async () =>
-    r.equal([Number(await scalar(db, `select count(*) from public.treasury_categories where system_key is not null`)), await balance(db, "Cash")], [14, 1410]));
-
   await db.close();
+
+  // Re-runnable at their place in history (later migrations replace their views and functions,
+  // so re-running them on a fully migrated database would roll those back).
+  const early = await freshDb({ before: "075" });
+  const categories = async () => Number(await scalar(early, `select count(*) from public.treasury_categories where system_key is not null`));
+  const before = await categories();
+  for (const file of ["073_treasury.sql", "074_treasury_functions.sql"]) {
+    await r.ok(`${file} re-runs cleanly`, () => early.exec(readMigration(file)).then(() => undefined));
+  }
+  await r.ok("re-run does not duplicate categories", async () => r.equal(await categories(), before));
+  await early.close();
   return r.results;
 }

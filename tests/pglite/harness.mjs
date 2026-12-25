@@ -69,8 +69,12 @@ export async function freshDb({ before, beforeEach } = {}) {
       await db.exec(`alter table public.orders add column if not exists delivery_wilaya text,
         add column if not exists delivery_moughataa text, add column if not exists transport_company text;`);
     }
-    // 121 only rewrites policies created by hand on production (same conditions, faster form).
-    if (file === "121_performance.sql") sql = sql.replace(/^alter policy [^;]*;/gm, "");
+    // 121 rewrites policies (same conditions, faster form); some were created by hand on
+    // production and only exist here once 131 adds them, so each runs only if the policy exists.
+    if (file === "121_performance.sql") {
+      sql = sql.replace(/^alter policy (\w+) on public\.(\w+)[^;]*;/gm, (stmt, name, table) =>
+        `do $h$ begin if exists (select 1 from pg_policies where schemaname = 'public' and tablename = '${table}' and policyname = '${name}') then execute $q$${stmt}$q$; end if; end $h$;`);
+    }
     try {
       await db.exec(sql);
     } catch (error) {

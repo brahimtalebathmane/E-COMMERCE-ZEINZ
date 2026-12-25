@@ -73,6 +73,8 @@ export default async function run() {
   });
 
   await r.ok("down removes 091, up works again", async () => {
+    // 136's order_items_v reads orders.upsell_items: on a database past 136 that view goes first.
+    await db.exec(`drop view if exists public.order_items_v`);
     await db.exec(fs.readFileSync(ROLLBACK, "utf8"));
     const gone = await scalar(db, `select to_regclass('public.wa_upsell_offers') is null and to_regprocedure('public.wa_bot_run_context(uuid,integer,boolean)') is null`);
     await db.exec(readMigration("091_wa_bot_upsell_speed.sql"));
