@@ -20,12 +20,16 @@ import { createProviderFromEnv, ProviderConfigError } from "../_shared/provider/
 import type { NumberStatus, WhatsAppProvider } from "../_shared/provider/types.ts";
 import { createCampaignStore, createOutboundStore, type SupabaseLike } from "../_shared/supabase-stores.ts";
 import { handleWaSendRequest } from "../_shared/wa-send-handler.ts";
+import { mediaFix, MEDIA_BUCKET_PUBLIC } from "../_shared/media/fix.ts";
 
 const env = (name: string) => Deno.env.get(name);
 
 const db = createClient(env("SUPABASE_URL") ?? "", env("SUPABASE_SERVICE_ROLE_KEY") ?? "", {
   auth: { persistSession: false, autoRefreshToken: false },
 }) as unknown as SupabaseLike;
+const storage = createClient(env("SUPABASE_URL") ?? "", env("SUPABASE_SERVICE_ROLE_KEY") ?? "", {
+  auth: { persistSession: false, autoRefreshToken: false },
+});
 
 function log(message: string, fields?: Record<string, unknown>) {
   console.log(JSON.stringify({ fn: "wa-send", message, ...fields }));
@@ -87,6 +91,14 @@ Deno.serve((req) => {
           })
       : undefined,
     authorize,
+    mediaFix: (url, apply) =>
+      mediaFix(url, apply, {
+        supabaseUrl: env("SUPABASE_URL") ?? "",
+        upload: async (path, bytes, contentType) => {
+          const { error } = await storage.storage.from(MEDIA_BUCKET_PUBLIC).upload(path, bytes, { contentType, upsert: false, cacheControl: "31536000" });
+          if (error) throw new Error(`upload failed: ${error.message}`);
+        },
+      }),
     log,
   });
 });

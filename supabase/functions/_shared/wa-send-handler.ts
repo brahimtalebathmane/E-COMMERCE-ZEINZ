@@ -36,6 +36,8 @@ export type WaSendDeps = {
    * own backend (service-auth.ts). Absent = JWT role claim only, as before.
    */
   authorize?: (headers: Headers) => Promise<boolean>;
+  /** 146: check a stored campaign / usage video; with apply, save a Fast Start copy. */
+  mediaFix?: (url: string, apply: boolean) => Promise<unknown>;
 };
 
 /** Validates a template submission; returns an error message or the definition. */
@@ -249,6 +251,21 @@ export async function handleWaSendRequest(req: Request, deps: WaSendDeps): Promi
         const created = await deps.provider.createTemplate(def);
         deps.log("wa-send: template_create", { name: def.name, ok: created.ok, status: created.ok ? created.status : null });
         return json(200, { result: created });
+      }
+      case "media_fix": {
+        if (!deps.mediaFix) return json(501, { error: "media fix not available" });
+        const urls = Array.isArray(body.urls) ? body.urls.filter((u): u is string => typeof u === "string").slice(0, 20) : [];
+        if (!urls.length) return json(400, { error: "urls required" });
+        const results = [];
+        for (const url of urls) {
+          try {
+            results.push({ ok: true, ...(await deps.mediaFix(url, body.apply === true) as Record<string, unknown>) });
+          } catch (e) {
+            results.push({ ok: false, url, error: (e instanceof Error ? e.message : String(e)).slice(0, 300) });
+          }
+        }
+        deps.log("wa-send: media_fix", { count: urls.length, apply: body.apply === true });
+        return json(200, { results });
       }
       case "campaign_tick":
         if (!deps.campaignTick) return json(501, { error: "campaign sender not available" });
