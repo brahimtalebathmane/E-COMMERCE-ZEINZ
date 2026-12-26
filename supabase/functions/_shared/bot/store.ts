@@ -9,6 +9,32 @@ import type { BotContext, BotDryContext, BotLatest, BotRunRecord, BotStore, Conv
 type DbError = { message: string; code?: string } | null;
 type DbResult<T = unknown> = PromiseLike<{ data: T | null; error: DbError }>;
 
+/** 142: one product's offer price for this conversation (marketing_offer_prices). */
+export type OfferPrice = { product_id: string; price: number | string };
+
+/**
+ * 142: the catalog as this customer was offered it: the offered product's price is the
+ * campaign's price (the catalog price stays as the old price when it was higher).
+ */
+export function withOfferPrices<T extends { id: string; price: number; old_price: number | null }>(
+  products: T[],
+  offers: OfferPrice[] | null | undefined,
+): T[] {
+  if (!Array.isArray(offers) || offers.length === 0) return products;
+  const byId = new Map<string, number>();
+  for (const o of offers) {
+    const price = Number(o?.price);
+    if (o && typeof o.product_id === "string" && Number.isFinite(price) && price > 0) byId.set(o.product_id, price);
+  }
+  if (byId.size === 0) return products;
+  return products.map((p) => {
+    const price = byId.get(p.id);
+    if (price === undefined || price === p.price) return p;
+    const usual = Math.max(p.price, p.old_price ?? 0);
+    return { ...p, price, old_price: usual > price ? usual : null };
+  });
+}
+
 export type BotDb = {
   rpc(fn: string, args?: Record<string, unknown>): DbResult;
   /** supabase-js table access; absent (PGlite tests) = no follow-up duplicate check. */
@@ -247,11 +273,15 @@ export function createBotStore(db: BotDb, now: () => number = Date.now): BotStor
     },
     async context(conversationId, history) {
       const fresh = !statics || now() - statics.at > STATIC_CACHE_MS;
-      const r = await call<BotContext>(db, "wa_bot_run_context", { p_conversation: conversationId, p_history: history, p_static: fresh });
+      const [r, offerPrices] = await Promise.all([
+        call<BotContext>(db, "wa_bot_run_context", { p_conversation: conversationId, p_history: history, p_static: fresh }),
+        // 142: the price a free-text offer campaign gave this number (never blocks the run).
+        call<OfferPrice[]>(db, "marketing_offer_prices", { p_conversation: conversationId }).catch(() => null),
+      ]);
       if (!r?.conversation || !r.settings) return null;
       if (fresh) statics = { at: now(), rules: r.rules ?? [], products: r.products ?? [], offers: r.offers ?? [] };
       const s = statics as NonNullable<typeof statics>;
-      return { ...r, rules: s.rules, products: s.products, offers: s.offers };
+      return { ...r, rules: s.rules, products: withOfferPrices(s.products, offerPrices), offers: s.offers };
     },
     async upsellRecordSent(offerId, orderId, conversationId) {
       const r = await call<{ id: string; unit_price: number | string; currency: string }>(db, "wa_upsell_record_sent", {

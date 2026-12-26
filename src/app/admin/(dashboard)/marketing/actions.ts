@@ -9,8 +9,15 @@ import {
   campaignTemplateIssue,
   declineButtonIndex,
   isCampaignTemplate,
+  isOfferTemplate,
   isPromoTemplate,
+  offerParagraphs,
+  offerParams,
+  offerTemplateName,
+  offerTextIssue,
   orderButtonIndex,
+  parseOfferPrice,
+  type OfferKind,
   promoParams,
   promoPriceText,
   renderTemplateBody,
@@ -283,6 +290,8 @@ export async function createCampaignAction(input: {
   /** 141 */
   headerVideoUrl?: string | null;
   promo?: { productId: string; benefitAr: string; benefitFr?: string | null } | null;
+  /** 142: free-text offer (the template is picked here from the number of paragraphs). */
+  offer?: { kind: OfferKind; productId: string; price: number | string; textAr: string; textFr?: string | null } | null;
   audienceFilters?: ContactsAudienceFilters | null;
   audienceType: AudienceType;
   productId?: string | null;
@@ -294,7 +303,23 @@ export async function createCampaignAction(input: {
     await requireLocalOperationsScope();
 
     const templates = await listApprovedTemplates();
-    const template = templates.find((t) => t.name === input.templateName && t.language === input.templateLanguage);
+    // 142: an offer's template follows its text (1 to 3 paragraphs), never the browser's choice.
+    let offerError: string | null = null;
+    let offerTemplate: string | null = null;
+    if (input.offer) {
+      const kind: OfferKind | null = input.offer.kind === "video" || input.offer.kind === "image" ? input.offer.kind : null;
+      const price = parseOfferPrice(input.offer.price);
+      const textAr = String(input.offer.textAr ?? "");
+      offerError = !kind ? "نوع العرض غير صالح." : !price ? "اكتب سعراً صالحاً للعرض." : offerTextIssue(textAr, price, "ar");
+      if (!offerError && kind && price) offerTemplate = offerTemplateName(kind, offerParagraphs(textAr, price, "ar").length);
+      if (offerError) return { ok: false, error: offerError };
+    }
+    const template = offerTemplate
+      ? templates.find((t) => t.name === offerTemplate && t.language === "ar")
+      : templates.find((t) => t.name === input.templateName && t.language === input.templateLanguage);
+    if (offerTemplate && !template) {
+      return { ok: false, error: `قالب العرض بهذا العدد من الفقرات (${offerTemplate}) غير معتمد بعد من Meta.` };
+    }
     let params: ParamSpec[] = (Array.isArray(input.params) ? input.params : []).map((p) =>
       p && p.kind === "customer_name" ? { kind: "customer_name" } : { kind: "text", value: String((p as { value?: unknown })?.value ?? "").trim() },
     );
@@ -311,7 +336,38 @@ export async function createCampaignAction(input: {
       paramsFr: ParamSpec[] | null;
       frTemplate: WaTemplateInfo | null;
     } = null;
-    if (promoTemplate) {
+    if (template && isOfferTemplate(template.name) && !input.offer) return { ok: false, error: "اختر «عرض بنص حر» واكتب النص والسعر." };
+    if (template && isOfferTemplate(template.name) && input.offer) {
+      // 142: the team's own text and price; the product only says what is sold and what the bot sells.
+      const productId = input.offer.productId ?? "";
+      if (!UUID.test(productId)) return { ok: false, error: "اختر «المنتج المعروض»." };
+      const product = await readPromoProduct(productId);
+      if (!product) return { ok: false, error: "المنتج المعروض غير موجود." };
+      if (!product.botEnabled) return { ok: false, error: "المنتج المعروض غير مفعّل في البوت: من يضغط «اطلب الآن» لن يجد من يكمل معه البيع." };
+      const price = parseOfferPrice(input.offer.price) as number;
+      const paragraphsAr = offerParagraphs(String(input.offer.textAr ?? ""), price, "ar");
+      params = offerParams(paragraphsAr);
+      const textFr = String(input.offer.textFr ?? "").trim();
+      let paramsFr: ParamSpec[] | null = null;
+      let frTemplate: WaTemplateInfo | null = null;
+      if (textFr) {
+        const frIssue = offerTextIssue(textFr, price, "fr");
+        if (frIssue) return { ok: false, error: frIssue };
+        const paragraphsFr = offerParagraphs(textFr, price, "fr");
+        if (paragraphsFr.length !== paragraphsAr.length) {
+          return { ok: false, error: `النص الفرنسي يجب أن يكون بعدد فقرات النص العربي (${paragraphsAr.length}).` };
+        }
+        frTemplate = templates.find((t) => t.name === template.name && t.language === "fr" && isCampaignTemplate(t)) ?? null;
+        paramsFr = frTemplate ? offerParams(paragraphsFr) : null;
+      }
+      promo = {
+        product: { ...product, price },
+        benefitAr: "",
+        benefitFr: null,
+        paramsFr,
+        frTemplate: paramsFr ? frTemplate : null,
+      };
+    } else if (promoTemplate) {
       const productId = input.promo?.productId ?? "";
       if (!UUID.test(productId)) return { ok: false, error: "اختر «المنتج المعروض»." };
       const product = await readPromoProduct(productId);
@@ -379,8 +435,8 @@ export async function createCampaignAction(input: {
         promo_kind: promo ? (headerFormat === "VIDEO" ? "video" : "image") : null,
         promo_name_ar: promo?.product.nameAr ?? null,
         promo_name_fr: promo?.product.nameFr ?? null,
-        promo_benefit_ar: promo?.benefitAr ?? null,
-        promo_benefit_fr: promo?.benefitFr ?? null,
+        promo_benefit_ar: promo?.benefitAr || null,
+        promo_benefit_fr: promo?.benefitFr || null,
         promo_price: promo?.product.price ?? null,
         template_language_fr: promo?.frTemplate ? promo.frTemplate.language : null,
         template_params_fr: promo?.frTemplate ? promo.paramsFr : null,
@@ -418,12 +474,20 @@ export async function createCampaignAction(input: {
   }
 }
 
-/** 141: the price on a promo campaign must still be the product's price (what the bot says). */
-async function promoPriceIssue(campaign: { promo_product_id: string | null; promo_price: number | string | null }): Promise<string | null> {
+/**
+ * 141: the price on a promo campaign must still be the product's price (what the bot says).
+ * 142: a free-text offer keeps the team's own price (the bot and the order use it).
+ */
+async function promoPriceIssue(campaign: {
+  promo_product_id: string | null;
+  promo_price: number | string | null;
+  template_name?: string | null;
+}): Promise<string | null> {
   if (!campaign.promo_product_id) return null;
   const product = await readPromoProduct(campaign.promo_product_id);
   if (!product) return "المنتج المعروض لم يعد موجوداً.";
   if (!product.botEnabled) return "المنتج المعروض لم يعد مفعّلاً في البوت.";
+  if (isOfferTemplate(campaign.template_name)) return Number(campaign.promo_price) > 0 ? null : "سعر العرض غير صالح.";
   if (Number(campaign.promo_price) !== product.price) {
     return `تغيّر سعر المنتج (${promoPriceText(Number(campaign.promo_price))} ← ${promoPriceText(product.price)} أوقية). احذف هذه المسودة وأنشئ الحملة من جديد حتى يطابق السعر ما يقوله البوت.`;
   }
@@ -451,7 +515,7 @@ export async function campaignSendPreviewAction(campaignId: string): Promise<{ o
     const supabase = createServiceClient();
     const { data: campaign, error } = await supabase
       .from("marketing_campaigns")
-      .select("id, audience_type, product_id, exclude_shipped_product_ids, status, country_id, channel, promo_product_id, promo_price, template_language_fr, audience_filters")
+      .select("id, audience_type, product_id, exclude_shipped_product_ids, status, country_id, channel, promo_product_id, promo_price, template_language_fr, audience_filters, template_name")
       .eq("id", campaignId)
       .maybeSingle();
     if (error || !campaign) return { ok: false, error: error?.message || "الحملة غير موجودة." };
@@ -545,7 +609,7 @@ export async function sendCampaignAction(campaignId: string): Promise<SendCampai
 
     const { data: campaign, error: gErr } = await supabase
       .from("marketing_campaigns")
-      .select("id, audience_type, product_id, exclude_shipped_product_ids, status, country_id, channel, promo_product_id, promo_price, template_language_fr, audience_filters")
+      .select("id, audience_type, product_id, exclude_shipped_product_ids, status, country_id, channel, promo_product_id, promo_price, template_language_fr, audience_filters, template_name")
       .eq("id", campaignId)
       .maybeSingle();
     if (gErr || !campaign) return { ok: false, error: gErr?.message || "الحملة غير موجودة." };

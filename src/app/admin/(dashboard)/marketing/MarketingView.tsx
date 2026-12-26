@@ -18,8 +18,16 @@ import { createClient } from "@/lib/supabase/client";
 import {
   campaignTemplateIssue,
   defaultParams,
+  isOfferTemplate,
   isPromoTemplate,
+  OFFER_MAX_PARAGRAPHS,
+  offerParagraphs,
+  offerParams,
+  offerTemplateName,
+  offerTextIssue,
+  parseOfferPrice,
   promoParams,
+  type OfferKind,
   promoPriceText,
   renderTemplateBody,
   stopButtonIndex,
@@ -308,32 +316,69 @@ export function MarketingView({ data, prefill = null }: { data: MarketingData; p
   const [benefitAr, setBenefitAr] = useState("");
   const [benefitFr, setBenefitFr] = useState("");
   const [previewLang, setPreviewLang] = useState<"ar" | "fr">("ar");
+  // 142: free-text offer (the team's whole text and price; the template follows the paragraphs)
+  const [offerTextAr, setOfferTextAr] = useState("");
+  const [offerTextFr, setOfferTextFr] = useState("");
+  const [offerPrice, setOfferPrice] = useState("");
 
-  const selectedTemplate = useMemo(() => templates?.find((t) => templateKey(t) === selectedKey) ?? null, [templates, selectedKey]);
-  const promo = selectedTemplate ? isPromoTemplate(selectedTemplate.name) : false;
+  const offerKind: OfferKind | null = selectedKey === "offer:video" ? "video" : selectedKey === "offer:image" ? "image" : null;
+  const offerPriceNum = parseOfferPrice(offerPrice);
+  const offerParasAr = useMemo(() => (offerKind ? offerParagraphs(offerTextAr, offerPriceNum, "ar") : []), [offerKind, offerTextAr, offerPriceNum]);
+  const offerParasFr = useMemo(() => (offerKind ? offerParagraphs(offerTextFr, offerPriceNum, "fr") : []), [offerKind, offerTextFr, offerPriceNum]);
+  const offerCount = Math.min(Math.max(offerParasAr.length, 1), OFFER_MAX_PARAGRAPHS);
+  const offerKindsApproved = useMemo(
+    () =>
+      (["video", "image"] as OfferKind[]).filter((k) =>
+        (templates ?? []).some((t) => t.language === "ar" && t.name.startsWith(`zeinz_offer_${k}_`)),
+      ),
+    [templates],
+  );
+
+  const selectedTemplate = useMemo(() => {
+    if (offerKind) return templates?.find((t) => t.name === offerTemplateName(offerKind, offerCount) && t.language === "ar") ?? null;
+    return templates?.find((t) => templateKey(t) === selectedKey) ?? null;
+  }, [templates, selectedKey, offerKind, offerCount]);
+  const promo = offerKind !== null || (selectedTemplate ? isPromoTemplate(selectedTemplate.name) : false);
   const frTemplate = useMemo(
     () => (promo && selectedTemplate ? templates?.find((t) => t.name === selectedTemplate.name && t.language === "fr") ?? null : null),
     [promo, selectedTemplate, templates],
   );
-  const headerKind = selectedTemplate?.headerFormat?.toUpperCase() ?? null;
+  const headerKind = offerKind ? offerKind.toUpperCase() : selectedTemplate?.headerFormat?.toUpperCase() ?? null;
 
   const effectiveParams: ParamSpec[] = useMemo(() => {
+    if (offerKind) return offerParams(offerParasAr.length ? offerParasAr : [""]);
     if (!promo) return params;
     return promoParams({
       productName: promoProduct?.nameAr ?? "",
       benefit: benefitAr,
       price: promoProduct ? promoPriceText(promoProduct.price) : "",
     });
-  }, [promo, params, promoProduct, benefitAr]);
+  }, [offerKind, offerParasAr, promo, params, promoProduct, benefitAr]);
   const frParams: ParamSpec[] | null = useMemo(() => {
+    if (offerKind) return offerParasFr.length ? offerParams(offerParasFr) : null;
     if (!promo || !promoProduct) return null;
     return promoParams({ productName: promoProduct.nameFr ?? "", benefit: benefitFr, price: promoPriceText(promoProduct.price) });
-  }, [promo, promoProduct, benefitFr]);
+  }, [offerKind, offerParasFr, promo, promoProduct, benefitFr]);
 
+  const offerFrIssue = offerKind && offerTextFr.trim()
+    ? offerTextIssue(offerTextFr, offerPriceNum, "fr") ??
+      (offerParasFr.length !== offerParasAr.length ? `النص الفرنسي يجب أن يكون بعدد فقرات النص العربي (${offerParasAr.length}).` : null)
+    : null;
+  const offerIssue = offerKind
+    ? !offerPriceNum
+      ? "اكتب سعر العرض."
+      : offerTextIssue(offerTextAr, offerPriceNum, "ar") ??
+        offerFrIssue ??
+        (!selectedTemplate ? `قالب العرض بـ ${offerCount} فقرة (${offerTemplateName(offerKind, offerCount)}) غير معتمد بعد من Meta.` : null)
+    : null;
   const templateIssue =
-    promo && !promoProductId ? "اختر «المنتج المعروض»." : campaignTemplateIssue(selectedTemplate, effectiveParams, { imageUrl, videoUrl });
+    promo && !promoProductId
+      ? "اختر «المنتج المعروض»."
+      : offerIssue ?? campaignTemplateIssue(selectedTemplate, effectiveParams, { imageUrl, videoUrl });
   const stopIndex = selectedTemplate ? stopButtonIndex(selectedTemplate) : null;
-  const frReady = Boolean(frTemplate && promoProduct?.nameFr && benefitFr.trim());
+  const frReady = offerKind
+    ? Boolean(frTemplate && offerTextFr.trim() && !offerFrIssue)
+    : Boolean(frTemplate && promoProduct?.nameFr && benefitFr.trim());
 
   useEffect(() => {
     let cancelled = false;
@@ -369,11 +414,16 @@ export function MarketingView({ data, prefill = null }: { data: MarketingData; p
     };
   }, [promoProductId]);
 
+  // 142: the offer price starts at the product's price; the team can change it.
+  useEffect(() => {
+    if (promoProduct) setOfferPrice(promoPriceText(promoProduct.price));
+  }, [promoProduct]);
+
   function onSelectTemplate(key: string) {
     setSelectedKey(key);
     const t = templates?.find((x) => templateKey(x) === key);
     setParams(t ? defaultParams(t) : []);
-    const kind = t?.headerFormat?.toUpperCase();
+    const kind = key.startsWith("offer:") ? key.slice("offer:".length).toUpperCase() : t?.headerFormat?.toUpperCase();
     if (kind !== "IMAGE") setImageUrl(null);
     if (kind !== "VIDEO") setVideoUrl(null);
     setPreviewLang("ar");
@@ -558,7 +608,10 @@ export function MarketingView({ data, prefill = null }: { data: MarketingData; p
         params: effectiveParams,
         headerImageUrl: imageUrl,
         headerVideoUrl: videoUrl,
-        promo: promo ? { productId: promoProductId, benefitAr, benefitFr: frReady ? benefitFr : null } : null,
+        promo: promo && !offerKind ? { productId: promoProductId, benefitAr, benefitFr: frReady ? benefitFr : null } : null,
+        offer: offerKind
+          ? { kind: offerKind, productId: promoProductId, price: offerPrice, textAr: offerTextAr, textFr: frReady ? offerTextFr : null }
+          : null,
         audienceFilters: audienceType === "all_contacts" ? contactsFilters : null,
         audienceType,
         productId: audienceType === "by_product" ? productId : null,
@@ -597,6 +650,9 @@ export function MarketingView({ data, prefill = null }: { data: MarketingData; p
       setPromoProductId("");
       setBenefitAr("");
       setBenefitFr("");
+      setOfferTextAr("");
+      setOfferTextFr("");
+      setOfferPrice("");
       setManualSelected([]);
       setManualSearchResults([]);
       setProductId("");
@@ -666,8 +722,15 @@ export function MarketingView({ data, prefill = null }: { data: MarketingData; p
           ) : (
             <AdminSelect label={a.marketing.template} value={selectedKey} onChange={(e) => onSelectTemplate(e.target.value)}>
               <option value="">{a.marketing.templatePlaceholder}</option>
+              {offerKindsApproved.map((k) => (
+                <option key={`offer:${k}`} value={`offer:${k}`}>
+                  عرض بنص حر ({k === "video" ? "فيديو" : "صورة"})
+                </option>
+              ))}
               {templates
-                .filter((t) => !(isPromoTemplate(t.name) && t.language === "fr"))
+                // 142: the offer templates are picked from the text; the old promo ones give way to them.
+                .filter((t) => !isOfferTemplate(t.name))
+                .filter((t) => !(isPromoTemplate(t.name) && (t.language === "fr" || offerKindsApproved.length > 0)))
                 .map((t) => (
                   <option key={templateKey(t)} value={templateKey(t)}>
                     {t.name} ({t.language})
@@ -677,7 +740,7 @@ export function MarketingView({ data, prefill = null }: { data: MarketingData; p
           )}
         </div>
 
-        {selectedTemplate ? (
+        {selectedTemplate || offerKind ? (
           <div className="grid gap-6 lg:grid-cols-2">
             <div className="space-y-4">
               {promo ? (
@@ -700,11 +763,64 @@ export function MarketingView({ data, prefill = null }: { data: MarketingData; p
                         </p>
                       </div>
                       <div className="rounded-xl bg-fill p-3">
-                        <p className="text-xs text-muted">السعر الحالي (كما يقوله البوت)</p>
+                        <p className="text-xs text-muted">{offerKind ? "السعر في البرنامج" : "السعر الحالي (كما يقوله البوت)"}</p>
                         <p className="font-semibold tabular-nums">{promoPriceText(promoProduct.price)} أوقية</p>
                       </div>
                     </div>
                   ) : null}
+                  {offerKind ? (
+                    <>
+                      <label className="block space-y-1.5">
+                        <span className="text-xs font-semibold text-ink">سعر العرض (أوقية)</span>
+                        <input
+                          className="admin-input tabular-nums"
+                          inputMode="decimal"
+                          dir="ltr"
+                          value={offerPrice}
+                          onChange={(e) => setOfferPrice(e.target.value)}
+                          placeholder="950"
+                        />
+                        <span className="block text-xs text-muted">
+                          البوت يعرض هذا السعر على من وصلته الرسالة، والطلب يُسجَّل به، لمدة 7 أيام من الإرسال ولهذا المنتج فقط.
+                        </span>
+                      </label>
+                      <label className="block space-y-1.5">
+                        <span className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-ink">نص العرض</span>
+                          <AdminButton variant="sm-ghost" onClick={() => setOfferTextAr((t) => `${t}${t && !/\s$/.test(t) ? " " : ""}[السعر]`)}>
+                            إدراج [السعر]
+                          </AdminButton>
+                        </span>
+                        <textarea
+                          className="admin-input min-h-40"
+                          value={offerTextAr}
+                          onChange={(e) => setOfferTextAr(e.target.value)}
+                          placeholder={"اكتب العرض كما تريده أن يصل.\n\nافصل بين الفقرات بسطر فارغ (3 فقرات على الأكثر)، واكتب [السعر] حيث يظهر السعر."}
+                        />
+                        <span className="block text-xs text-muted">
+                          {offerParasAr.length} من {OFFER_MAX_PARAGRAPHS} فقرات. واتساب لا يقبل سطراً جديداً داخل الفقرة، فيصبح مسافة.
+                        </span>
+                      </label>
+                      <label className="block space-y-1.5">
+                        <span className="text-xs font-semibold text-ink">النص بالفرنسية (اختياري)</span>
+                        <textarea
+                          className="admin-input min-h-32"
+                          dir="ltr"
+                          value={offerTextFr}
+                          onChange={(e) => setOfferTextFr(e.target.value)}
+                          placeholder={"Écrivez l'offre en français, avec [prix] à la place du prix."}
+                        />
+                        <span className="block text-xs text-muted">
+                          {!offerTextFr.trim()
+                            ? "دون نص فرنسي يُتخطّى من لغة محادثته الفرنسية مع تسجيل السبب."
+                            : !frTemplate
+                              ? "النسخة الفرنسية من هذا القالب غير معتمدة بعد: من لغته الفرنسية سيُتخطّى."
+                              : offerFrIssue ?? "من لغة محادثته الفرنسية تصله النسخة الفرنسية."}
+                        </span>
+                      </label>
+                    </>
+                  ) : (
+                  <>
                   <label className="block space-y-1.5">
                     <span className="text-xs font-semibold text-ink">أهم فائدة ({"{{3}}"})</span>
                     <input
@@ -735,6 +851,8 @@ export function MarketingView({ data, prefill = null }: { data: MarketingData; p
                             : "من لغة محادثته الفرنسية تصله النسخة الفرنسية كاملة."}
                     </span>
                   </label>
+                  </>
+                  )}
                 </>
               ) : (
                 params.map((p, i) => (
@@ -835,9 +953,11 @@ export function MarketingView({ data, prefill = null }: { data: MarketingData; p
                   buttons={previewTemplate.buttons.map((b) => b.text ?? "").filter(Boolean)}
                   dir={previewLang === "fr" ? "ltr" : "rtl"}
                 />
-              ) : null}
+              ) : (
+                <p className="text-xs text-muted">تظهر المعاينة بعد اعتماد القالب المناسب لعدد الفقرات.</p>
+              )}
               {stopIndex !== null ? (
-                <p className="text-xs text-muted">{a.marketing.stopButtonNote.replace("{button}", selectedTemplate.buttons[stopIndex]?.text ?? "")}</p>
+                <p className="text-xs text-muted">{a.marketing.stopButtonNote.replace("{button}", selectedTemplate?.buttons[stopIndex]?.text ?? "")}</p>
               ) : null}
               {promo ? (
                 <p className="text-xs text-muted">«اطلب الآن» يكمل البيع مع البوت في المحادثة، و«لست مهتمًا» يستبعد العميل من حملات هذا المنتج.</p>

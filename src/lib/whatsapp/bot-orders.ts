@@ -166,7 +166,7 @@ export async function createBotOrder(
   const input = normalizeInput(rawInput);
   const ids = input.items.map((i) => i.productId);
   // The three reads are independent: one round trip of latency instead of three (the customer is waiting).
-  const [convRes, productRes, recentRes] = await Promise.all([
+  const [convRes, productRes, recentRes, offerPrices] = await Promise.all([
     supabase.from("wa_conversations").select("id, wa_id, ctwa_clid, ad_referral_at, ad_source").eq("id", input.conversationId).maybeSingle(),
     supabase.from("products").select(PRODUCT_SELECT).in("id", ids),
     // Already ordered in this conversation (a retried call, or the customer sending their area again): no second order.
@@ -180,6 +180,8 @@ export async function createBotOrder(
       .is("deleted_at", null)
       .order("created_at", { ascending: false })
       .limit(10),
+    // 142: the price a free-text offer campaign gave this number.
+    offerPricesFor(supabase, input.conversationId),
   ]);
   const { data: conv, error: convErr } = convRes;
   if (convErr) return { ok: false, error: convErr.message };
@@ -197,7 +199,7 @@ export async function createBotOrder(
   if (products.some((p) => p.country_id !== main.country_id || p.currency !== main.currency)) {
     return { ok: false, error: "products of different countries" };
   }
-  const catalog = products.map((p) => Number(p.discount_price ?? p.price));
+  const catalog = products.map((p) => offerPrices.get(String(p.id)) ?? Number(p.discount_price ?? p.price));
   if (catalog.some((c) => !Number.isFinite(c) || c <= 0)) return { ok: false, error: "product has no price" };
 
   const recent = ((recentRes.data ?? []) as RecentOrder[]).filter((o) => !!o?.id);
@@ -357,6 +359,26 @@ async function automationOrderExtras(supabase: SupabaseClient, conversationId: s
   }
 }
 
+/**
+ * 142: per product, the price a free-text offer campaign sent this number in the last
+ * 7 days (marketing_offer_prices). It replaces the catalog price; a negotiated price or a
+ * quantity offer can still only lower it. Any read failure = the catalog price.
+ */
+async function offerPricesFor(supabase: SupabaseClient, conversationId: string): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  try {
+    const { data, error } = await supabase.rpc("marketing_offer_prices", { p_conversation: conversationId });
+    if (error || !Array.isArray(data)) return out;
+    for (const row of data as Array<{ product_id?: unknown; price?: unknown }>) {
+      const price = Number(row?.price);
+      if (typeof row?.product_id === "string" && Number.isFinite(price) && price > 0) out.set(row.product_id, price);
+    }
+  } catch (error) {
+    console.warn("[wa-bot] offer price skipped", { conversationId, error: error instanceof Error ? error.message : String(error) });
+  }
+  return out;
+}
+
 /** The price agreed in this chat for the product (negotiation on, not interior), else the catalog price. */
 async function agreedUnitPrice(
   supabase: SupabaseClient,
@@ -449,13 +471,14 @@ type AddOrderRow = {
  * added by order_add_item (one transaction, idempotent per request key).
  */
 export async function addBotOrderItem(supabase: SupabaseClient, input: BotAddItemInput): Promise<BotAddItemResult> {
-  const [orderRes, productRes] = await Promise.all([
+  const [orderRes, productRes, offerPrices] = await Promise.all([
     supabase
       .from("orders")
       .select("id, status, deleted_at, wa_conversation_id, product_id, quantity, unit_price, total_price, upsell_items, delivery_area, delivery_address, is_interior")
       .eq("id", input.orderId)
       .maybeSingle(),
     supabase.from("products").select(PRODUCT_SELECT).eq("id", input.productId).maybeSingle(),
+    offerPricesFor(supabase, input.conversationId),
   ]);
   if (orderRes.error) return { ok: false, error: orderRes.error.message };
   const order = orderRes.data as AddOrderRow | null;
@@ -465,7 +488,7 @@ export async function addBotOrderItem(supabase: SupabaseClient, input: BotAddIte
   if (productRes.error) return { ok: false, error: productRes.error.message };
   const product = productRes.data as unknown as ProductRow | null;
   if (!sellable(product)) return { ok: false, error: "product not available" };
-  const catalogPrice = Number(product.discount_price ?? product.price);
+  const catalogPrice = offerPrices.get(String(product.id)) ?? Number(product.discount_price ?? product.price);
   if (!Number.isFinite(catalogPrice) || catalogPrice <= 0) return { ok: false, error: "product has no price" };
 
   const extras = await automationOrderExtras(supabase, input.conversationId, order.delivery_area ?? "");

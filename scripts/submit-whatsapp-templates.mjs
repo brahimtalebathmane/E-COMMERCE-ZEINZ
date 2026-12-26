@@ -29,7 +29,50 @@ const PROMO_BUTTONS_FR = ["Commander", "Pas intéressé"];
 const PROMO_EXAMPLES_AR = ["عائشة", "جهاز المساج", "يريح العضلات بعد يوم طويل", "950"];
 const PROMO_EXAMPLES_FR = ["Aïcha", "Pistolet de massage", "Détend les muscles après une longue journée", "950"];
 
+/*
+ * 142: free-text offers. The team writes the whole offer (1 to 3 paragraphs, its own price
+ * inside) and the program picks the template with that many paragraphs. No customer name.
+ * Meta refuses a body that starts or ends with a variable, so one fixed line opens it and
+ * one fixed line closes it; the buttons are the promo buttons.
+ */
+const OFFER_EXAMPLES_AR = [
+  "جهاز المساج الجديد يريح العضلات بعد يوم طويل، بست سرعات وبطارية تدوم أسبوعاً كاملاً.",
+  "السعر اليوم 950 أوقية فقط بدل 1200 أوقية، والتوصيل مجاني داخل نواكشوط.",
+  "الكمية محدودة، والدفع عند الاستلام مع ضمان الاسترجاع.",
+];
+const OFFER_EXAMPLES_FR = [
+  "Le nouveau pistolet de massage détend les muscles après une longue journée, avec six vitesses et une batterie d'une semaine.",
+  "Aujourd'hui seulement 950 MRU au lieu de 1200 MRU, livraison gratuite à Nouakchott.",
+  "Quantité limitée, paiement à la livraison avec garantie de retour.",
+];
+const OFFER_OPEN = { ar: "🎁 عرض خاص من متجر زينة", fr: "🎁 Offre spéciale de la Boutique Zeina" };
+const OFFER_CLOSE = {
+  ar: "للطلب اضغط «اطلب الآن» وسنكمل معك طلبك هنا في المحادثة.",
+  fr: "Pour commander, appuyez sur « Commander » et nous finalisons votre commande ici.",
+};
+
+function offerTemplate(kind, paragraphs, language) {
+  const examples = language === "fr" ? OFFER_EXAMPLES_FR : OFFER_EXAMPLES_AR;
+  const vars = Array.from({ length: paragraphs }, (_, i) => `{{${i + 1}}}`);
+  return {
+    name: `zeinz_offer_${kind}_${paragraphs}`,
+    language,
+    category: "MARKETING",
+    ...(kind === "video" ? { headerVideoExampleUrl: SAMPLE_VIDEO } : { headerImageExampleUrl: SAMPLE_IMAGE }),
+    body: [OFFER_OPEN[language], ...vars, OFFER_CLOSE[language]].join("\n\n"),
+    // One paragraph: the whole sample in it.
+    bodyExamples: paragraphs === 1 ? [examples.join(" ")] : paragraphs === 2 ? [examples[0], `${examples[1]} ${examples[2]}`] : examples,
+    footer: language === "fr" ? PROMO_FOOTER_FR : PROMO_FOOTER_AR,
+    quickReplies: language === "fr" ? PROMO_BUTTONS_FR : PROMO_BUTTONS_AR,
+  };
+}
+
+const OFFER_TEMPLATES = ["video", "image"].flatMap((kind) =>
+  [1, 2, 3].flatMap((n) => ["ar", "fr"].map((language) => offerTemplate(kind, n, language))),
+);
+
 export const TEMPLATES = [
+  ...OFFER_TEMPLATES,
   {
     name: "zeinz_promo_video",
     language: "ar",

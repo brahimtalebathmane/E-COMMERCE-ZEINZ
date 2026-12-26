@@ -747,7 +747,10 @@ with c(num, file, kind, obj, detail, extra) as (values
   ('141','141_wa_promo_campaigns_contacts.sql','anon_no_exec','public.marketing_contacts_audience(jsonb, uuid, boolean, uuid)',null,null),
   ('141','141_wa_promo_campaigns_contacts.sql','anon_no_exec','public.whatsapp_contacts_list(text, jsonb, integer, integer)',null,null),
   ('141','141_wa_promo_campaigns_contacts.sql','fn_body','marketing_campaign_recipients_sync_counters',null,'%marketing_recipient_level_error%'),
-  ('141','141_wa_promo_campaigns_contacts.sql','fn_body','marketing_finish_recipient',null,'%131050%')
+  ('141','141_wa_promo_campaigns_contacts.sql','fn_body','marketing_finish_recipient',null,'%131050%'),
+  -- 142
+  ('142','142_wa_offer_price.sql','function','marketing_offer_prices',null,null),
+  ('142','142_wa_offer_price.sql','anon_no_exec','public.marketing_offer_prices(uuid)',null,null)
 ),
 notes(file, note) as (values
   ('004_product_whatsapp_e164.sql', 'Was deleted from the repo; restored from git 2026-10-06.'),

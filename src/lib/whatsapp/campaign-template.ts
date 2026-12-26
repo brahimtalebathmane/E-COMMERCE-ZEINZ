@@ -19,6 +19,79 @@ export function isPromoTemplate(name: string | null | undefined): name is PromoT
   return (PROMO_TEMPLATES as readonly string[]).includes(name ?? "");
 }
 
+/*
+ * 142: free-text offers. The team writes the whole offer in 1 to 3 paragraphs (WhatsApp
+ * refuses a line break inside a variable, so each paragraph is one variable) and sets
+ * the price; the template with that many paragraphs is picked: zeinz_offer_<kind>_<n>.
+ * No customer name. The price goes in the text where the team writes [السعر] ([prix]).
+ */
+export type OfferKind = "video" | "image";
+export const OFFER_MAX_PARAGRAPHS = 3;
+/** Each paragraph, and all of them together (Meta: the whole body is at most 1024 characters). */
+export const OFFER_MAX_PARAGRAPH_LENGTH = 700;
+export const OFFER_MAX_TEXT_LENGTH = 900;
+export const OFFER_PRICE_TOKENS = ["[السعر]", "[prix]"];
+const OFFER_TEMPLATE_RE = /^zeinz_offer_(video|image)_([1-3])$/;
+
+export function isOfferTemplate(name: string | null | undefined): boolean {
+  return OFFER_TEMPLATE_RE.test(name ?? "");
+}
+
+export function offerTemplateName(kind: OfferKind, paragraphs: number): string {
+  return `zeinz_offer_${kind}_${paragraphs}`;
+}
+
+/** The kind (video / image) of an offer template, or null. */
+export function offerTemplateKind(name: string | null | undefined): OfferKind | null {
+  const m = OFFER_TEMPLATE_RE.exec(name ?? "");
+  return m ? (m[1] as OfferKind) : null;
+}
+
+/** The price as written in the offer: "950 أوقية" / "950 MRU". */
+export function offerPriceText(price: number, language: "ar" | "fr"): string {
+  const n = promoPriceText(price);
+  return n ? `${n} ${language === "fr" ? "MRU" : "أوقية"}` : "";
+}
+
+/**
+ * The team's text as the template's paragraphs: blank lines separate paragraphs, a single
+ * line break inside one becomes a space (WhatsApp refuses line breaks, tabs and more than
+ * four spaces in a variable), the price tokens become the price.
+ */
+export function offerParagraphs(text: string, price: number | null, language: "ar" | "fr"): string[] {
+  const priced = price && price > 0 ? OFFER_PRICE_TOKENS.reduce((t, tok) => t.split(tok).join(offerPriceText(price, language)), text) : text;
+  return priced
+    .replace(/\r\n?/g, "\n")
+    .split(/\n[ \t]*\n+/)
+    .map((p) => p.replace(/[\n\t]+/g, " ").replace(/ {2,}/g, " ").trim())
+    .filter(Boolean);
+}
+
+export function offerParams(paragraphs: string[]): ParamSpec[] {
+  return paragraphs.map((value) => ({ kind: "text", value }));
+}
+
+/** Why the offer text cannot be sent, or null. Messages are shown to the admin (Arabic). */
+export function offerTextIssue(text: string, price: number | null, language: "ar" | "fr"): string | null {
+  const label = language === "fr" ? "النص الفرنسي" : "نص العرض";
+  if (!text.trim()) return `اكتب ${label}.`;
+  if (!OFFER_PRICE_TOKENS.some((tok) => text.includes(tok))) {
+    return `اكتب ${language === "fr" ? "[prix]" : "[السعر]"} في ${label} حيث تريد أن يظهر السعر، حتى يطابق السعر في الرسالة سعر الطلب.`;
+  }
+  const paragraphs = offerParagraphs(text, price, language);
+  if (paragraphs.length > OFFER_MAX_PARAGRAPHS) return `${label}: ${OFFER_MAX_PARAGRAPHS} فقرات على الأكثر (افصل بين الفقرات بسطر فارغ).`;
+  if (paragraphs.some((p) => p.length > OFFER_MAX_PARAGRAPH_LENGTH)) return `${label}: كل فقرة ${OFFER_MAX_PARAGRAPH_LENGTH} حرف على الأكثر.`;
+  if (paragraphs.join("").length > OFFER_MAX_TEXT_LENGTH) return `${label}: ${OFFER_MAX_TEXT_LENGTH} حرف على الأكثر.`;
+  return null;
+}
+
+/** The price the team set: a positive amount, at most two decimals. */
+export function parseOfferPrice(raw: string | number | null | undefined): number | null {
+  const n = typeof raw === "number" ? raw : Number(String(raw ?? "").replace(/[\s,]/g, ""));
+  if (!Number.isFinite(n) || n <= 0 || n > 10_000_000) return null;
+  return Math.round(n * 100) / 100;
+}
+
 /** Only approved marketing templates can be used for campaigns. */
 export function isCampaignTemplate(t: Pick<WaTemplateInfo, "category" | "status">): boolean {
   return t.category.toUpperCase() === "MARKETING" && t.status.toUpperCase() === "APPROVED";
@@ -81,11 +154,13 @@ export function campaignTemplateIssue(
   if (!t) return "اختر قالباً معتمداً.";
   if (!isCampaignTemplate(t)) return "هذا القالب ليس قالباً تسويقياً معتمداً.";
   if (params.length !== t.bodyParamCount) return "عدد المتغيرات لا يطابق القالب.";
+  const maxLength = isOfferTemplate(t.name) ? OFFER_MAX_PARAGRAPH_LENGTH : MAX_PARAM_LENGTH;
   for (const [i, p] of params.entries()) {
     if (p.kind === "text") {
       const v = p.value.trim();
       if (!v) return `المتغير {{${i + 1}}} فارغ.`;
-      if (v.length > MAX_PARAM_LENGTH) return `المتغير {{${i + 1}}} أطول من ${MAX_PARAM_LENGTH} حرفاً.`;
+      if (v.length > maxLength) return `المتغير {{${i + 1}}} أطول من ${maxLength} حرفاً.`;
+      if (/ {5,}/.test(v)) return `المتغير {{${i + 1}}} فيه أكثر من أربع مسافات متتالية.`;
       if (/[\r\n\t]/.test(v)) return `المتغير {{${i + 1}}} لا يقبل أسطراً جديدة.`;
     } else if (p.kind !== "customer_name") {
       return `المتغير {{${i + 1}}} غير صالح.`;
@@ -99,7 +174,7 @@ export function campaignTemplateIssue(
   } else if (kind && kind !== "TEXT") {
     return "هذا النوع من رأس القالب غير مدعوم (الصورة أو الفيديو فقط).";
   }
-  if (isPromoTemplate(t.name) && (orderButtonIndex(t) === null || declineButtonIndex(t) === null)) {
+  if ((isPromoTemplate(t.name) || isOfferTemplate(t.name)) && (orderButtonIndex(t) === null || declineButtonIndex(t) === null)) {
     return "زرا «اطلب الآن» و«لست مهتمًا» غير موجودين في هذا القالب.";
   }
   return null;
