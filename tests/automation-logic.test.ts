@@ -104,7 +104,7 @@ test("routing: agents never reach the sales bot; buttons go to the handler; dist
   assert.equal(routeMessage({ waId: "22236000001", buttonPayload: encodePayload({ kind: "area_out" }) }, agents), "button");
   assert.equal(routeMessage({ waId: "22236000001", buttonPayload: encodePayload({ kind: "area", index: 2 }) }, agents), "run");
   assert.equal(routeMessage({ waId: "22236000001", buttonPayload: encodePayload({ kind: "say", what: "yes" }) }, agents), "run");
-  assert.equal(routeMessage({ waId: "22236000001", buttonPayload: "ZEINZ_STOP_PROMO" }, agents), "run");
+  assert.equal(routeMessage({ waId: "22236000001", buttonPayload: "ZEINZ_STOP_PROMO" }, agents), "button"); // 141: a short confirmation, never a bot run
   assert.equal(routeMessage({ waId: "22236000001", buttonPayload: null }, new Set()), "run");
   assert.equal(customerRoute(encodePayload({ kind: "agent", orderId: ORDER, action: "acc" })), null, "an agent button from a customer number does nothing special");
 });

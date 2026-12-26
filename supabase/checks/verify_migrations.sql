@@ -732,7 +732,22 @@ with c(num, file, kind, obj, detail, extra) as (values
   ('140','140_order_multi_items.sql','fn_body','order_admin_edit',null,'%order_clean_items%'),
   ('140','140_order_multi_items.sql','fn_body','automation_order_brief',null,'%order_lines%'),
   ('140','140_order_multi_items.sql','fn_body','admin_orders_filtered',null,'%upsell_items%'),
-  ('140','140_order_multi_items.sql','fn_body','automation_daily_report_v2',null,'%extra_cost%')
+  ('140','140_order_multi_items.sql','fn_body','automation_daily_report_v2',null,'%extra_cost%'),
+  -- 141
+  ('141','141_wa_promo_campaigns_contacts.sql','table','marketing_settings',null,null),
+  ('141','141_wa_promo_campaigns_contacts.sql','column','marketing_campaigns','promo_product_id',null),
+  ('141','141_wa_promo_campaigns_contacts.sql','column','marketing_campaigns','header_video_url',null),
+  ('141','141_wa_promo_campaigns_contacts.sql','column','marketing_campaign_recipients','phone_key',null),
+  ('141','141_wa_promo_campaigns_contacts.sql','column','marketing_campaign_recipients','response',null),
+  ('141','141_wa_promo_campaigns_contacts.sql','function','marketing_claim_recipients_v2',null,null),
+  ('141','141_wa_promo_campaigns_contacts.sql','function','marketing_record_number_status',null,null),
+  ('141','141_wa_promo_campaigns_contacts.sql','function','marketing_contacts_audience',null,null),
+  ('141','141_wa_promo_campaigns_contacts.sql','function','whatsapp_contacts_list',null,null),
+  ('141','141_wa_promo_campaigns_contacts.sql','function','marketing_promo_respond',null,null),
+  ('141','141_wa_promo_campaigns_contacts.sql','anon_no_exec','public.marketing_contacts_audience(jsonb, uuid, boolean, uuid)',null,null),
+  ('141','141_wa_promo_campaigns_contacts.sql','anon_no_exec','public.whatsapp_contacts_list(text, jsonb, integer, integer)',null,null),
+  ('141','141_wa_promo_campaigns_contacts.sql','fn_body','marketing_campaign_recipients_sync_counters',null,'%marketing_recipient_level_error%'),
+  ('141','141_wa_promo_campaigns_contacts.sql','fn_body','marketing_finish_recipient',null,'%131050%')
 ),
 notes(file, note) as (values
   ('004_product_whatsapp_e164.sql', 'Was deleted from the repo; restored from git 2026-10-06.'),

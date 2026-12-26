@@ -1,25 +1,207 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { assertPermission } from "@/lib/auth/admin";
+import { assertOwnerUser, assertPermission } from "@/lib/auth/admin";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { getCountryScope, requireLocalOperationsScope } from "@/lib/auth/country-scope";
 import { createServiceClient } from "@/lib/supabase/service";
 import {
   campaignTemplateIssue,
+  declineButtonIndex,
   isCampaignTemplate,
+  isPromoTemplate,
+  orderButtonIndex,
+  promoParams,
+  promoPriceText,
   renderTemplateBody,
   stopButtonIndex,
   type ParamSpec,
 } from "@/lib/whatsapp/campaign-template";
+import { checkUsageVideoCodec, checkUsageVideoFile } from "@/lib/automation/usage-video";
 import { listApprovedTemplates, type WaTemplateInfo } from "@/lib/whatsapp/wa-send-client";
+import { effectiveDailyCap, tierLimit } from "@/lib/whatsapp/marketing-limits";
 import {
+  loadMarketingSettings,
   resolveAudience,
   searchAllCustomers,
   shippedPhonesForProducts,
   type AudienceType,
   type RecipientRow,
 } from "./data";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** 141: the all_contacts audience filters (the promo-status filter is never needed: stopped people are always left out). */
+export type ContactsAudienceFilters = {
+  ordered?: "yes" | "no" | "";
+  product_id?: string;
+  language?: "ar" | "fr" | "";
+  last_days?: number | null;
+};
+
+/** 141: all_contacts campaigns are stored as audience_type manual with audience_filters.kind = all_contacts. */
+function isAllContacts(c: { audience_filters?: unknown }): boolean {
+  return (c.audience_filters as { kind?: unknown } | null)?.kind === "all_contacts";
+}
+
+function cleanAudienceFilters(raw: ContactsAudienceFilters | null | undefined): Record<string, unknown> {
+  const f: Record<string, unknown> = {};
+  if (raw?.ordered === "yes" || raw?.ordered === "no") f.ordered = raw.ordered;
+  if (typeof raw?.product_id === "string" && UUID.test(raw.product_id)) f.product_id = raw.product_id;
+  if (raw?.language === "ar" || raw?.language === "fr") f.language = raw.language;
+  if ([7, 30, 90].includes(Number(raw?.last_days))) f.last_days = Number(raw?.last_days);
+  return f;
+}
+
+export type ContactsAudienceCounts = {
+  matched: number;
+  eligible: number;
+  opted_out: number;
+  team_number: number;
+  declined_product: number;
+  open_order: number;
+  fr_unavailable: number;
+  eligible_fr: number;
+};
+
+async function contactsAudience(filters: Record<string, unknown>, promoProductId: string | null, frOk: boolean, campaignId: string | null) {
+  const { data, error } = await createServiceClient().rpc("marketing_contacts_audience", {
+    p_filters: filters,
+    p_promo_product: promoProductId,
+    p_fr_ok: frOk,
+    p_campaign: campaignId,
+  });
+  if (error) throw new Error(error.message);
+  const r = (data ?? {}) as Record<string, unknown>;
+  const n = (k: string) => Number(r[k] ?? 0);
+  return {
+    matched: n("matched"),
+    eligible: n("eligible"),
+    opted_out: n("opted_out"),
+    team_number: n("team_number"),
+    declined_product: n("declined_product"),
+    open_order: n("open_order"),
+    fr_unavailable: n("fr_unavailable"),
+    eligible_fr: n("eligible_fr"),
+    inserted: n("inserted"),
+  };
+}
+
+/** 141: what the all_contacts audience comes to right now, after every exclusion. */
+export async function previewContactsAudienceAction(
+  filters: ContactsAudienceFilters,
+  promoProductId: string | null,
+  frOk: boolean,
+): Promise<{ ok: true; counts: ContactsAudienceCounts } | { ok: false; error: string }> {
+  try {
+    await assertPermission(PERMISSIONS.marketing_messages);
+    const promo = promoProductId && UUID.test(promoProductId) ? promoProductId : null;
+    const counts = await contactsAudience(cleanAudienceFilters(filters), promo, frOk, null);
+    return { ok: true, counts };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : "تعذّر حساب الجمهور." };
+  }
+}
+
+/** 141: the promoted product as the bot sells it (price = what the bot says). */
+export type PromoProductInfo = {
+  id: string;
+  nameAr: string;
+  nameFr: string | null;
+  price: number;
+  botEnabled: boolean;
+  usageVideoUrl: string | null;
+  imageUrl: string | null;
+};
+
+async function readPromoProduct(productId: string): Promise<PromoProductInfo | null> {
+  const service = createServiceClient();
+  const [{ data: p }, { data: nameFr }, { data: catalog }] = await Promise.all([
+    service
+      .from("products")
+      .select("id, name_ar, price, discount_price, bot_enabled, usage_video_url, bot_image_url, media_type, media_url, deleted_at")
+      .eq("id", productId)
+      .maybeSingle(),
+    service.rpc("product_name_fr", { p_product: productId }),
+    service.rpc("wa_bot_catalog"),
+  ]);
+  if (!p || p.deleted_at) return null;
+  const inCatalog = Array.isArray(catalog) && (catalog as Array<{ id?: string }>).some((x) => x?.id === productId);
+  const price = Number(p.discount_price ?? p.price);
+  const image = (p.bot_image_url as string | null)?.trim() || (p.media_type === "image" ? (p.media_url as string | null)?.trim() || null : null);
+  return {
+    id: String(p.id),
+    nameAr: String(p.name_ar ?? ""),
+    nameFr: typeof nameFr === "string" && nameFr.trim() ? nameFr.trim() : null,
+    price: Number.isFinite(price) ? price : 0,
+    botEnabled: inCatalog,
+    usageVideoUrl: (p.usage_video_url as string | null) ?? null,
+    imageUrl: image && /^https:\/\//.test(image) ? image : null,
+  };
+}
+
+export async function promoProductInfoAction(productId: string): Promise<{ ok: true; product: PromoProductInfo } | { ok: false; error: string }> {
+  try {
+    await assertPermission(PERMISSIONS.marketing_messages);
+    if (!UUID.test(productId)) return { ok: false, error: "منتج غير صالح." };
+    const product = await readPromoProduct(productId);
+    if (!product) return { ok: false, error: "المنتج غير موجود." };
+    return { ok: true, product };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : "تعذّر قراءة المنتج." };
+  }
+}
+
+/* 141: the campaign video (template header). Same rules as the usage video (106): the browser
+   uploads straight to storage with a signed URL, MP4 up to 16 MB, H.264 only (HEVC refused). */
+const CAMPAIGN_VIDEO_PATH = /^campaign-videos\/[0-9a-f-]{36}\/\d+\.mp4$/;
+
+export async function createCampaignVideoUploadAction(file: { size: number; type: string }): Promise<{ ok: true; path: string; token: string } | { ok: false; error: string }> {
+  try {
+    await assertPermission(PERMISSIONS.marketing_messages);
+    if (file.type !== "video/mp4") return { ok: false, error: "الفيديو يجب أن يكون MP4 حتى يقبله واتساب في القالب." };
+    const bad = checkUsageVideoFile(file);
+    if (bad) return { ok: false, error: bad };
+    const path = `campaign-videos/${crypto.randomUUID()}/${Date.now()}.mp4`;
+    const { data, error } = await createServiceClient().storage.from("public-assets").createSignedUploadUrl(path);
+    if (error || !data) return { ok: false, error: error?.message ?? "تعذّر تجهيز الرفع." };
+    return { ok: true, path: data.path, token: data.token };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : "تعذّر تجهيز الرفع." };
+  }
+}
+
+export async function finalizeCampaignVideoAction(path: string): Promise<{ ok: true; url: string } | { ok: false; error: string }> {
+  try {
+    await assertPermission(PERMISSIONS.marketing_messages);
+    if (!CAMPAIGN_VIDEO_PATH.test(path)) return { ok: false, error: "ملف غير صالح." };
+    const bucket = createServiceClient().storage.from("public-assets");
+    const folder = path.slice(0, path.lastIndexOf("/"));
+    const name = path.slice(path.lastIndexOf("/") + 1);
+    const { data: list, error: listErr } = await bucket.list(folder, { search: name });
+    const obj = (list ?? []).find((o) => o.name === name);
+    if (listErr || !obj) return { ok: false, error: listErr?.message ?? "لم يُعثر على الملف المرفوع." };
+    const size = Number((obj.metadata as { size?: number } | null)?.size ?? 0);
+    let bad = checkUsageVideoFile({ size, type: "video/mp4" });
+    if (!bad) {
+      const { data: blob } = await bucket.download(path);
+      if (blob) bad = checkUsageVideoCodec(new Uint8Array(await blob.arrayBuffer()));
+    }
+    if (bad) {
+      await bucket.remove([path]);
+      return { ok: false, error: bad };
+    }
+    return { ok: true, url: bucket.getPublicUrl(path).data.publicUrl };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : "تعذّر حفظ الفيديو." };
+  }
+}
+
+/** What the inbox and the bot read for a template: its body, footer and buttons ({{n}} left for the sender). */
+function templateText(t: WaTemplateInfo): string {
+  const buttons = t.buttons.filter((b) => b.text).map((b) => `«${b.text}»`).join(" · ");
+  return [t.body ?? "", t.footer ?? "", buttons ? `[${buttons}]` : ""].filter((x) => x.trim()).join("\n\n");
+}
 
 export type PreviewAudienceResult = { ok: true; recipients: RecipientRow[] } | { ok: false; error: string };
 
@@ -98,28 +280,65 @@ export async function createCampaignAction(input: {
   templateLanguage: string;
   params: ParamSpec[];
   headerImageUrl?: string | null;
+  /** 141 */
+  headerVideoUrl?: string | null;
+  promo?: { productId: string; benefitAr: string; benefitFr?: string | null } | null;
+  audienceFilters?: ContactsAudienceFilters | null;
   audienceType: AudienceType;
   productId?: string | null;
   excludeShippedProductIds?: string[];
   manualRecipients?: RecipientRow[];
 }): Promise<CreateCampaignResult> {
   try {
-    await assertPermission(PERMISSIONS.marketing_messages);
+    const session = await assertPermission(PERMISSIONS.marketing_messages);
     await requireLocalOperationsScope();
 
     const templates = await listApprovedTemplates();
     const template = templates.find((t) => t.name === input.templateName && t.language === input.templateLanguage);
-    const params: ParamSpec[] = (Array.isArray(input.params) ? input.params : []).map((p) =>
+    let params: ParamSpec[] = (Array.isArray(input.params) ? input.params : []).map((p) =>
       p && p.kind === "customer_name" ? { kind: "customer_name" } : { kind: "text", value: String((p as { value?: unknown })?.value ?? "").trim() },
     );
-    const headerImageUrl = template?.headerFormat?.toUpperCase() === "IMAGE" ? input.headerImageUrl?.trim() || null : null;
-    const issue = campaignTemplateIssue(template, params, headerImageUrl);
+    const headerFormat = template?.headerFormat?.toUpperCase() ?? null;
+    const headerImageUrl = headerFormat === "IMAGE" ? input.headerImageUrl?.trim() || null : null;
+    const headerVideoUrl = headerFormat === "VIDEO" ? input.headerVideoUrl?.trim() || null : null;
+
+    // 141: the promo templates take their variables from the program, never from the browser.
+    const promoTemplate = template ? isPromoTemplate(template.name) : false;
+    let promo: null | {
+      product: PromoProductInfo;
+      benefitAr: string;
+      benefitFr: string | null;
+      paramsFr: ParamSpec[] | null;
+      frTemplate: WaTemplateInfo | null;
+    } = null;
+    if (promoTemplate) {
+      const productId = input.promo?.productId ?? "";
+      if (!UUID.test(productId)) return { ok: false, error: "اختر «المنتج المعروض»." };
+      const product = await readPromoProduct(productId);
+      if (!product) return { ok: false, error: "المنتج المعروض غير موجود." };
+      if (!product.botEnabled) return { ok: false, error: "المنتج المعروض غير مفعّل في البوت: من يضغط «اطلب الآن» لن يجد من يكمل معه البيع." };
+      if (!(product.price > 0)) return { ok: false, error: "سعر المنتج المعروض غير صالح." };
+      const benefitAr = String(input.promo?.benefitAr ?? "").replace(/[\r\n\t]+/g, " ").trim();
+      if (!benefitAr) return { ok: false, error: "اكتب أهم فائدة للمنتج." };
+      const benefitFr = String(input.promo?.benefitFr ?? "").replace(/[\r\n\t]+/g, " ").trim() || null;
+      const priceText = promoPriceText(product.price);
+      params = promoParams({ productName: product.nameAr, benefit: benefitAr, price: priceText });
+      const frTemplate = templates.find((t) => t.name === template!.name && t.language === "fr" && isCampaignTemplate(t)) ?? null;
+      const paramsFr =
+        frTemplate && benefitFr && product.nameFr ? promoParams({ productName: product.nameFr, benefit: benefitFr, price: priceText }) : null;
+      promo = { product, benefitAr, benefitFr, paramsFr, frTemplate: paramsFr ? frTemplate : null };
+    }
+
+    const issue = campaignTemplateIssue(template, params, { imageUrl: headerImageUrl, videoUrl: headerVideoUrl });
     if (issue || !template) return { ok: false, error: issue ?? "اختر قالباً معتمداً." };
     // What the campaign list shows: the body with {{1}} as a placeholder name.
     const messageText = renderTemplateBody(template.body, params, "{الاسم}");
 
     if (input.audienceType === "by_product" && !input.productId) {
       return { ok: false, error: "اختر منتجاً." };
+    }
+    if (!["all_confirmed", "by_product", "manual", "all_contacts"].includes(input.audienceType)) {
+      return { ok: false, error: "نوع جمهور غير معروف." };
     }
     if (input.audienceType === "manual" && !(input.manualRecipients && input.manualRecipients.length > 0)) {
       return { ok: false, error: "أضف مستلماً واحداً على الأقل." };
@@ -150,14 +369,30 @@ export async function createCampaignAction(input: {
         template_name: template.name,
         template_language: template.language,
         template_params: params,
+        template_text_ar: templateText(template),
         header_image_url: headerImageUrl,
+        header_video_url: headerVideoUrl,
         stop_button_index: stopButtonIndex(template),
-        audience_type: input.audienceType,
+        order_button_index: promo ? orderButtonIndex(template) : null,
+        decline_button_index: promo ? declineButtonIndex(template) : null,
+        promo_product_id: promo?.product.id ?? null,
+        promo_kind: promo ? (headerFormat === "VIDEO" ? "video" : "image") : null,
+        promo_name_ar: promo?.product.nameAr ?? null,
+        promo_name_fr: promo?.product.nameFr ?? null,
+        promo_benefit_ar: promo?.benefitAr ?? null,
+        promo_benefit_fr: promo?.benefitFr ?? null,
+        promo_price: promo?.product.price ?? null,
+        template_language_fr: promo?.frTemplate ? promo.frTemplate.language : null,
+        template_params_fr: promo?.frTemplate ? promo.paramsFr : null,
+        template_text_fr: promo?.frTemplate ? templateText(promo.frTemplate) : null,
+        audience_type: input.audienceType === "all_contacts" ? "manual" : input.audienceType,
+        audience_filters: input.audienceType === "all_contacts" ? { kind: "all_contacts", ...cleanAudienceFilters(input.audienceFilters) } : {},
         product_id: input.audienceType === "by_product" ? input.productId : null,
-        exclude_shipped_product_ids: excludeShippedProductIds,
+        exclude_shipped_product_ids: input.audienceType === "all_contacts" ? [] : excludeShippedProductIds,
         status: "draft",
         total_recipients: input.audienceType === "manual" ? manualRecipients.length : 0,
         country_id: selectedCountryId,
+        created_by: session.access.userId,
       })
       .select("id")
       .single();
@@ -183,6 +418,114 @@ export async function createCampaignAction(input: {
   }
 }
 
+/** 141: the price on a promo campaign must still be the product's price (what the bot says). */
+async function promoPriceIssue(campaign: { promo_product_id: string | null; promo_price: number | string | null }): Promise<string | null> {
+  if (!campaign.promo_product_id) return null;
+  const product = await readPromoProduct(campaign.promo_product_id);
+  if (!product) return "المنتج المعروض لم يعد موجوداً.";
+  if (!product.botEnabled) return "المنتج المعروض لم يعد مفعّلاً في البوت.";
+  if (Number(campaign.promo_price) !== product.price) {
+    return `تغيّر سعر المنتج (${promoPriceText(Number(campaign.promo_price))} ← ${promoPriceText(product.price)} أوقية). احذف هذه المسودة وأنشئ الحملة من جديد حتى يطابق السعر ما يقوله البوت.`;
+  }
+  return null;
+}
+
+export type SendPreview = {
+  recipients: number;
+  /** all_contacts only: who was left out and why. */
+  excluded: Omit<ContactsAudienceCounts, "matched" | "eligible" | "eligible_fr"> | null;
+  frRecipients: number | null;
+  dailyCap: number;
+  days: number;
+  pricePerMessage: number;
+  currency: string;
+  cost: number;
+  hours: string;
+  minDaysBetween: number;
+};
+
+/** 141: the confirmation before a send: final count after the exclusions, days, estimated cost. */
+export async function campaignSendPreviewAction(campaignId: string): Promise<{ ok: true; preview: SendPreview } | { ok: false; error: string }> {
+  try {
+    await assertPermission(PERMISSIONS.marketing_messages);
+    const supabase = createServiceClient();
+    const { data: campaign, error } = await supabase
+      .from("marketing_campaigns")
+      .select("id, audience_type, product_id, exclude_shipped_product_ids, status, country_id, channel, promo_product_id, promo_price, template_language_fr, audience_filters")
+      .eq("id", campaignId)
+      .maybeSingle();
+    if (error || !campaign) return { ok: false, error: error?.message || "الحملة غير موجودة." };
+    if (campaign.status !== "draft") return { ok: false, error: "هذه الحملة ليست في وضع المسودة." };
+    const priceIssue = await promoPriceIssue(campaign);
+    if (priceIssue) return { ok: false, error: priceIssue };
+
+    let recipients = 0;
+    let excluded: SendPreview["excluded"] = null;
+    let frRecipients: number | null = null;
+    if (isAllContacts(campaign)) {
+      const c = await contactsAudience(
+        (campaign.audience_filters ?? {}) as Record<string, unknown>,
+        campaign.promo_product_id,
+        Boolean(campaign.template_language_fr),
+        null,
+      );
+      recipients = c.eligible;
+      frRecipients = c.eligible_fr;
+      excluded = { opted_out: c.opted_out, team_number: c.team_number, declined_product: c.declined_product, open_order: c.open_order, fr_unavailable: c.fr_unavailable };
+    } else if (campaign.audience_type === "manual") {
+      const { count } = await supabase.from("marketing_campaign_recipients").select("id", { count: "exact", head: true }).eq("campaign_id", campaignId);
+      recipients = count ?? 0;
+    } else {
+      recipients = (
+        await resolveAudience(
+          campaign.audience_type as "all_confirmed" | "by_product",
+          campaign.product_id,
+          (campaign.exclude_shipped_product_ids ?? []) as string[],
+          campaign.country_id,
+        )
+      ).length;
+    }
+    const settings = await loadMarketingSettings();
+    const cap = effectiveDailyCap(settings);
+    return {
+      ok: true,
+      preview: {
+        recipients,
+        excluded,
+        frRecipients,
+        dailyCap: cap,
+        days: cap > 0 ? Math.ceil(recipients / cap) : 0,
+        pricePerMessage: settings.pricePerMessage,
+        currency: settings.priceCurrency,
+        cost: Math.round(recipients * settings.pricePerMessage * 100) / 100,
+        hours: `${String(settings.sendStartHour).padStart(2, "0")}:00–${String(settings.sendEndHour).padStart(2, "0")}:00`,
+        minDaysBetween: settings.minDaysBetween,
+      },
+    };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : "تعذّر تجهيز التأكيد." };
+  }
+}
+
+export async function deleteDraftCampaignAction(campaignId: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    await assertPermission(PERMISSIONS.marketing_messages);
+    const { data, error } = await createServiceClient()
+      .from("marketing_campaigns")
+      .delete()
+      .eq("id", campaignId)
+      .eq("status", "draft")
+      .select("id")
+      .maybeSingle();
+    if (error) return { ok: false, error: error.message };
+    if (!data) return { ok: false, error: "لا يمكن حذف حملة بدأ إرسالها." };
+    revalidatePath("/admin/marketing");
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : "تعذّر الحذف." };
+  }
+}
+
 export type SendCampaignResult = { ok: true; recipientCount: number } | { ok: false; error: string };
 
 /**
@@ -202,12 +545,15 @@ export async function sendCampaignAction(campaignId: string): Promise<SendCampai
 
     const { data: campaign, error: gErr } = await supabase
       .from("marketing_campaigns")
-      .select("id, audience_type, product_id, exclude_shipped_product_ids, status, country_id, channel")
+      .select("id, audience_type, product_id, exclude_shipped_product_ids, status, country_id, channel, promo_product_id, promo_price, template_language_fr, audience_filters")
       .eq("id", campaignId)
       .maybeSingle();
     if (gErr || !campaign) return { ok: false, error: gErr?.message || "الحملة غير موجودة." };
     if (campaign.status !== "draft") return { ok: false, error: "هذه الحملة ليست في وضع المسودة." };
     if (campaign.channel !== "template") return { ok: false, error: OLD_CAMPAIGN_ERROR };
+    // 141: the price is checked again at send time.
+    const priceIssue = await promoPriceIssue(campaign);
+    if (priceIssue) return { ok: false, error: priceIssue };
 
     const { selectedCountryId } = await getCountryScope();
     if (campaign.country_id !== selectedCountryId) {
@@ -219,7 +565,17 @@ export async function sendCampaignAction(campaignId: string): Promise<SendCampai
 
     let recipientCount = 0;
 
-    if (campaign.audience_type === "manual") {
+    if (isAllContacts(campaign)) {
+      // 141: inserted inside the database (INSERT … SELECT), newest contact first — never cut at 1000 rows.
+      const c = await contactsAudience(
+        (campaign.audience_filters ?? {}) as Record<string, unknown>,
+        campaign.promo_product_id,
+        Boolean(campaign.template_language_fr),
+        campaignId,
+      );
+      recipientCount = c.inserted;
+      if (recipientCount === 0) return { ok: false, error: "لا يوجد عملاء مطابقون بعد الاستبعاد." };
+    } else if (campaign.audience_type === "manual") {
       const { count } = await supabase
         .from("marketing_campaign_recipients")
         .select("id", { count: "exact", head: true })
@@ -253,6 +609,7 @@ export async function sendCampaignAction(campaignId: string): Promise<SendCampai
       .update({
         status: "sending",
         total_recipients: recipientCount,
+        started_at: new Date().toISOString(),
       })
       .eq("id", campaignId)
       .eq("status", "draft")
@@ -270,14 +627,22 @@ export async function sendCampaignAction(campaignId: string): Promise<SendCampai
 
 export type ResumeCampaignResult = { ok: true } | { ok: false; error: string };
 
-/** Resumes a template campaign that the sender auto-paused (status=failed) after 3 consecutive send failures. */
+/**
+ * Resumes a template campaign: auto-paused after 3 failures in a row (status failed), or paused
+ * by hand / by the number's quality (141: status failed + paused_reason). Refused while the last known quality
+ * is still YELLOW or RED (the sender would pause it again at once).
+ */
 export async function resumeCampaignAction(campaignId: string): Promise<ResumeCampaignResult> {
   try {
     await assertPermission(PERMISSIONS.marketing_messages);
+    const settings = await loadMarketingSettings();
+    if (settings.numberQuality === "YELLOW" || settings.numberQuality === "RED") {
+      return { ok: false, error: `جودة الرقم ما زالت ${settings.numberQuality === "RED" ? "حمراء" : "صفراء"}؛ انتظر حتى تعود خضراء ثم استأنف.` };
+    }
     const supabase = createServiceClient();
     const { data, error } = await supabase
       .from("marketing_campaigns")
-      .update({ status: "sending", consecutive_failures: 0 })
+      .update({ status: "sending", consecutive_failures: 0, paused_reason: null, paused_at: null })
       .eq("id", campaignId)
       .eq("status", "failed")
       .eq("channel", "template")
@@ -293,6 +658,49 @@ export async function resumeCampaignAction(campaignId: string): Promise<ResumeCa
   }
 }
 
+/** 141: «إيقاف مؤقت»: the sender takes no one from this campaign until it is resumed. */
+export async function pauseCampaignAction(campaignId: string): Promise<ResumeCampaignResult> {
+  try {
+    await assertPermission(PERMISSIONS.marketing_messages);
+    const { data, error } = await createServiceClient()
+      .from("marketing_campaigns")
+      .update({ status: "failed", paused_reason: "manual", paused_at: new Date().toISOString() })
+      .eq("id", campaignId)
+      .eq("status", "sending")
+      .select("id")
+      .maybeSingle();
+    if (error) return { ok: false, error: error.message };
+    if (!data) return { ok: false, error: "هذه الحملة ليست قيد الإرسال." };
+    revalidatePath("/admin/marketing");
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : "تعذّر الإيقاف." };
+  }
+}
+
+/** 141: the owner's sending settings (daily cap never above Meta's tier, price per message for the cost estimate). */
+export async function saveMarketingSettingsAction(input: { dailyCap: number; pricePerMessage: number; priceCurrency: string }): Promise<ResumeCampaignResult> {
+  try {
+    const session = await assertOwnerUser();
+    const dailyCap = Math.floor(Number(input.dailyCap));
+    const price = Number(input.pricePerMessage);
+    if (!Number.isFinite(dailyCap) || dailyCap < 0) return { ok: false, error: "الحد اليومي غير صالح." };
+    if (!Number.isFinite(price) || price < 0 || price > 1000) return { ok: false, error: "سعر الرسالة غير صالح." };
+    const currency = ["USD", "MRU", "EUR"].includes(input.priceCurrency) ? input.priceCurrency : "USD";
+    const settings = await loadMarketingSettings();
+    const tier = tierLimit(settings.numberMessagingLimit);
+    if (tier && dailyCap > tier) return { ok: false, error: `الحد اليومي لا يتجاوز حد Meta الحالي (${tier} رسالة).` };
+    const { error } = await createServiceClient()
+      .from("marketing_settings")
+      .upsert({ id: true, daily_cap: dailyCap, price_per_message: price, price_currency: currency, updated_at: new Date().toISOString(), updated_by: session.access.userId });
+    if (error) return { ok: false, error: error.message };
+    revalidatePath("/admin/marketing");
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : "تعذّر الحفظ." };
+  }
+}
+
 export type RecipientStatus = "pending" | "sending" | "sent" | "failed" | "skipped";
 
 export type RecipientListRow = {
@@ -302,6 +710,14 @@ export type RecipientListRow = {
   status: RecipientStatus;
   errorMessage: string | null;
   sentAt: string | null;
+  /** 141 */
+  response: "ordered" | "declined" | null;
+  respondedAt: string | null;
+  language: string | null;
+  nextTryAt: string | null;
+  /** WhatsApp's delivery status of the sent template (delivered, read, failed …) and its error. */
+  deliveryStatus: string | null;
+  deliveryError: string | null;
 };
 
 export type ListRecipientsResult = { ok: true; recipients: RecipientListRow[] } | { ok: false; error: string };
@@ -313,10 +729,21 @@ export async function listCampaignRecipientsAction(campaignId: string): Promise<
     const supabase = createServiceClient();
     const { data, error } = await supabase
       .from("marketing_campaign_recipients")
-      .select("id, phone, customer_name, status, error_message, sent_at")
+      .select("id, phone, customer_name, status, error_message, sent_at, response, responded_at, language, next_try_at, wamid")
       .eq("campaign_id", campaignId)
-      .order("created_at", { ascending: true });
+      .order("responded_at", { ascending: false, nullsFirst: false })
+      .order("sent_at", { ascending: false, nullsFirst: false })
+      .order("created_at", { ascending: true })
+      .limit(500);
     if (error) return { ok: false, error: error.message };
+
+    // Delivery statuses arrive later through the webhook, on the recorded message.
+    const wamids = (data ?? []).map((r) => r.wamid).filter((w): w is string => typeof w === "string" && w.length > 0);
+    const delivery = new Map<string, { status: string | null; error: string | null }>();
+    for (let i = 0; i < wamids.length; i += 200) {
+      const { data: msgs } = await supabase.from("wa_messages").select("wamid, status, error").in("wamid", wamids.slice(i, i + 200));
+      for (const m of msgs ?? []) delivery.set(String(m.wamid), { status: m.status ?? null, error: m.error ?? null });
+    }
 
     return {
       ok: true,
@@ -327,6 +754,12 @@ export async function listCampaignRecipientsAction(campaignId: string): Promise<
         status: r.status as RecipientStatus,
         errorMessage: r.error_message,
         sentAt: r.sent_at,
+        response: r.response === "ordered" || r.response === "declined" ? r.response : null,
+        respondedAt: r.responded_at ?? null,
+        language: r.language ?? null,
+        nextTryAt: r.next_try_at ?? null,
+        deliveryStatus: r.wamid ? delivery.get(r.wamid)?.status ?? null : null,
+        deliveryError: r.wamid ? delivery.get(r.wamid)?.error ?? null : null,
       })),
     };
   } catch (error) {

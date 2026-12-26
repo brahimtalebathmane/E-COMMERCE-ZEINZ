@@ -6,11 +6,11 @@
 import fs from "node:fs";
 import util from "node:util";
 
-const [envFile = ".env", ...only] = process.argv.slice(2);
-const env = util.parseEnv(fs.readFileSync(envFile, "utf8"));
-const base = (env.NEXT_PUBLIC_SUPABASE_URL || "").replace(/\/$/, "");
-const key = env.SUPABASE_SERVICE_ROLE_KEY || "";
-if (!base || !key) throw new Error("NEXT_PUBLIC_SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY missing in " + envFile);
+//   node scripts/submit-whatsapp-templates.mjs --print [name ...]
+// prints the definitions as JSON (no request), e.g. to submit them from SQL with pg_net.
+const args = process.argv.slice(2);
+const printOnly = args[0] === "--print";
+const [envFile = ".env", ...only] = printOnly ? [".env", ...args.slice(1)] : args;
 
 // Sample image for the marketing templates' image header (a product photo from our public bucket).
 const SAMPLE_IMAGE =
@@ -18,7 +18,62 @@ const SAMPLE_IMAGE =
 const STOP_FOOTER = "للتوقف عن تلقي العروض اضغط الزر أدناه";
 const STOP_BUTTON = "إيقاف العروض";
 
+// 141: sample video for the video header (a product's usage video, H.264 MP4 in our public bucket).
+const SAMPLE_VIDEO =
+  "https://ultlrcfsamyekgeerqcv.supabase.co/storage/v1/object/public/public-assets/usage-videos/598762ef-d605-4ae2-9a75-eea0c2238955/1796817007169.mp4";
+// 141: promo templates — QUICK_REPLY «اطلب الآن» then «لست مهتمًا» (the order matters: the app finds them by text).
+const PROMO_FOOTER_AR = "متجر زينة - نواكشوط";
+const PROMO_FOOTER_FR = "Boutique Zeina - Nouakchott";
+const PROMO_BUTTONS_AR = ["اطلب الآن", "لست مهتمًا"];
+const PROMO_BUTTONS_FR = ["Commander", "Pas intéressé"];
+const PROMO_EXAMPLES_AR = ["عائشة", "جهاز المساج", "يريح العضلات بعد يوم طويل", "950"];
+const PROMO_EXAMPLES_FR = ["Aïcha", "Pistolet de massage", "Détend les muscles après une longue journée", "950"];
+
 export const TEMPLATES = [
+  {
+    name: "zeinz_promo_video",
+    language: "ar",
+    category: "MARKETING",
+    headerVideoExampleUrl: SAMPLE_VIDEO,
+    body:
+      "مرحبًا {{1}} 👋\n\nشاهد في هذا الفيديو *{{2}}* كما هو على الحقيقة.\n\n✅ {{3}}\n💰 السعر: *{{4}} أوقية*\n🚚 التوصيل مجاني داخل نواكشوط\n\nاضغط «اطلب الآن» وسنكمل معك الطلب هنا في المحادثة.",
+    bodyExamples: PROMO_EXAMPLES_AR,
+    footer: PROMO_FOOTER_AR,
+    quickReplies: PROMO_BUTTONS_AR,
+  },
+  {
+    name: "zeinz_promo_video",
+    language: "fr",
+    category: "MARKETING",
+    headerVideoExampleUrl: SAMPLE_VIDEO,
+    body:
+      "Bonjour {{1}} 👋\n\nDécouvrez *{{2}}* en vidéo, tel qu'il est vraiment.\n\n✅ {{3}}\n💰 Prix : *{{4}} MRU*\n🚚 Livraison gratuite à Nouakchott\n\nAppuyez sur « Commander » et nous finalisons votre commande ici.",
+    bodyExamples: PROMO_EXAMPLES_FR,
+    footer: PROMO_FOOTER_FR,
+    quickReplies: PROMO_BUTTONS_FR,
+  },
+  {
+    name: "zeinz_promo_image",
+    language: "ar",
+    category: "MARKETING",
+    headerImageExampleUrl: SAMPLE_IMAGE,
+    body:
+      "مرحبًا {{1}} 👋\n\nاخترنا لك من متجر زينة: *{{2}}*\n\n✅ {{3}}\n💰 السعر: *{{4}} أوقية*\n🚚 التوصيل مجاني داخل نواكشوط\n\nهل تريده؟ اضغط «اطلب الآن» وسنكمل معك الطلب هنا في المحادثة.",
+    bodyExamples: PROMO_EXAMPLES_AR,
+    footer: PROMO_FOOTER_AR,
+    quickReplies: PROMO_BUTTONS_AR,
+  },
+  {
+    name: "zeinz_promo_image",
+    language: "fr",
+    category: "MARKETING",
+    headerImageExampleUrl: SAMPLE_IMAGE,
+    body:
+      "Bonjour {{1}} 👋\n\nNotre sélection pour vous chez Zeina : *{{2}}*\n\n✅ {{3}}\n💰 Prix : *{{4}} MRU*\n🚚 Livraison gratuite à Nouakchott\n\nIl vous plaît ? Appuyez sur « Commander » et nous finalisons votre commande ici.",
+    bodyExamples: PROMO_EXAMPLES_FR,
+    footer: PROMO_FOOTER_FR,
+    quickReplies: PROMO_BUTTONS_FR,
+  },
   {
     name: "zeinz_order_received",
     language: "ar",
@@ -59,7 +114,17 @@ export const TEMPLATES = [
   },
 ];
 
-for (const template of TEMPLATES.filter((t) => !only.length || only.includes(t.name))) {
+const selected = TEMPLATES.filter((t) => !only.length || only.includes(t.name));
+if (printOnly) {
+  console.log(JSON.stringify(selected));
+  process.exit(0);
+}
+const env = util.parseEnv(fs.readFileSync(envFile, "utf8"));
+const base = (env.NEXT_PUBLIC_SUPABASE_URL || "").replace(/\/$/, "");
+const key = env.SUPABASE_SERVICE_ROLE_KEY || "";
+if (!base || !key) throw new Error("NEXT_PUBLIC_SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY missing in " + envFile);
+
+for (const template of selected) {
   const res = await fetch(`${base}/functions/v1/wa-send`, {
     method: "POST",
     headers: { Authorization: `Bearer ${key}`, apikey: key, "Content-Type": "application/json" },
@@ -68,7 +133,7 @@ for (const template of TEMPLATES.filter((t) => !only.length || only.includes(t.n
   const json = await res.json().catch(() => ({}));
   const r = json.result;
   console.log(
-    `${template.name} (${template.category}) → ` +
+    `${template.name} [${template.language}] (${template.category}) → ` +
       (res.ok && r?.ok ? `${r.status}${r.reason ? ` (${r.reason})` : ""}` : `ERROR ${res.status} ${r?.error ?? json.error ?? ""}`),
   );
 }

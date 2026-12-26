@@ -30,6 +30,12 @@ export type WaSendDeps = {
   /** Names (never values) of the expected secrets that are not set. */
   missingSecrets?: () => string[];
   log: (message: string, fields?: Record<string, unknown>) => void;
+  /**
+   * 141: a caller whose token is not a service_role JWT (a Supabase secret key,
+   * e.g. the Vault key pg_net uses) is still accepted when this says it is our
+   * own backend (service-auth.ts). Absent = JWT role claim only, as before.
+   */
+  authorize?: (headers: Headers) => Promise<boolean>;
 };
 
 /** Validates a template submission; returns an error message or the definition. */
@@ -53,6 +59,11 @@ export function parseTemplateDefinition(raw: unknown): TemplateDefinition | stri
   if (header != null && (typeof header !== "string" || !/^https:\/\/\S+\.(jpe?g|png)(\?\S*)?$/i.test(header))) {
     return "headerImageExampleUrl must be an https .jpg/.jpeg/.png URL";
   }
+  const video = raw.headerVideoExampleUrl;
+  if (video != null && (typeof video !== "string" || !/^https:\/\/\S+\.mp4(\?\S*)?$/i.test(video))) {
+    return "headerVideoExampleUrl must be an https .mp4 URL";
+  }
+  if (header != null && video != null) return "one header only (image or video)";
   const footer = raw.footer;
   if (footer != null && (typeof footer !== "string" || footer.length > 60 || /\{\{/.test(footer))) return "footer max 60 chars, no variables";
   const quick = raw.quickReplies ?? [];
@@ -66,6 +77,7 @@ export function parseTemplateDefinition(raw: unknown): TemplateDefinition | stri
     body,
     bodyExamples: (examples as string[]).map((e) => e.trim()),
     headerImageExampleUrl: (header as string | null | undefined) ?? null,
+    headerVideoExampleUrl: (video as string | null | undefined) ?? null,
     footer: (footer as string | null | undefined) ?? null,
     quickReplies: (quick as string[]).map((q) => q.trim()),
   };
@@ -138,11 +150,17 @@ export function parseTemplate(raw: unknown): TemplateMessage | string | null {
     if (typeof raw.headerImageUrl !== "string" || !/^https:\/\/\S+$/.test(raw.headerImageUrl)) return "template.headerImageUrl must be https";
     headerImageUrl = raw.headerImageUrl;
   }
+  let headerVideoUrl: string | null = null;
+  if (raw.headerVideoUrl != null) {
+    if (typeof raw.headerVideoUrl !== "string" || !/^https:\/\/\S+$/.test(raw.headerVideoUrl)) return "template.headerVideoUrl must be https";
+    headerVideoUrl = raw.headerVideoUrl;
+  }
+  if (headerImageUrl && headerVideoUrl) return "template: one header only (image or video)";
   const payloads = raw.quickReplyPayloads ?? [];
   if (!Array.isArray(payloads) || payloads.length > 10 || payloads.some((p) => typeof p !== "string" || p.length > 256)) {
     return "template.quickReplyPayloads must be at most 10 strings";
   }
-  return { name, language, bodyParams, headerImageUrl, quickReplyPayloads: payloads as string[] };
+  return { name, language, bodyParams, headerImageUrl, headerVideoUrl, quickReplyPayloads: payloads as string[] };
 }
 
 export function parseSendRequest(body: Record<string, unknown>): OutboundRequest | string {
@@ -184,8 +202,10 @@ function pickMeta(m: Record<string, unknown>): Record<string, unknown> {
 export async function handleWaSendRequest(req: Request, deps: WaSendDeps): Promise<Response> {
   if (req.method !== "POST") return json(405, { error: "method not allowed" });
   const role = roleFromAuthorization(req.headers.get("Authorization"));
-  if (!role) return json(401, { error: "missing token" });
-  if (role !== "service_role") return json(403, { error: "forbidden" });
+  if (role !== "service_role") {
+    const backend = deps.authorize ? await deps.authorize(req.headers).catch(() => false) : false;
+    if (!backend) return role ? json(403, { error: "forbidden" }) : json(401, { error: "missing token" });
+  }
   if (!deps.provider) return json(503, { error: "provider not configured" });
 
   let body: Record<string, unknown>;

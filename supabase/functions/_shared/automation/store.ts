@@ -79,6 +79,25 @@ export type PostponedDue = {
   wa_conversation_id: string | null;
 };
 
+/** 141: marketing_promo_respond's answer. */
+export type PromoAnswer = {
+  ok: boolean;
+  reason?: string;
+  changed?: boolean;
+  answer?: "ordered" | "declined";
+  previous?: string | null;
+  campaign_id?: string;
+  product_id?: string;
+  available?: boolean;
+  product_name_ar?: string | null;
+  product_name_fr?: string | null;
+  conversation_id?: string | null;
+  mode?: string | null;
+  human_until?: string | null;
+  language?: string | null;
+  customer_name?: string | null;
+};
+
 export interface AutomationStore {
   settings(): Promise<AutomationSettings>;
   orderBrief(orderId: string): Promise<OrderBrief | null>;
@@ -87,6 +106,8 @@ export interface AutomationStore {
   flagOrder(orderId: string, reason: string): Promise<void>;
   /** wa_conversations.language of a chat (102). */
   conversationLanguage?(conversationId: string): Promise<string | null>;
+  /** 141: a tap on «اطلب الآن» / «لست مهتمًا» under a promo campaign (marketing_promo_respond). */
+  promoRespond?(recipientId: string, waId: string | null, answer: "ordered" | "declined"): Promise<PromoAnswer>;
   // phase 2 (099)
   agentByPhone?(phone: string): Promise<Agent | null>;
   agentById?(agentId: string): Promise<Agent | null>;
@@ -183,6 +204,9 @@ export function createAutomationStore(db: AutomationDb): AutomationStore {
     },
     async flagOrder(orderId, reason) {
       await call(db, "automation_flag_order", { p_order: orderId, p_reason: reason });
+    },
+    async promoRespond(recipientId, waId, answer) {
+      return (await call<PromoAnswer>(db, "marketing_promo_respond", { p_recipient: recipientId, p_wa_id: waId, p_answer: answer })) ?? { ok: false, reason: "no_answer" };
     },
     async conversationLanguage(conversationId) {
       const r = await call<{ language: string | null }>(db, "automation_conversation_brief", { p_conversation: conversationId });

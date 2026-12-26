@@ -2,8 +2,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createServiceClient } from "@/lib/supabase/service";
 import { fetchAllRows } from "@/lib/supabase/fetch-all";
 
-export type CampaignStatus = "draft" | "sending" | "completed" | "failed";
-export type AudienceType = "all_confirmed" | "by_product" | "manual";
+export type CampaignStatus = "draft" | "sending" | "paused" | "completed" | "failed";
+export type AudienceType = "all_confirmed" | "by_product" | "manual" | "all_contacts";
 
 export type CampaignRow = {
   id: string;
@@ -21,14 +21,86 @@ export type CampaignRow = {
   channel: "template" | "baileys_text";
   templateName: string | null;
   headerImageUrl: string | null;
+  /** 141 */
+  headerVideoUrl: string | null;
+  promoProductId: string | null;
+  promoNameAr: string | null;
+  promoPrice: number | null;
+  frEnabled: boolean;
+  pausedReason: "manual" | "quality" | null;
+  orderedCount: number;
+  declinedCount: number;
+  skippedCount: number;
+  audienceFilters: Record<string, unknown>;
 };
 
-export type ProductOption = { id: string; nameAr: string };
+/** 141: marketing_settings as the page needs it. */
+export type MarketingSettings = {
+  dailyCap: number;
+  reservePct: number;
+  pricePerMessage: number;
+  priceCurrency: string;
+  sendStartHour: number;
+  sendEndHour: number;
+  minDaysBetween: number;
+  numberQuality: string | null;
+  numberMessagingLimit: string | null;
+  numberCheckedAt: string | null;
+  sentToday: number;
+};
+
+export type ProductOption = { id: string; nameAr: string; price: number | null; botEnabled: boolean; hasUsageVideo: boolean };
 
 export type MarketingData = {
   campaigns: CampaignRow[];
   products: ProductOption[];
+  settings: MarketingSettings;
+  isOwner: boolean;
 };
+
+export { effectiveDailyCap, tierLimit } from "@/lib/whatsapp/marketing-limits";
+
+const SETTINGS_DEFAULT: Omit<MarketingSettings, "sentToday"> = {
+  dailyCap: 250,
+  reservePct: 20,
+  pricePerMessage: 0,
+  priceCurrency: "USD",
+  sendStartHour: 9,
+  sendEndHour: 21,
+  minDaysBetween: 7,
+  numberQuality: null,
+  numberMessagingLimit: null,
+  numberCheckedAt: null,
+};
+
+export async function loadMarketingSettings(): Promise<MarketingSettings> {
+  const service = createServiceClient();
+  const dayStart = new Date();
+  dayStart.setUTCHours(0, 0, 0, 0); // Nouakchott = UTC all year
+  const [{ data }, { count }] = await Promise.all([
+    service.from("marketing_settings").select("*").eq("id", true).maybeSingle(),
+    service
+      .from("marketing_campaign_recipients")
+      .select("id", { count: "exact", head: true })
+      .eq("status", "sent")
+      .gte("sent_at", dayStart.toISOString()),
+  ]);
+  const r = (data ?? {}) as Record<string, unknown>;
+  const num = (v: unknown, d: number) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? d : Number(v));
+  return {
+    dailyCap: num(r.daily_cap, SETTINGS_DEFAULT.dailyCap),
+    reservePct: num(r.reserve_pct, SETTINGS_DEFAULT.reservePct),
+    pricePerMessage: num(r.price_per_message, 0),
+    priceCurrency: typeof r.price_currency === "string" ? r.price_currency : "USD",
+    sendStartHour: num(r.send_start_hour, 9),
+    sendEndHour: num(r.send_end_hour, 21),
+    minDaysBetween: num(r.min_days_between, 7),
+    numberQuality: typeof r.number_quality === "string" ? r.number_quality : null,
+    numberMessagingLimit: typeof r.number_messaging_limit === "string" ? r.number_messaging_limit : null,
+    numberCheckedAt: typeof r.number_checked_at === "string" ? r.number_checked_at : null,
+    sentToday: count ?? 0,
+  };
+}
 
 export type LoadMarketingResult = { ok: true; data: MarketingData } | { ok: false; error: string };
 
@@ -42,21 +114,23 @@ export type LoadMarketingResult = { ok: true; data: MarketingData } | { ok: fals
 export async function loadMarketingData(
   cookieClient: SupabaseClient,
   countryId: string,
+  isOwner = false,
 ): Promise<LoadMarketingResult> {
-  const [campaignsRes, productsRes] = await Promise.all([
+  const [campaignsRes, productsRes, settings] = await Promise.all([
     cookieClient
       .from("marketing_campaigns")
       .select(
-        "id, message_text, image_url, audience_type, product_id, exclude_shipped_product_ids, status, total_recipients, sent_count, failed_count, created_at, channel, template_name, header_image_url",
+        "id, message_text, image_url, audience_type, product_id, exclude_shipped_product_ids, status, total_recipients, sent_count, failed_count, created_at, channel, template_name, header_image_url, header_video_url, promo_product_id, promo_name_ar, promo_price, template_language_fr, paused_reason, ordered_count, declined_count, skipped_count, audience_filters",
       )
       .eq("country_id", countryId)
       .order("created_at", { ascending: false }),
     cookieClient
       .from("products")
-      .select("id, name_ar")
+      .select("id, name_ar, price, discount_price, bot_enabled, usage_video_url")
       .eq("country_id", countryId)
       .is("deleted_at", null)
       .order("name_ar"),
+    loadMarketingSettings(),
   ]);
 
   if (campaignsRes.error) return { ok: false, error: campaignsRes.error.message };
@@ -69,10 +143,12 @@ export async function loadMarketingData(
         id: String(c.id),
         messageText: c.message_text,
         imageUrl: c.image_url,
-        audienceType: c.audience_type as AudienceType,
+        // 141: all_contacts is stored as audience_type manual + audience_filters.kind (no CHECK change).
+        audienceType: ((c.audience_filters as { kind?: unknown } | null)?.kind === "all_contacts" ? "all_contacts" : c.audience_type) as AudienceType,
         productId: c.product_id,
         excludeShippedProductIds: (c.exclude_shipped_product_ids ?? []) as string[],
-        status: c.status as CampaignStatus,
+        // 141: a paused campaign is status failed with a paused_reason (manual / quality).
+        status: (c.status === "failed" && (c.paused_reason === "manual" || c.paused_reason === "quality") ? "paused" : c.status) as CampaignStatus,
         totalRecipients: c.total_recipients,
         sentCount: c.sent_count,
         failedCount: c.failed_count,
@@ -80,8 +156,29 @@ export async function loadMarketingData(
         channel: c.channel === "template" ? "template" : "baileys_text",
         templateName: c.template_name ?? null,
         headerImageUrl: c.header_image_url ?? null,
+        headerVideoUrl: c.header_video_url ?? null,
+        promoProductId: c.promo_product_id ?? null,
+        promoNameAr: c.promo_name_ar ?? null,
+        promoPrice: c.promo_price === null || c.promo_price === undefined ? null : Number(c.promo_price),
+        frEnabled: Boolean(c.template_language_fr),
+        pausedReason: c.paused_reason === "manual" || c.paused_reason === "quality" ? c.paused_reason : null,
+        orderedCount: Number(c.ordered_count ?? 0),
+        declinedCount: Number(c.declined_count ?? 0),
+        skippedCount: Number(c.skipped_count ?? 0),
+        audienceFilters: (c.audience_filters ?? {}) as Record<string, unknown>,
       })),
-      products: (productsRes.data ?? []).map((p) => ({ id: String(p.id), nameAr: p.name_ar ?? "" })),
+      products: (productsRes.data ?? []).map((p) => {
+        const price = Number(p.discount_price ?? p.price);
+        return {
+          id: String(p.id),
+          nameAr: p.name_ar ?? "",
+          price: Number.isFinite(price) ? price : null,
+          botEnabled: p.bot_enabled === true,
+          hasUsageVideo: Boolean(p.usage_video_url),
+        };
+      }),
+      settings,
+      isOwner,
     },
   };
 }

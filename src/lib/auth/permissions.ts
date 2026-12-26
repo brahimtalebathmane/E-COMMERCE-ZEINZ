@@ -61,6 +61,8 @@ export const ROUTE_PERMISSIONS: Record<string, PermissionKey | PermissionKey[] |
   "/admin/whatsapp/agents": [PERMISSIONS.manage_whatsapp_bot, PERMISSIONS.manage_treasury],
   "/admin/whatsapp/report": PERMISSIONS.view_orders,
   "/admin/whatsapp/orders": [PERMISSIONS.confirm_orders, PERMISSIONS.cancel_orders],
+  // 141: everyone who wrote to us; same permission as campaigns.
+  "/admin/whatsapp/contacts": PERMISSIONS.marketing_messages,
   "/admin/whatsapp": PERMISSIONS.view_whatsapp_conversations,
 };
 

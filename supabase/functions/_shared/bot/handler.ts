@@ -172,9 +172,17 @@ export async function handleBotRequest(req: Request, deps: BotHandlerDeps): Prom
     const payload = typeof body.payload === "string" ? body.payload.slice(0, 200) : null;
     const messageId = typeof body.message_id === "string" && UUID.test(body.message_id) ? body.message_id : null;
     const action = body.action;
+    const sentAt = typeof body.sent_at === "string" && Number.isFinite(Date.parse(body.sent_at)) ? body.sent_at : null;
     deps.waitUntil(
       (action === "button" ? a.button({ conversationId, waId, payload }) : a.agentMessage({ conversationId, messageId, waId, payload }))
-        .then((outcome) => bot.log("automation: handled", { action, conversationId, outcome }))
+        .then(async (outcome) => {
+          bot.log("automation: handled", { action, conversationId, outcome });
+          // 141: «اطلب الآن» on a promo campaign (or a promo tap that is not ours): the sales bot answers now.
+          if (action === "button" && (outcome === "promo_run_bot" || outcome === "promo_not_ours")) {
+            const r: RunResult = await runBot({ conversationId, messageId, sentAt }, bot);
+            bot.log("bot: run finished", { conversationId, outcome: r.outcome, reason: r.reason ?? null, runId: r.runId ?? null, after: outcome });
+          }
+        })
         .catch((e) => bot.log("automation: handler failed", { action, conversationId, error: e instanceof Error ? e.message : String(e) })),
     );
     return json(202, { accepted: true });

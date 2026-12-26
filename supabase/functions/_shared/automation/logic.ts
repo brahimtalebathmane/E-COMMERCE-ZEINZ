@@ -229,7 +229,12 @@ export type Payload =
   /** 118: «راضٍ عن الخدمة» / «عندي مشكلة» under the invoice. */
   | { kind: "feedback"; orderId: string; satisfied: boolean }
   /** The customer answers «هل تريد إلغاء طلبك؟» (section 5). */
-  | { kind: "cancel"; orderId: string; confirm: boolean };
+  | { kind: "cancel"; orderId: string; confirm: boolean }
+  /** 141: «اطلب الآن» (yes) / «لست مهتمًا» (no) under a promo campaign template; the id is the campaign recipient. */
+  | { kind: "promo"; recipientId: string; answer: "yes" | "no" };
+
+/** 141: payload of the stop-promotions buttons (templates and «إيقاف كل العروض»); wa_ingest_message sets marketing_opt_out on it. */
+export const STOP_PROMO_PAYLOAD = "ZEINZ_STOP_PROMO";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const AGENT_ACTIONS: AgentAction[] = ["acc", "rej", "na", "pp", "dl", "cx", "amt_ok", "amt_diff", "status", "no", "inp"];
@@ -274,6 +279,8 @@ export function encodePayload(p: Payload): string {
       return `za:fb:${p.orderId}:${p.satisfied ? "ok" : "problem"}`;
     case "cancel":
       return `za:cx:${p.orderId}:${p.confirm ? "yes" : "no"}`;
+    case "promo":
+      return `za:promo:${p.recipientId}:${p.answer}`;
   }
 }
 
@@ -292,6 +299,7 @@ export function parsePayload(raw: string | null | undefined): Payload | null {
   }
   if (kind === "fb" && UUID.test(a ?? "") && (b === "ok" || b === "problem") && parts.length === 4) return { kind: "feedback", orderId: a, satisfied: b === "ok" };
   if (kind === "cx" && UUID.test(a ?? "") && (b === "yes" || b === "no") && parts.length === 4) return { kind: "cancel", orderId: a, confirm: b === "yes" };
+  if (kind === "promo" && UUID.test(a ?? "") && (b === "yes" || b === "no") && parts.length === 4) return { kind: "promo", recipientId: a, answer: b };
   if (kind === "ag") {
     if (parts.length === 3 && a === "mine") return { kind: "agent_mine" };
     if (parts.length === 4 && a === "mine" && /^[0-9]{1,3}$/.test(b ?? "")) return { kind: "agent_mine", page: Number(b) };
@@ -323,10 +331,12 @@ export function parsePayload(raw: string | null | undefined): Payload | null {
  * "عندي سؤال"); "button" = the automation handler; null = not ours (run the bot).
  */
 export function customerRoute(raw: string | null | undefined): "bot" | "button" | null {
+  // 141: the stop-promotions tap gets a short confirmation, never a bot run.
+  if (raw === STOP_PROMO_PAYLOAD) return "button";
   const p = parsePayload(raw);
   if (!p) return null;
   if (p.kind === "say" || p.kind === "area") return "bot";
-  if (p.kind === "confirm" || p.kind === "upsell" || p.kind === "area_out" || p.kind === "cancel" || p.kind === "feedback") return "button";
+  if (p.kind === "confirm" || p.kind === "upsell" || p.kind === "area_out" || p.kind === "cancel" || p.kind === "feedback" || p.kind === "promo") return "button";
   return null; // agent payloads from a customer number: ignored by the handler, the bot runs
 }
 
@@ -1155,6 +1165,7 @@ export const NOTIFY_KINDS = [
   { kind: "bot_model_down", label: "البوت متوقف: رصيد Claude نفد أو المفتاح مرفوض (فشل مرتين متتاليتين)", on: true },
   { kind: "new_order", label: "كل طلب جديد عادي", on: false },
   { kind: "meta_failure", label: "فشل إرسال حدث إلى Meta", on: false },
+  { kind: "marketing_quality", label: "توقف الحملات: جودة رقم واتساب صفراء أو حمراء", on: true },
 ] as const;
 
 export type NotifyKind = (typeof NOTIFY_KINDS)[number]["kind"];

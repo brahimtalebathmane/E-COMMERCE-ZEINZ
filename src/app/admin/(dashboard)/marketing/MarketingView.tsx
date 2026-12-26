@@ -11,35 +11,48 @@ import {
   AdminEmptyState,
   AdminPageHeader,
   AdminSelect,
-  AdminTable,
-  AdminTableBody,
-  AdminTableHead,
-  AdminTableRow,
-  AdminTd,
-  AdminTh,
   type StatusHue,
   AdminFilePicker,
 } from "@/components/admin/ui";
-import { ConfirmDialog } from "@/components/admin/ConfirmDialog";
+import { createClient } from "@/lib/supabase/client";
 import {
   campaignTemplateIssue,
   defaultParams,
+  isPromoTemplate,
+  promoParams,
+  promoPriceText,
   renderTemplateBody,
   stopButtonIndex,
   type ParamSpec,
 } from "@/lib/whatsapp/campaign-template";
 import type { WaTemplateInfo } from "@/lib/whatsapp/wa-send-client";
+import { effectiveDailyCap } from "@/lib/whatsapp/marketing-limits";
 import type { AudienceType, CampaignRow, CampaignStatus, MarketingData, RecipientRow } from "./data";
-import type { RecipientListRow, RecipientStatus } from "./actions";
+import type { ContactsAudienceCounts, PromoProductInfo, RecipientListRow, RecipientStatus, SendPreview } from "./actions";
 import {
+  campaignSendPreviewAction,
   createCampaignAction,
+  createCampaignVideoUploadAction,
+  deleteDraftCampaignAction,
+  finalizeCampaignVideoAction,
   listCampaignRecipientsAction,
   listMarketingTemplatesAction,
+  pauseCampaignAction,
   previewAudienceAction,
+  previewContactsAudienceAction,
+  promoProductInfoAction,
   resumeCampaignAction,
+  saveMarketingSettingsAction,
   searchCustomersAction,
   sendCampaignAction,
 } from "./actions";
+
+export type MarketingPrefill = {
+  ordered: "yes" | "no" | "";
+  productId: string;
+  language: "ar" | "fr" | "";
+  lastDays: number | null;
+};
 
 const RECIPIENT_STATUS: Record<RecipientStatus, { hue: StatusHue; label: string }> = {
   pending: { hue: "slate", label: a.marketing.recipientStatusPending },
@@ -47,6 +60,23 @@ const RECIPIENT_STATUS: Record<RecipientStatus, { hue: StatusHue; label: string 
   sent: { hue: "emerald", label: a.marketing.recipientStatusSent },
   failed: { hue: "red", label: a.marketing.recipientStatusFailed },
   skipped: { hue: "amber", label: a.marketing.recipientStatusSkipped },
+};
+
+const SKIP_REASON: Record<string, string> = {
+  opted_out: "أوقف العروض",
+  team_number: "رقم من الفريق",
+  declined_product: "رفض هذا المنتج سابقاً",
+  open_order: "لديه طلب مفتوح للمنتج",
+  fr_unavailable: "يتحدث الفرنسية ولا توجد نسخة فرنسية معتمدة",
+  no_number: "رقم غير صالح",
+};
+
+const DELIVERY_LABEL: Record<string, string> = {
+  accepted: "مقبولة",
+  sent: "أُرسلت",
+  delivered: "وصلت",
+  read: "قُرئت",
+  failed: "لم تصل",
 };
 
 const TIER: Record<string, string> = {
@@ -64,6 +94,7 @@ const templateKey = (t: Pick<WaTemplateInfo, "name" | "language">) => `${t.name}
 const STATUS_HUE: Record<CampaignStatus, StatusHue> = {
   draft: "slate",
   sending: "sky",
+  paused: "amber",
   completed: "emerald",
   failed: "red",
 };
@@ -71,22 +102,28 @@ const STATUS_HUE: Record<CampaignStatus, StatusHue> = {
 const STATUS_LABEL: Record<CampaignStatus, string> = {
   draft: a.marketing.statusDraft,
   sending: a.marketing.statusSending,
+  paused: "موقوفة مؤقتاً",
   completed: a.marketing.statusCompleted,
   failed: a.marketing.statusFailed,
 };
 
 const AUDIENCE_LABEL: Record<AudienceType, string> = {
+  all_contacts: "كل من تواصل معنا عبر واتساب",
   all_confirmed: a.marketing.audienceAllConfirmed,
   by_product: a.marketing.audienceByProduct,
   manual: a.marketing.audienceManual,
 };
 
 const DATE_FORMATTER = new Intl.DateTimeFormat("ar", { dateStyle: "medium", timeStyle: "short" });
+const NUM = new Intl.NumberFormat("ar");
 
-function formatDate(value: string): string {
+function formatDate(value: string | null | undefined): string {
+  if (!value) return "—";
   const d = new Date(value);
   return Number.isNaN(d.getTime()) ? "—" : DATE_FORMATTER.format(d);
 }
+
+const pct = (n: number, of: number) => (of > 0 ? `${Math.round((100 * n) / of)}%` : "—");
 
 type SenderStatus = { connected?: boolean; qualityRating?: string | null; messagingLimit?: string | null };
 
@@ -130,19 +167,131 @@ function SenderStatusBadge() {
           {a.marketing.limitLabel}: {limit}
         </AdminBadge>
       ) : null}
-      <button
-        type="button"
-        onClick={check}
-        aria-label="↻"
-        className="text-xs font-semibold text-brand underline-offset-2 hover:underline"
-      >
+      <button type="button" onClick={check} aria-label="↻" className="text-xs font-semibold text-brand underline-offset-2 hover:underline">
         ↻
       </button>
     </div>
   );
 }
 
-export function MarketingView({ data }: { data: MarketingData }) {
+/** A WhatsApp-like bubble: media, text, footer, buttons. */
+function WhatsAppPreview({
+  imageUrl,
+  videoUrl,
+  body,
+  footer,
+  buttons,
+  dir,
+}: {
+  imageUrl?: string | null;
+  videoUrl?: string | null;
+  body: string;
+  footer?: string | null;
+  buttons: string[];
+  dir: "rtl" | "ltr";
+}) {
+  return (
+    <div className="rounded-2xl bg-[#e5ddd5] p-3 dark:bg-[#0b141a]">
+      <div className="max-w-sm overflow-hidden rounded-xl bg-white text-[#111b21] shadow-sm dark:bg-[#202c33] dark:text-[#e9edef]" dir={dir}>
+        {videoUrl ? (
+          <video src={videoUrl} controls playsInline className="max-h-72 w-full bg-black object-contain" />
+        ) : imageUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={imageUrl} alt="" className="max-h-72 w-full object-cover" />
+        ) : null}
+        <div className="px-3 py-2">
+          <p className="whitespace-pre-wrap text-sm leading-relaxed">{body}</p>
+          {footer ? <p className="mt-1.5 text-xs text-[#667781] dark:text-[#8696a0]">{footer}</p> : null}
+        </div>
+        {buttons.map((b, i) => (
+          <div key={i} className="border-t border-black/10 py-2 text-center text-sm font-medium text-[#027eb5] dark:border-white/10 dark:text-[#53bdeb]">
+            ↩ {b}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function SettingsCard({ data }: { data: MarketingData }) {
+  const router = useRouter();
+  const s = data.settings;
+  const [cap, setCap] = useState(String(s.dailyCap));
+  const [price, setPrice] = useState(String(s.pricePerMessage));
+  const [currency, setCurrency] = useState(s.priceCurrency);
+  const [saving, setSaving] = useState(false);
+  const effective = effectiveDailyCap(s);
+  const limit = limitText(s.numberMessagingLimit);
+
+  async function save() {
+    setSaving(true);
+    try {
+      const r = await saveMarketingSettingsAction({ dailyCap: Number(cap), pricePerMessage: Number(price), priceCurrency: currency });
+      if (!r.ok) return toast.error(r.error);
+      toast.success("تم حفظ إعدادات الإرسال.");
+      router.refresh();
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <AdminCard className="space-y-3">
+      <h2 className="text-base font-semibold text-ink">الإرسال الآمن</h2>
+      <div className="grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-4">
+        <div className="rounded-xl bg-fill p-3">
+          <p className="text-xs text-muted">الحد اليومي الفعلي</p>
+          <p className="text-lg font-semibold tabular-nums">{NUM.format(effective)}</p>
+          <p className="text-[11px] text-muted">
+            {limit ? `حد Meta: ${limit}، مع ترك ${s.reservePct}% لرسائل الطلبات والفواتير` : "حد Meta غير معروف بعد"}
+          </p>
+        </div>
+        <div className="rounded-xl bg-fill p-3">
+          <p className="text-xs text-muted">أُرسل اليوم</p>
+          <p className="text-lg font-semibold tabular-nums">{NUM.format(s.sentToday)}</p>
+        </div>
+        <div className="rounded-xl bg-fill p-3">
+          <p className="text-xs text-muted">ساعات الإرسال (نواكشوط)</p>
+          <p className="text-lg font-semibold tabular-nums">
+            {String(s.sendStartHour).padStart(2, "0")}:00–{String(s.sendEndHour).padStart(2, "0")}:00
+          </p>
+        </div>
+        <div className="rounded-xl bg-fill p-3">
+          <p className="text-xs text-muted">لكل شخص</p>
+          <p className="text-lg font-semibold">رسالة تسويقية كل {s.minDaysBetween} أيام</p>
+        </div>
+      </div>
+      {data.isOwner ? (
+        <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto_auto] sm:items-end">
+          <label className="block space-y-1.5">
+            <span className="text-xs font-semibold text-ink">الحد اليومي (المالك فقط)</span>
+            <input className="admin-input" inputMode="numeric" value={cap} onChange={(e) => setCap(e.target.value.replace(/\D/g, ""))} />
+          </label>
+          <label className="block space-y-1.5">
+            <span className="text-xs font-semibold text-ink">سعر الرسالة التسويقية (للتكلفة التقديرية)</span>
+            <input className="admin-input" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value.replace(/[^\d.]/g, ""))} />
+          </label>
+          <AdminSelect value={currency} onChange={(e) => setCurrency(e.target.value)}>
+            <option value="USD">USD</option>
+            <option value="MRU">MRU</option>
+            <option value="EUR">EUR</option>
+          </AdminSelect>
+          <AdminButton disabled={saving} onClick={() => void save()}>
+            {saving ? "جارٍ الحفظ…" : "حفظ"}
+          </AdminButton>
+        </div>
+      ) : (
+        <p className="text-xs text-muted">
+          الحد اليومي: {NUM.format(s.dailyCap)} · سعر الرسالة: {s.pricePerMessage} {s.priceCurrency} (يعدّلهما المالك)
+        </p>
+      )}
+    </AdminCard>
+  );
+}
+
+type ConfirmState = { campaignId: string; preview: SendPreview | null; error: string | null; loading: boolean };
+
+export function MarketingView({ data, prefill = null }: { data: MarketingData; prefill?: MarketingPrefill | null }) {
   const router = useRouter();
 
   const [templates, setTemplates] = useState<WaTemplateInfo[] | null>(null);
@@ -150,14 +299,41 @@ export function MarketingView({ data }: { data: MarketingData }) {
   const [selectedKey, setSelectedKey] = useState("");
   const [params, setParams] = useState<ParamSpec[]>([]);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
-  const [imageUploading, setImageUploading] = useState(false);
+  const [videoUrl, setVideoUrl] = useState<string | null>(null);
+  const [mediaUploading, setMediaUploading] = useState(false);
 
-  const selectedTemplate = useMemo(
-    () => templates?.find((t) => templateKey(t) === selectedKey) ?? null,
-    [templates, selectedKey],
+  // 141: promo templates
+  const [promoProductId, setPromoProductId] = useState("");
+  const [promoProduct, setPromoProduct] = useState<PromoProductInfo | null>(null);
+  const [benefitAr, setBenefitAr] = useState("");
+  const [benefitFr, setBenefitFr] = useState("");
+  const [previewLang, setPreviewLang] = useState<"ar" | "fr">("ar");
+
+  const selectedTemplate = useMemo(() => templates?.find((t) => templateKey(t) === selectedKey) ?? null, [templates, selectedKey]);
+  const promo = selectedTemplate ? isPromoTemplate(selectedTemplate.name) : false;
+  const frTemplate = useMemo(
+    () => (promo && selectedTemplate ? templates?.find((t) => t.name === selectedTemplate.name && t.language === "fr") ?? null : null),
+    [promo, selectedTemplate, templates],
   );
-  const templateIssue = campaignTemplateIssue(selectedTemplate, params, imageUrl);
+  const headerKind = selectedTemplate?.headerFormat?.toUpperCase() ?? null;
+
+  const effectiveParams: ParamSpec[] = useMemo(() => {
+    if (!promo) return params;
+    return promoParams({
+      productName: promoProduct?.nameAr ?? "",
+      benefit: benefitAr,
+      price: promoProduct ? promoPriceText(promoProduct.price) : "",
+    });
+  }, [promo, params, promoProduct, benefitAr]);
+  const frParams: ParamSpec[] | null = useMemo(() => {
+    if (!promo || !promoProduct) return null;
+    return promoParams({ productName: promoProduct.nameFr ?? "", benefit: benefitFr, price: promoPriceText(promoProduct.price) });
+  }, [promo, promoProduct, benefitFr]);
+
+  const templateIssue =
+    promo && !promoProductId ? "اختر «المنتج المعروض»." : campaignTemplateIssue(selectedTemplate, effectiveParams, { imageUrl, videoUrl });
   const stopIndex = selectedTemplate ? stopButtonIndex(selectedTemplate) : null;
+  const frReady = Boolean(frTemplate && promoProduct?.nameFr && benefitFr.trim());
 
   useEffect(() => {
     let cancelled = false;
@@ -174,18 +350,46 @@ export function MarketingView({ data }: { data: MarketingData }) {
     };
   }, []);
 
+  useEffect(() => {
+    if (!promoProductId) {
+      setPromoProduct(null);
+      return;
+    }
+    let cancelled = false;
+    promoProductInfoAction(promoProductId).then((r) => {
+      if (cancelled) return;
+      if (r.ok) setPromoProduct(r.product);
+      else {
+        setPromoProduct(null);
+        toast.error(r.error);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [promoProductId]);
+
   function onSelectTemplate(key: string) {
     setSelectedKey(key);
     const t = templates?.find((x) => templateKey(x) === key);
     setParams(t ? defaultParams(t) : []);
-    if (t?.headerFormat?.toUpperCase() !== "IMAGE") setImageUrl(null);
+    const kind = t?.headerFormat?.toUpperCase();
+    if (kind !== "IMAGE") setImageUrl(null);
+    if (kind !== "VIDEO") setVideoUrl(null);
+    setPreviewLang("ar");
   }
 
   function setParam(index: number, spec: ParamSpec) {
     setParams((prev) => prev.map((p, i) => (i === index ? spec : p)));
   }
 
-  const [audienceType, setAudienceType] = useState<AudienceType>("all_confirmed");
+  const [audienceType, setAudienceType] = useState<AudienceType>("all_contacts");
+  const [contactsOrdered, setContactsOrdered] = useState<"yes" | "no" | "">(prefill?.ordered ?? "");
+  const [contactsDays, setContactsDays] = useState<number | null>(prefill?.lastDays ?? null);
+  const [contactsProduct, setContactsProduct] = useState(prefill?.productId ?? "");
+  const [contactsLanguage, setContactsLanguage] = useState<"ar" | "fr" | "">(prefill?.language ?? "");
+  const [contactsCounts, setContactsCounts] = useState<ContactsAudienceCounts | null>(null);
+
   const [productId, setProductId] = useState<string>("");
   const [excludeProductIds, setExcludeProductIds] = useState<string[]>([]);
 
@@ -200,8 +404,8 @@ export function MarketingView({ data }: { data: MarketingData }) {
   const [senderConnected, setSenderConnected] = useState<boolean | null>(null);
 
   const [creating, setCreating] = useState(false);
-  const [confirmOpen, setConfirmOpen] = useState(false);
-  const [resumingId, setResumingId] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<ConfirmState | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
 
   const [activeCampaignId, setActiveCampaignId] = useState<string | null>(null);
   const [recipientRows, setRecipientRows] = useState<RecipientListRow[] | null>(null);
@@ -214,11 +418,41 @@ export function MarketingView({ data }: { data: MarketingData }) {
       .catch(() => setSenderConnected(false));
   }, []);
 
-  const recipientCount =
-    audienceType === "manual" ? manualSelected.length : previewRecipients?.length ?? null;
+  const contactsFilters = useMemo(
+    () => ({ ordered: contactsOrdered, last_days: contactsDays, product_id: contactsProduct, language: contactsLanguage }),
+    [contactsOrdered, contactsDays, contactsProduct, contactsLanguage],
+  );
 
   useEffect(() => {
-    if (audienceType === "manual") {
+    if (audienceType !== "all_contacts") return;
+    let cancelled = false;
+    setPreviewLoading(true);
+    previewContactsAudienceAction(contactsFilters, promo ? promoProductId || null : null, frReady)
+      .then((r) => {
+        if (cancelled) return;
+        if (r.ok) setContactsCounts(r.counts);
+        else {
+          setContactsCounts(null);
+          toast.error(r.error);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setPreviewLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [audienceType, contactsFilters, promo, promoProductId, frReady]);
+
+  const recipientCount =
+    audienceType === "manual"
+      ? manualSelected.length
+      : audienceType === "all_contacts"
+        ? contactsCounts?.eligible ?? null
+        : previewRecipients?.length ?? null;
+
+  useEffect(() => {
+    if (audienceType === "manual" || audienceType === "all_contacts") {
       setPreviewRecipients(null);
       return;
     }
@@ -264,10 +498,7 @@ export function MarketingView({ data }: { data: MarketingData }) {
   }
 
   function addManualRecipient(recipient: RecipientRow) {
-    setManualSelected((prev) => {
-      if (prev.some((r) => r.phone === recipient.phone)) return prev;
-      return [...prev, recipient];
-    });
+    setManualSelected((prev) => (prev.some((r) => r.phone === recipient.phone) ? prev : [...prev, recipient]));
   }
 
   function removeManualRecipient(phone: string) {
@@ -276,7 +507,7 @@ export function MarketingView({ data }: { data: MarketingData }) {
 
   async function onImageChange(file: File | null) {
     if (!file) return;
-    setImageUploading(true);
+    setMediaUploading(true);
     try {
       const fd = new FormData();
       fd.append("file", file);
@@ -288,27 +519,47 @@ export function MarketingView({ data }: { data: MarketingData }) {
     } catch (error) {
       toast.error(error instanceof Error ? error.message : a.marketing.imageUploadError);
     } finally {
-      setImageUploading(false);
+      setMediaUploading(false);
     }
   }
 
-  const canSend =
-    templateIssue === null &&
-    Boolean(recipientCount && recipientCount > 0) &&
-    (audienceType !== "by_product" || Boolean(productId)) &&
-    senderConnected === true &&
-    !creating;
+  async function onVideoChange(file: File | null) {
+    if (!file) return;
+    setMediaUploading(true);
+    try {
+      const prep = await createCampaignVideoUploadAction({ size: file.size, type: file.type });
+      if (!prep.ok) return toast.error(prep.error);
+      const { error } = await createClient().storage.from("public-assets").uploadToSignedUrl(prep.path, prep.token, file, { contentType: file.type });
+      if (error) return toast.error(error.message);
+      const saved = await finalizeCampaignVideoAction(prep.path);
+      if (!saved.ok) return toast.error(saved.error);
+      setVideoUrl(saved.url);
+    } finally {
+      setMediaUploading(false);
+    }
+  }
 
-  async function onConfirmSend() {
-    setConfirmOpen(false);
+  const audienceReady = audienceType === "by_product" ? Boolean(productId) : audienceType === "manual" ? manualSelected.length > 0 : true;
+  const canCreate = templateIssue === null && Boolean(recipientCount && recipientCount > 0) && audienceReady && senderConnected === true && !creating;
+
+  async function openConfirm(campaignId: string) {
+    setConfirm({ campaignId, preview: null, error: null, loading: true });
+    const r = await campaignSendPreviewAction(campaignId);
+    setConfirm({ campaignId, preview: r.ok ? r.preview : null, error: r.ok ? null : r.error, loading: false });
+  }
+
+  async function onCreate() {
+    if (!selectedTemplate) return;
     setCreating(true);
     try {
-      if (!selectedTemplate) return;
       const createRes = await createCampaignAction({
         templateName: selectedTemplate.name,
         templateLanguage: selectedTemplate.language,
-        params,
+        params: effectiveParams,
         headerImageUrl: imageUrl,
+        headerVideoUrl: videoUrl,
+        promo: promo ? { productId: promoProductId, benefitAr, benefitFr: frReady ? benefitFr : null } : null,
+        audienceFilters: audienceType === "all_contacts" ? contactsFilters : null,
         audienceType,
         productId: audienceType === "by_product" ? productId : null,
         excludeShippedProductIds: excludeProductIds,
@@ -318,20 +569,8 @@ export function MarketingView({ data }: { data: MarketingData }) {
         toast.error(createRes.error);
         return;
       }
-      const sendRes = await sendCampaignAction(createRes.campaignId);
-      if (!sendRes.ok) {
-        toast.error(sendRes.error);
-        return;
-      }
-      toast.success(a.marketing.sendSuccess);
-      setSelectedKey("");
-      setParams([]);
-      setImageUrl(null);
-      setManualSelected([]);
-      setManualSearchResults([]);
-      setProductId("");
-      setExcludeProductIds([]);
       router.refresh();
+      await openConfirm(createRes.campaignId);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : a.marketing.sendError);
     } finally {
@@ -339,17 +578,43 @@ export function MarketingView({ data }: { data: MarketingData }) {
     }
   }
 
-  async function onResume(campaignId: string) {
-    setResumingId(campaignId);
+  async function onConfirmSend() {
+    if (!confirm) return;
+    const current = confirm;
+    setConfirm({ ...current, loading: true });
     try {
-      const res = await resumeCampaignAction(campaignId);
-      if (!res.ok) {
-        toast.error(res.error);
+      const sendRes = await sendCampaignAction(current.campaignId);
+      if (!sendRes.ok) {
+        setConfirm({ ...current, loading: false, error: sendRes.error });
         return;
       }
+      toast.success(`${a.marketing.sendSuccess} (${NUM.format(sendRes.recipientCount)})`);
+      setConfirm(null);
+      setSelectedKey("");
+      setParams([]);
+      setImageUrl(null);
+      setVideoUrl(null);
+      setPromoProductId("");
+      setBenefitAr("");
+      setBenefitFr("");
+      setManualSelected([]);
+      setManualSearchResults([]);
+      setProductId("");
+      setExcludeProductIds([]);
+      router.refresh();
+    } catch (error) {
+      setConfirm({ ...current, loading: false, error: error instanceof Error ? error.message : a.marketing.sendError });
+    }
+  }
+
+  async function runCampaignAction(id: string, fn: (id: string) => Promise<{ ok: true } | { ok: false; error: string }>) {
+    setBusyId(id);
+    try {
+      const res = await fn(id);
+      if (!res.ok) return toast.error(res.error);
       router.refresh();
     } finally {
-      setResumingId(null);
+      setBusyId(null);
     }
   }
 
@@ -369,18 +634,26 @@ export function MarketingView({ data }: { data: MarketingData }) {
     }
   }
 
-  const activeCampaign = useMemo(
-    () => data.campaigns.find((c) => c.id === activeCampaignId) ?? null,
-    [data.campaigns, activeCampaignId],
-  );
+  const activeCampaign = useMemo(() => data.campaigns.find((c) => c.id === activeCampaignId) ?? null, [data.campaigns, activeCampaignId]);
+  const effectiveCap = effectiveDailyCap(data.settings);
+  const qualityBad = data.settings.numberQuality === "YELLOW" || data.settings.numberQuality === "RED";
+  const promoProducts = data.products.filter((p) => p.botEnabled);
+
+  const previewTemplate = previewLang === "fr" && frTemplate ? frTemplate : selectedTemplate;
+  const previewParams = previewLang === "fr" && frParams ? frParams : effectiveParams;
 
   return (
     <div className="space-y-8">
       <AdminPageHeader title={a.marketing.title} subtitle={a.marketing.subtitle} actions={<SenderStatusBadge />} />
 
-      {senderConnected === false ? (
-        <p className="admin-alert-error">{a.marketing.senderOfflineWarning}</p>
+      {senderConnected === false ? <p className="admin-alert-error">{a.marketing.senderOfflineWarning}</p> : null}
+      {qualityBad ? (
+        <p className="admin-alert-error">
+          جودة رقم واتساب {data.settings.numberQuality === "RED" ? "حمراء" : "صفراء"}: أوقفنا كل الحملات تلقائياً. الاستئناف يدوي بعد أن تعود الجودة خضراء.
+        </p>
       ) : null}
+
+      <SettingsCard data={data} />
 
       <AdminCard className="space-y-6">
         <h2 className="text-base font-semibold text-ink">{a.marketing.newCampaign}</h2>
@@ -393,100 +666,235 @@ export function MarketingView({ data }: { data: MarketingData }) {
           ) : (
             <AdminSelect label={a.marketing.template} value={selectedKey} onChange={(e) => onSelectTemplate(e.target.value)}>
               <option value="">{a.marketing.templatePlaceholder}</option>
-              {templates.map((t) => (
-                <option key={templateKey(t)} value={templateKey(t)}>
-                  {t.name} ({t.language})
-                </option>
-              ))}
+              {templates
+                .filter((t) => !(isPromoTemplate(t.name) && t.language === "fr"))
+                .map((t) => (
+                  <option key={templateKey(t)} value={templateKey(t)}>
+                    {t.name} ({t.language})
+                  </option>
+                ))}
             </AdminSelect>
           )}
         </div>
 
         {selectedTemplate ? (
-          <div className="space-y-4">
-            {params.map((p, i) => (
-              <div key={i} className="grid gap-2 sm:grid-cols-[auto_1fr] sm:items-end">
-                <AdminSelect
-                  label={a.marketing.templateVariable.replace("{n}", `{{${i + 1}}}`)}
-                  value={p.kind}
-                  onChange={(e) =>
-                    setParam(i, e.target.value === "customer_name" ? { kind: "customer_name" } : { kind: "text", value: "" })
-                  }
-                >
-                  <option value="customer_name">{a.marketing.variableCustomerName}</option>
-                  <option value="text">{a.marketing.variableText}</option>
-                </AdminSelect>
-                {p.kind === "text" ? (
-                  <input
-                    className="admin-input"
-                    maxLength={200}
-                    placeholder={a.marketing.variableTextPlaceholder}
-                    value={p.value}
-                    onChange={(e) => setParam(i, { kind: "text", value: e.target.value.replace(/[\r\n\t]/g, " ") })}
-                  />
-                ) : null}
-              </div>
-            ))}
+          <div className="grid gap-6 lg:grid-cols-2">
+            <div className="space-y-4">
+              {promo ? (
+                <>
+                  <AdminSelect label="المنتج المعروض" value={promoProductId} onChange={(e) => setPromoProductId(e.target.value)}>
+                    <option value="">اختر المنتج</option>
+                    {promoProducts.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.nameAr}
+                      </option>
+                    ))}
+                  </AdminSelect>
+                  {promoProduct ? (
+                    <div className="grid grid-cols-2 gap-2 text-sm">
+                      <div className="rounded-xl bg-fill p-3">
+                        <p className="text-xs text-muted">الاسم</p>
+                        <p className="font-semibold">{promoProduct.nameAr}</p>
+                        <p className="text-xs text-muted" dir="ltr">
+                          {promoProduct.nameFr ?? "— (لا يوجد اسم فرنسي)"}
+                        </p>
+                      </div>
+                      <div className="rounded-xl bg-fill p-3">
+                        <p className="text-xs text-muted">السعر الحالي (كما يقوله البوت)</p>
+                        <p className="font-semibold tabular-nums">{promoPriceText(promoProduct.price)} أوقية</p>
+                      </div>
+                    </div>
+                  ) : null}
+                  <label className="block space-y-1.5">
+                    <span className="text-xs font-semibold text-ink">أهم فائدة ({"{{3}}"})</span>
+                    <input
+                      className="admin-input"
+                      maxLength={200}
+                      value={benefitAr}
+                      onChange={(e) => setBenefitAr(e.target.value.replace(/[\r\n\t]/g, " "))}
+                      placeholder="مثال: ينظف المطبخ في دقيقتين"
+                    />
+                  </label>
+                  <label className="block space-y-1.5">
+                    <span className="text-xs font-semibold text-ink">أهم فائدة بالفرنسية</span>
+                    <input
+                      className="admin-input"
+                      dir="ltr"
+                      maxLength={200}
+                      value={benefitFr}
+                      onChange={(e) => setBenefitFr(e.target.value.replace(/[\r\n\t]/g, " "))}
+                      placeholder="Ex : nettoie la cuisine en deux minutes"
+                    />
+                    <span className="block text-xs text-muted">
+                      {!frTemplate
+                        ? "النسخة الفرنسية غير معتمدة بعد: من لغته الفرنسية سيُتخطّى مع تسجيل السبب."
+                        : promoProduct && !promoProduct.nameFr
+                          ? "لا يوجد اسم فرنسي لهذا المنتج: من لغته الفرنسية سيُتخطّى."
+                          : !benefitFr.trim()
+                            ? "اكتب الفائدة بالفرنسية وإلا سيُتخطّى من لغته الفرنسية."
+                            : "من لغة محادثته الفرنسية تصله النسخة الفرنسية كاملة."}
+                    </span>
+                  </label>
+                </>
+              ) : (
+                params.map((p, i) => (
+                  <div key={i} className="grid gap-2 sm:grid-cols-[auto_1fr] sm:items-end">
+                    <AdminSelect
+                      label={a.marketing.templateVariable.replace("{n}", `{{${i + 1}}}`)}
+                      value={p.kind}
+                      onChange={(e) => setParam(i, e.target.value === "customer_name" ? { kind: "customer_name" } : { kind: "text", value: "" })}
+                    >
+                      <option value="customer_name">{a.marketing.variableCustomerName}</option>
+                      <option value="text">{a.marketing.variableText}</option>
+                    </AdminSelect>
+                    {p.kind === "text" ? (
+                      <input
+                        className="admin-input"
+                        maxLength={200}
+                        placeholder={a.marketing.variableTextPlaceholder}
+                        value={p.value}
+                        onChange={(e) => setParam(i, { kind: "text", value: e.target.value.replace(/[\r\n\t]/g, " ") })}
+                      />
+                    ) : null}
+                  </div>
+                ))
+              )}
 
-            {selectedTemplate.headerFormat?.toUpperCase() === "IMAGE" ? (
-              <div className="space-y-2">
-                <span className="text-xs font-semibold text-ink">{a.marketing.headerImage}</span>
-                {imageUrl ? (
-                  <div className="flex items-center gap-3">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={imageUrl} alt="" className="h-20 w-20 rounded-lg object-cover" />
+              {headerKind === "IMAGE" ? (
+                <div className="space-y-2">
+                  <span className="text-xs font-semibold text-ink">{a.marketing.headerImage}</span>
+                  {imageUrl ? (
                     <AdminButton type="button" variant="ghost" onClick={() => setImageUrl(null)}>
                       {a.marketing.removeImage}
                     </AdminButton>
-                  </div>
-                ) : (
-                  <AdminFilePicker
-                    accept="image/jpeg,image/png"
-                    disabled={imageUploading}
-                    onChange={(e) => void onImageChange(e.target.files?.[0] ?? null)}
-                    buttonLabel="اختيار صورة"
-                  />
-                )}
-                {imageUploading ? <p className="text-xs text-muted">{a.marketing.uploadingImage}</p> : null}
-              </div>
-            ) : null}
-
-            <div className="rounded-xl bg-fill p-3">
-              <p className="text-xs font-semibold text-muted">{a.marketing.templatePreview}</p>
-              <p className="mt-2 whitespace-pre-wrap text-sm" dir="auto">{renderTemplateBody(selectedTemplate.body, params)}</p>
-              {selectedTemplate.footer ? <p className="mt-2 text-xs text-muted">{selectedTemplate.footer}</p> : null}
-              {selectedTemplate.buttons.length ? (
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {selectedTemplate.buttons.map((b, i) => (
-                    <span key={i} className="rounded-full bg-surface px-3 py-1 text-xs font-medium text-brand shadow-sm">{b.text}</span>
-                  ))}
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <AdminFilePicker
+                        accept="image/jpeg,image/png"
+                        disabled={mediaUploading}
+                        onChange={(e) => void onImageChange(e.target.files?.[0] ?? null)}
+                        buttonLabel="اختيار صورة"
+                      />
+                      {promoProduct?.imageUrl ? (
+                        <AdminButton variant="sm-ghost" onClick={() => setImageUrl(promoProduct.imageUrl)}>
+                          استخدام صورة المنتج
+                        </AdminButton>
+                      ) : null}
+                    </div>
+                  )}
                 </div>
               ) : null}
+
+              {headerKind === "VIDEO" ? (
+                <div className="space-y-2">
+                  <span className="text-xs font-semibold text-ink">فيديو القالب (MP4 بصيغة H.264، حتى 16 ميغابايت)</span>
+                  {videoUrl ? (
+                    <AdminButton type="button" variant="ghost" onClick={() => setVideoUrl(null)}>
+                      إزالة الفيديو
+                    </AdminButton>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <AdminFilePicker
+                        accept="video/mp4"
+                        disabled={mediaUploading}
+                        onChange={(e) => void onVideoChange(e.target.files?.[0] ?? null)}
+                        buttonLabel="رفع فيديو"
+                      />
+                      {promoProduct?.usageVideoUrl?.endsWith(".mp4") ? (
+                        <AdminButton variant="sm-ghost" onClick={() => setVideoUrl(promoProduct.usageVideoUrl)}>
+                          استخدام فيديو طريقة الاستخدام
+                        </AdminButton>
+                      ) : null}
+                    </div>
+                  )}
+                </div>
+              ) : null}
+              {mediaUploading ? <p className="text-xs text-muted">{a.marketing.uploadingImage}</p> : null}
+              {templateIssue ? <p className="text-xs text-danger">{templateIssue}</p> : null}
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-muted">{a.marketing.templatePreview}</p>
+                {promo && frTemplate ? (
+                  <div className="flex gap-1">
+                    {(["ar", "fr"] as const).map((l) => (
+                      <button key={l} type="button" className="admin-chip" data-active={previewLang === l ? "true" : undefined} onClick={() => setPreviewLang(l)}>
+                        {l === "ar" ? "العربية" : "Français"}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+              {previewTemplate ? (
+                <WhatsAppPreview
+                  imageUrl={headerKind === "IMAGE" ? imageUrl : null}
+                  videoUrl={headerKind === "VIDEO" ? videoUrl : null}
+                  body={renderTemplateBody(previewTemplate.body, previewParams, previewLang === "fr" ? "Aïcha" : "عائشة")}
+                  footer={previewTemplate.footer}
+                  buttons={previewTemplate.buttons.map((b) => b.text ?? "").filter(Boolean)}
+                  dir={previewLang === "fr" ? "ltr" : "rtl"}
+                />
+              ) : null}
               {stopIndex !== null ? (
-                <p className="mt-2 text-xs text-muted">
-                  {a.marketing.stopButtonNote.replace("{button}", selectedTemplate.buttons[stopIndex]?.text ?? "")}
-                </p>
+                <p className="text-xs text-muted">{a.marketing.stopButtonNote.replace("{button}", selectedTemplate.buttons[stopIndex]?.text ?? "")}</p>
+              ) : null}
+              {promo ? (
+                <p className="text-xs text-muted">«اطلب الآن» يكمل البيع مع البوت في المحادثة، و«لست مهتمًا» يستبعد العميل من حملات هذا المنتج.</p>
               ) : null}
             </div>
-            {templateIssue ? <p className="text-xs text-danger">{templateIssue}</p> : null}
           </div>
         ) : null}
 
         <div className="space-y-3">
           <span className="text-xs font-semibold text-ink">{a.marketing.audienceType}</span>
           <div className="flex flex-wrap gap-2">
-            {(["all_confirmed", "by_product", "manual"] as AudienceType[]).map((type) => (
-              <button
-                key={type}
-                type="button"
-                onClick={() => setAudienceType(type)}
-                className="admin-chip"
-                data-active={audienceType === type ? "true" : undefined}
-              >
+            {(["all_contacts", "all_confirmed", "by_product", "manual"] as AudienceType[]).map((type) => (
+              <button key={type} type="button" onClick={() => setAudienceType(type)} className="admin-chip" data-active={audienceType === type ? "true" : undefined}>
                 {AUDIENCE_LABEL[type]}
               </button>
             ))}
           </div>
+
+          {audienceType === "all_contacts" ? (
+            <div className="space-y-2">
+              <div className="grid gap-2 sm:grid-cols-4">
+                <AdminSelect value={contactsOrdered} onChange={(e) => setContactsOrdered(e.target.value as "yes" | "no" | "")}>
+                  <option value="">الكل</option>
+                  <option value="no">لم يطلب من قبل</option>
+                  <option value="yes">طلب من قبل</option>
+                </AdminSelect>
+                <AdminSelect value={contactsDays ? String(contactsDays) : ""} onChange={(e) => setContactsDays(e.target.value ? Number(e.target.value) : null)}>
+                  <option value="">آخر تواصل: الكل</option>
+                  <option value="7">آخر 7 أيام</option>
+                  <option value="30">آخر 30 يوماً</option>
+                  <option value="90">آخر 90 يوماً</option>
+                </AdminSelect>
+                <AdminSelect value={contactsProduct} onChange={(e) => setContactsProduct(e.target.value)}>
+                  <option value="">كل المنتجات</option>
+                  {data.products.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      سأل عن: {p.nameAr}
+                    </option>
+                  ))}
+                </AdminSelect>
+                <AdminSelect value={contactsLanguage} onChange={(e) => setContactsLanguage(e.target.value as "ar" | "fr" | "")}>
+                  <option value="">كل اللغات</option>
+                  <option value="ar">العربية</option>
+                  <option value="fr">الفرنسية</option>
+                </AdminSelect>
+              </div>
+              {contactsCounts ? (
+                <p className="text-xs text-muted">
+                  مطابقون: {NUM.format(contactsCounts.matched)} · مستبعدون: أوقفوا العروض {NUM.format(contactsCounts.opted_out)}، أرقام الفريق{" "}
+                  {NUM.format(contactsCounts.team_number)}
+                  {promo
+                    ? `، رفضوا المنتج ${NUM.format(contactsCounts.declined_product)}، طلب مفتوح ${NUM.format(contactsCounts.open_order)}، فرنسية بلا نسخة معتمدة ${NUM.format(contactsCounts.fr_unavailable)}`
+                    : ""}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
 
           {audienceType === "by_product" ? (
             <AdminSelect value={productId} onChange={(e) => setProductId(e.target.value)}>
@@ -519,7 +927,6 @@ export function MarketingView({ data }: { data: MarketingData }) {
                   {manualSearching ? a.marketing.searching : a.marketing.searchCustomers}
                 </AdminButton>
               </div>
-
               {manualSearchResults.length > 0 ? (
                 <ul className="max-h-56 space-y-1 overflow-y-auto rounded-xl bg-fill p-2">
                   {manualSearchResults.map((r) => {
@@ -542,12 +949,9 @@ export function MarketingView({ data }: { data: MarketingData }) {
                   })}
                 </ul>
               ) : null}
-
               {manualSelected.length > 0 ? (
                 <div>
-                  <p className="text-xs font-semibold text-ink">
-                    {a.marketing.manualSelectedTitle}
-                  </p>
+                  <p className="text-xs font-semibold text-ink">{a.marketing.manualSelectedTitle}</p>
                   <ul className="mt-2 space-y-1 rounded-xl bg-fill p-2">
                     {manualSelected.map((r) => (
                       <li key={r.phone} className="flex items-center justify-between gap-2 px-2 py-1.5 text-sm">
@@ -569,41 +973,44 @@ export function MarketingView({ data }: { data: MarketingData }) {
             </div>
           ) : null}
 
-          <div className="rounded-xl bg-fill p-3">
-            <p className="text-xs font-semibold text-ink">{a.marketing.excludeShippedTitle}</p>
-            <p className="mt-0.5 text-xs text-muted">{a.marketing.excludeShippedHint}</p>
-            <ul className="mt-2 max-h-40 space-y-1 overflow-y-auto">
-              {data.products.map((p) => (
-                <li key={p.id}>
-                  <label className="flex items-center gap-2 py-1 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={excludeProductIds.includes(p.id)}
-                      onChange={() => toggleExcludeProduct(p.id)}
-                      className="h-4 w-4 shrink-0 rounded accent-[var(--accent)]"
-                    />
-                    <span className="truncate">{p.nameAr}</span>
-                  </label>
-                </li>
-              ))}
-            </ul>
-          </div>
+          {audienceType !== "all_contacts" ? (
+            <div className="rounded-xl bg-fill p-3">
+              <p className="text-xs font-semibold text-ink">{a.marketing.excludeShippedTitle}</p>
+              <p className="mt-0.5 text-xs text-muted">{a.marketing.excludeShippedHint}</p>
+              <ul className="mt-2 max-h-40 space-y-1 overflow-y-auto">
+                {data.products.map((p) => (
+                  <li key={p.id}>
+                    <label className="flex items-center gap-2 py-1 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={excludeProductIds.includes(p.id)}
+                        onChange={() => toggleExcludeProduct(p.id)}
+                        className="h-4 w-4 shrink-0 rounded accent-[var(--accent)]"
+                      />
+                      <span className="truncate">{p.nameAr}</span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
 
           <p className="text-sm font-medium text-ink">
             {previewLoading
               ? a.marketing.loadingRecipients
               : recipientCount !== null
-                ? a.marketing.recipientCount.replace("{count}", String(recipientCount))
+                ? `${a.marketing.recipientCount.replace("{count}", NUM.format(recipientCount))}${effectiveCap > 0 ? ` · نحو ${NUM.format(Math.ceil(recipientCount / effectiveCap))} يوم` : ""}`
                 : ""}
           </p>
-          {!previewLoading && recipientCount === 0 ? (
-            <p className="text-xs text-muted">{a.marketing.noRecipients}</p>
-          ) : null}
+          <p className="text-xs text-muted">
+            يُستبعد دائماً: من أوقف العروض، وأرقام الفريق والمندوبين{promo ? "، ومن رفض هذا المنتج، ومن لديه طلب مفتوح له" : ""}. ويُفحص الإيقاف والرفض مرة أخرى لحظة الإرسال.
+          </p>
+          {!previewLoading && recipientCount === 0 ? <p className="text-xs text-muted">{a.marketing.noRecipients}</p> : null}
         </div>
 
         <div className="border-t border-line pt-4">
-          <AdminButton type="button" disabled={!canSend} onClick={() => setConfirmOpen(true)}>
-            {creating ? a.marketing.sending : a.marketing.send}
+          <AdminButton type="button" disabled={!canCreate} onClick={() => void onCreate()}>
+            {creating ? "جارٍ التجهيز…" : "مراجعة وإرسال"}
           </AdminButton>
         </div>
       </AdminCard>
@@ -615,129 +1022,25 @@ export function MarketingView({ data }: { data: MarketingData }) {
         {data.campaigns.length === 0 ? (
           <AdminEmptyState title={a.marketing.historyEmpty} />
         ) : (
-          <>
-          <ul className="divide-y divide-line md:hidden">
+          <ul className="divide-y divide-line">
             {data.campaigns.map((c: CampaignRow) => (
-              <li key={c.id} className="px-4 py-3.5">
-                <div className="flex items-center gap-2">
-                  <p className="min-w-0 flex-1 truncate text-[15px] font-semibold text-ink">
-                    {c.channel === "template" ? (
-                      <span dir="ltr">{c.templateName}</span>
-                    ) : (
-                      <span className="text-muted">{a.marketing.oldCampaign}</span>
-                    )}
-                  </p>
-                  <AdminBadge hue={STATUS_HUE[c.status]} size="sm">
-                    {STATUS_LABEL[c.status]}
-                  </AdminBadge>
-                </div>
-                <p className="mt-0.5 text-[13px] text-muted">
-                  {formatDate(c.createdAt)} · {AUDIENCE_LABEL[c.audienceType]}
-                </p>
-                <div className="mt-2 grid grid-cols-3 gap-2 text-center">
-                  <div className="rounded-lg bg-fill px-2 py-1.5">
-                    <p className="text-[11px] text-muted">{a.marketing.colRecipients}</p>
-                    <p className="font-semibold tabular-nums">{c.totalRecipients}</p>
-                  </div>
-                  <div className="rounded-lg bg-fill px-2 py-1.5">
-                    <p className="text-[11px] text-muted">{a.marketing.colSent}</p>
-                    <p className="font-semibold tabular-nums text-success">{c.sentCount}</p>
-                  </div>
-                  <div className="rounded-lg bg-fill px-2 py-1.5">
-                    <p className="text-[11px] text-muted">{a.marketing.colFailed}</p>
-                    <p className={`font-semibold tabular-nums ${c.failedCount > 0 ? "text-danger" : ""}`}>{c.failedCount}</p>
-                  </div>
-                </div>
-                <div className="mt-2 flex gap-2">
-                  <AdminButton variant="sm-ghost" onClick={() => void onOpenRecipients(c.id)}>
-                    {a.marketing.recipientsListTitle}
-                  </AdminButton>
-                  {c.status === "failed" && c.channel === "template" ? (
-                    <AdminButton
-                      variant="sm-ghost"
-                      disabled={resumingId === c.id}
-                      onClick={() => void onResume(c.id)}
-                    >
-                      {resumingId === c.id ? a.marketing.resuming : a.marketing.resume}
-                    </AdminButton>
-                  ) : null}
-                </div>
-              </li>
+              <CampaignItem
+                key={c.id}
+                c={c}
+                cap={effectiveCap}
+                busy={busyId === c.id}
+                onRecipients={() => void onOpenRecipients(c.id)}
+                onSend={() => void openConfirm(c.id)}
+                onPause={() => void runCampaignAction(c.id, pauseCampaignAction)}
+                onResume={() => void runCampaignAction(c.id, resumeCampaignAction)}
+                onDelete={() => void runCampaignAction(c.id, deleteDraftCampaignAction)}
+              />
             ))}
           </ul>
-          <div className="hidden md:block">
-          <AdminTable>
-            <AdminTableHead>
-              <AdminTableRow>
-                <AdminTh>{a.marketing.colDate}</AdminTh>
-                <AdminTh>{a.marketing.colTemplate}</AdminTh>
-                <AdminTh>{a.marketing.colAudience}</AdminTh>
-                <AdminTh>{a.marketing.colStatus}</AdminTh>
-                <AdminTh align="end">{a.marketing.colRecipients}</AdminTh>
-                <AdminTh align="end">{a.marketing.colSent}</AdminTh>
-                <AdminTh align="end">{a.marketing.colFailed}</AdminTh>
-                <AdminTh align="end">{a.orders.actions}</AdminTh>
-              </AdminTableRow>
-            </AdminTableHead>
-            <AdminTableBody>
-              {data.campaigns.map((c: CampaignRow) => (
-                <AdminTableRow key={c.id}>
-                  <AdminTd>{formatDate(c.createdAt)}</AdminTd>
-                  <AdminTd>
-                    {c.channel === "template" ? (
-                      <span dir="ltr">{c.templateName}</span>
-                    ) : (
-                      <span className="text-muted">{a.marketing.oldCampaign}</span>
-                    )}
-                  </AdminTd>
-                  <AdminTd>{AUDIENCE_LABEL[c.audienceType]}</AdminTd>
-                  <AdminTd>
-                    <AdminBadge hue={STATUS_HUE[c.status]} size="sm">
-                      {STATUS_LABEL[c.status]}
-                    </AdminBadge>
-                  </AdminTd>
-                  <AdminTd align="end" mono>{c.totalRecipients}</AdminTd>
-                  <AdminTd align="end" mono>{c.sentCount}</AdminTd>
-                  <AdminTd align="end" mono>{c.failedCount}</AdminTd>
-                  <AdminTd align="end">
-                    <div className="flex items-center justify-end gap-2">
-                      {c.status === "failed" && c.channel === "template" ? (
-                        <button
-                          type="button"
-                          disabled={resumingId === c.id}
-                          onClick={() => void onResume(c.id)}
-                          className="text-xs font-semibold text-brand underline-offset-2 hover:underline disabled:opacity-60"
-                        >
-                          {resumingId === c.id ? a.marketing.resuming : a.marketing.resume}
-                        </button>
-                      ) : null}
-                      <button
-                        type="button"
-                        onClick={() => void onOpenRecipients(c.id)}
-                        className="text-xs font-semibold text-brand underline-offset-2 hover:underline"
-                      >
-                        {a.marketing.recipientsListTitle}
-                      </button>
-                    </div>
-                  </AdminTd>
-                </AdminTableRow>
-              ))}
-            </AdminTableBody>
-          </AdminTable>
-          </div>
-          </>
         )}
       </AdminCard>
 
-      <ConfirmDialog
-        open={confirmOpen}
-        title={a.marketing.sendConfirmTitle}
-        message={a.marketing.sendConfirm.replace("{count}", String(recipientCount ?? 0))}
-        confirmLabel={a.marketing.send}
-        cancelLabel={a.orders.cancel}
-        onConfirm={() => void onConfirmSend()}
-        onCancel={() => setConfirmOpen(false)}
-      />
+      {confirm ? <SendConfirm state={confirm} onCancel={() => setConfirm(null)} onConfirm={() => void onConfirmSend()} /> : null}
 
       {activeCampaign ? (
         <RecipientsDrawer
@@ -750,6 +1053,158 @@ export function MarketingView({ data }: { data: MarketingData }) {
           }}
         />
       ) : null}
+    </div>
+  );
+}
+
+function CampaignItem({
+  c,
+  cap,
+  busy,
+  onRecipients,
+  onSend,
+  onPause,
+  onResume,
+  onDelete,
+}: {
+  c: CampaignRow;
+  cap: number;
+  busy: boolean;
+  onRecipients: () => void;
+  onSend: () => void;
+  onPause: () => void;
+  onResume: () => void;
+  onDelete: () => void;
+}) {
+  const done = c.sentCount + c.failedCount + c.skippedCount;
+  const left = Math.max(0, c.totalRecipients - done);
+  const progress = c.totalRecipients > 0 ? Math.min(100, Math.round((100 * done) / c.totalRecipients)) : 0;
+  const daysLeft = cap > 0 && left > 0 ? Math.ceil(left / cap) : 0;
+  return (
+    <li className="space-y-2 px-4 py-3.5 sm:px-5">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="min-w-0 flex-1 truncate text-[15px] font-semibold text-ink">
+          {c.channel === "template" ? (
+            <>
+              <span dir="ltr">{c.templateName}</span>
+              {c.promoNameAr ? (
+                <span className="text-muted">
+                  {" "}
+                  · {c.promoNameAr}
+                  {c.promoPrice ? ` (${promoPriceText(c.promoPrice)} أوقية)` : ""}
+                </span>
+              ) : null}
+            </>
+          ) : (
+            <span className="text-muted">{a.marketing.oldCampaign}</span>
+          )}
+        </p>
+        <AdminBadge hue={STATUS_HUE[c.status]} size="sm">
+          {STATUS_LABEL[c.status]}
+          {c.status === "paused" && c.pausedReason === "quality" ? " (جودة الرقم)" : ""}
+        </AdminBadge>
+      </div>
+      <p className="text-[13px] text-muted">
+        {formatDate(c.createdAt)} · {AUDIENCE_LABEL[c.audienceType]}
+        {c.promoProductId ? (c.frEnabled ? " · عربي + فرنسي" : " · عربي فقط") : ""}
+      </p>
+      <div className="grid grid-cols-3 gap-2 text-center sm:grid-cols-6">
+        <Stat label={a.marketing.colRecipients} value={NUM.format(c.totalRecipients)} />
+        <Stat label="أُرسلت" value={NUM.format(c.sentCount)} tone="text-success" />
+        <Stat label={a.marketing.colFailed} value={NUM.format(c.failedCount)} tone={c.failedCount > 0 ? "text-danger" : ""} />
+        <Stat label="تُخطّي" value={NUM.format(c.skippedCount)} />
+        <Stat label="ضغطوا «اطلب الآن»" value={`${NUM.format(c.orderedCount)} · ${pct(c.orderedCount, c.sentCount)}`} tone="text-success" />
+        <Stat label="رفضوا" value={`${NUM.format(c.declinedCount)} · ${pct(c.declinedCount, c.sentCount)}`} />
+      </div>
+      {c.status !== "draft" && c.totalRecipients > 0 ? (
+        <div className="space-y-1">
+          <div className="h-2 overflow-hidden rounded-full bg-fill">
+            <div className="h-full rounded-full bg-[var(--accent)]" style={{ width: `${progress}%` }} />
+          </div>
+          <p className="text-[11px] text-muted">
+            {progress}%{left > 0 && c.status !== "completed" ? ` · بقي ${NUM.format(left)} · نحو ${NUM.format(daysLeft)} يوم` : ""}
+          </p>
+        </div>
+      ) : null}
+      <div className="flex flex-wrap gap-2">
+        <AdminButton variant="sm-ghost" onClick={onRecipients}>
+          {a.marketing.recipientsListTitle}
+        </AdminButton>
+        {c.status === "draft" && c.channel === "template" ? (
+          <>
+            <AdminButton variant="sm-ghost" disabled={busy} onClick={onSend}>
+              مراجعة وإرسال
+            </AdminButton>
+            <AdminButton variant="sm-ghost" disabled={busy} onClick={onDelete}>
+              حذف المسودة
+            </AdminButton>
+          </>
+        ) : null}
+        {c.status === "sending" ? (
+          <AdminButton variant="sm-ghost" disabled={busy} onClick={onPause}>
+            إيقاف مؤقت
+          </AdminButton>
+        ) : null}
+        {(c.status === "paused" || c.status === "failed") && c.channel === "template" ? (
+          <AdminButton variant="sm-ghost" disabled={busy} onClick={onResume}>
+            {busy ? a.marketing.resuming : "استئناف"}
+          </AdminButton>
+        ) : null}
+      </div>
+    </li>
+  );
+}
+
+function Stat({ label, value, tone = "" }: { label: string; value: string; tone?: string }) {
+  return (
+    <div className="rounded-lg bg-fill px-2 py-1.5">
+      <p className="text-[11px] text-muted">{label}</p>
+      <p className={`font-semibold tabular-nums ${tone}`}>{value}</p>
+    </div>
+  );
+}
+
+function SendConfirm({ state, onCancel, onConfirm }: { state: ConfirmState; onCancel: () => void; onConfirm: () => void }) {
+  const p = state.preview;
+  return (
+    <div className="admin-shell fixed inset-0 z-[100] flex items-end justify-center p-0 sm:items-center sm:p-4" dir="rtl" lang="ar">
+      <button type="button" className="admin-overlay absolute inset-0 bg-[var(--overlay)]" onClick={onCancel} aria-label={a.marketing.close} />
+      <div className="relative z-10 w-full max-w-md space-y-4 rounded-t-[24px] bg-[var(--admin-elevated)] p-5 shadow-[var(--admin-shadow-lg)] sm:rounded-2xl">
+        <h2 className="text-lg font-semibold">{a.marketing.sendConfirmTitle}</h2>
+        {state.loading && !p ? <p className="text-sm text-muted">جارٍ الحساب…</p> : null}
+        {state.error ? <p className="admin-alert-error">{state.error}</p> : null}
+        {p ? (
+          <div className="space-y-2 text-sm">
+            <div className="grid grid-cols-3 gap-2 text-center">
+              <Stat label="المستلمون" value={NUM.format(p.recipients)} />
+              <Stat label="الأيام المتوقعة" value={NUM.format(p.days)} />
+              <Stat label="التكلفة التقديرية" value={`${p.cost} ${p.currency}`} />
+            </div>
+            <p className="text-xs text-muted">
+              {NUM.format(p.dailyCap)} رسالة يومياً على الأكثر، بين {p.hours} بتوقيت نواكشوط، ورسالة تسويقية واحدة لكل شخص كل {p.minDaysBetween} أيام (من لم يحن موعده يُؤجَّل).
+              {p.pricePerMessage === 0 ? " سعر الرسالة غير مُدخل في الإعدادات." : ` السعر: ${p.pricePerMessage} ${p.currency} للرسالة.`}
+            </p>
+            {p.frRecipients !== null ? <p className="text-xs text-muted">منهم {NUM.format(p.frRecipients)} بالنسخة الفرنسية.</p> : null}
+            {p.excluded ? (
+              <p className="text-xs text-muted">
+                استُبعد:{" "}
+                {Object.entries(p.excluded)
+                  .filter(([, n]) => n > 0)
+                  .map(([k, n]) => `${SKIP_REASON[k] ?? k} ${NUM.format(n)}`)
+                  .join("، ") || "لا أحد"}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+        <div className="flex gap-2">
+          <AdminButton disabled={!p || state.loading || p.recipients === 0} onClick={onConfirm}>
+            {state.loading && p ? a.marketing.sending : `إرسال إلى ${p ? NUM.format(p.recipients) : "…"}`}
+          </AdminButton>
+          <AdminButton variant="ghost" onClick={onCancel}>
+            لاحقاً (تبقى مسودة)
+          </AdminButton>
+        </div>
+      </div>
     </div>
   );
 }
@@ -773,7 +1228,7 @@ function RecipientsDrawer({
           <div className="min-w-0">
             <h2 className="text-lg font-semibold">{a.marketing.recipientsListTitle}</h2>
             <p className="mt-0.5 truncate text-xs text-muted">
-              {AUDIENCE_LABEL[campaign.audienceType]} · {STATUS_LABEL[campaign.status]}
+              {AUDIENCE_LABEL[campaign.audienceType]} · {STATUS_LABEL[campaign.status]} · أول 500 (الردود أولاً)
             </p>
           </div>
           <button type="button" onClick={onClose} className="admin-btn-secondary !min-h-[40px] shrink-0 !px-3 !py-2 text-sm">
@@ -788,13 +1243,31 @@ function RecipientsDrawer({
           ) : (
             <ul className="space-y-2">
               {rows.map((r) => (
-                <li key={r.id} className="flex items-center justify-between gap-2 rounded-lg bg-fill px-3 py-2 text-sm">
-                  <span className="min-w-0 truncate">
-                    {r.customerName ?? "—"} <span className="text-muted" dir="ltr">{r.phone}</span>
-                  </span>
-                  <AdminBadge hue={(RECIPIENT_STATUS[r.status] ?? RECIPIENT_STATUS.pending).hue} size="sm">
-                    {(RECIPIENT_STATUS[r.status] ?? RECIPIENT_STATUS.pending).label}
-                  </AdminBadge>
+                <li key={r.id} className="space-y-1 rounded-lg bg-fill px-3 py-2 text-sm">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="min-w-0 truncate">
+                      {r.customerName ?? "—"} <span className="text-muted" dir="ltr">{r.phone}</span>
+                      {r.language === "fr" ? <span className="text-muted"> · FR</span> : null}
+                    </span>
+                    <AdminBadge hue={(RECIPIENT_STATUS[r.status] ?? RECIPIENT_STATUS.pending).hue} size="sm">
+                      {(RECIPIENT_STATUS[r.status] ?? RECIPIENT_STATUS.pending).label}
+                    </AdminBadge>
+                  </div>
+                  <p className="text-xs text-muted">
+                    {r.response === "ordered"
+                      ? `ضغط «اطلب الآن» · ${formatDate(r.respondedAt)}`
+                      : r.response === "declined"
+                        ? `رفض · ${formatDate(r.respondedAt)}`
+                        : r.status === "sent"
+                          ? `أُرسلت ${formatDate(r.sentAt)}${r.deliveryStatus ? ` · ${DELIVERY_LABEL[r.deliveryStatus] ?? r.deliveryStatus}` : ""}${r.deliveryError ? ` · ${r.deliveryError}` : ""}`
+                          : r.status === "skipped"
+                            ? SKIP_REASON[r.errorMessage ?? ""] ?? r.errorMessage ?? ""
+                            : r.status === "failed"
+                              ? r.errorMessage ?? ""
+                              : r.nextTryAt
+                                ? `مؤجل حتى ${formatDate(r.nextTryAt)} (رسالة كل 7 أيام)`
+                                : ""}
+                  </p>
                 </li>
               ))}
             </ul>

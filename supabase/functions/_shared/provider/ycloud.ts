@@ -572,6 +572,9 @@ export function createYCloudProvider(config: YCloudConfig): WhatsAppProvider {
       if (t.headerImageUrl) {
         components.push({ type: "header", parameters: [{ type: "image", image: { link: t.headerImageUrl } }] });
       }
+      if (t.headerVideoUrl) {
+        components.push({ type: "header", parameters: [{ type: "video", video: { link: t.headerVideoUrl } }] });
+      }
       if (t.bodyParams.length) {
         components.push({ type: "body", parameters: t.bodyParams.map((p) => ({ type: "text", text: p })) });
       }
@@ -656,6 +659,9 @@ export function createYCloudProvider(config: YCloudConfig): WhatsAppProvider {
       const components: Json[] = [];
       if (def.headerImageExampleUrl) {
         components.push({ type: "HEADER", format: "IMAGE", example: { header_url: [def.headerImageExampleUrl] } });
+      }
+      if (def.headerVideoExampleUrl) {
+        components.push({ type: "HEADER", format: "VIDEO", example: { header_url: [def.headerVideoExampleUrl] } });
       }
       if (def.headerDocumentExampleUrl) {
         components.push({ type: "HEADER", format: "DOCUMENT", example: { header_url: [def.headerDocumentExampleUrl] } });

@@ -11,15 +11,47 @@ export type ParamSpec = { kind: "customer_name" } | { kind: "text"; value: strin
 
 export const MAX_PARAM_LENGTH = 200;
 
+/** 141: the two promo templates (video / image header) with «اطلب الآن» / «لست مهتمًا». */
+export const PROMO_TEMPLATES = ["zeinz_promo_video", "zeinz_promo_image"] as const;
+export type PromoTemplateName = (typeof PROMO_TEMPLATES)[number];
+
+export function isPromoTemplate(name: string | null | undefined): name is PromoTemplateName {
+  return (PROMO_TEMPLATES as readonly string[]).includes(name ?? "");
+}
+
 /** Only approved marketing templates can be used for campaigns. */
 export function isCampaignTemplate(t: Pick<WaTemplateInfo, "category" | "status">): boolean {
   return t.category.toUpperCase() === "MARKETING" && t.status.toUpperCase() === "APPROVED";
 }
 
-/** Index of the first quick-reply button (the stop-promotions button of our templates), or null. */
-export function stopButtonIndex(t: Pick<WaTemplateInfo, "buttons">): number | null {
-  const i = t.buttons.findIndex((b) => b.type.toUpperCase() === "QUICK_REPLY");
+const norm = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, " ").trim();
+
+/** The stop-promotions button's text (141: matched by text, never by position). */
+export const STOP_BUTTON_TEXTS = ["إيقاف العروض"];
+export const ORDER_BUTTON_TEXTS = ["اطلب الآن", "Commander"];
+export const DECLINE_BUTTON_TEXTS = ["لست مهتمًا", "لست مهتماً", "Pas intéressé"];
+
+function quickReplyIndex(t: Pick<WaTemplateInfo, "buttons">, texts: string[]): number | null {
+  const i = t.buttons.findIndex((b) => b.type.toUpperCase() === "QUICK_REPLY" && texts.includes(norm(b.text)));
   return i >= 0 ? i : null;
+}
+
+/**
+ * Index of the stop-promotions quick-reply button, found by its text «إيقاف العروض», or null.
+ * (Before 141 it was the first quick reply, which would have made «اطلب الآن» unsubscribe.)
+ */
+export function stopButtonIndex(t: Pick<WaTemplateInfo, "buttons">): number | null {
+  return quickReplyIndex(t, STOP_BUTTON_TEXTS);
+}
+
+/** 141: «اطلب الآن» / «Commander». */
+export function orderButtonIndex(t: Pick<WaTemplateInfo, "buttons">): number | null {
+  return quickReplyIndex(t, ORDER_BUTTON_TEXTS);
+}
+
+/** 141: «لست مهتمًا» / «Pas intéressé». */
+export function declineButtonIndex(t: Pick<WaTemplateInfo, "buttons">): number | null {
+  return quickReplyIndex(t, DECLINE_BUTTON_TEXTS);
 }
 
 /** Default variables: {{1}} is the customer's name (as in our templates), the rest empty text. */
@@ -37,12 +69,15 @@ export function renderTemplateBody(body: string | null, params: ParamSpec[], cus
   });
 }
 
+export type HeaderMedia = { imageUrl?: string | null; videoUrl?: string | null };
+
 /** Why this campaign cannot be sent, or null when it can. Messages are shown to the admin (Arabic). */
 export function campaignTemplateIssue(
   t: WaTemplateInfo | null | undefined,
   params: ParamSpec[],
-  headerImageUrl: string | null | undefined,
+  header: string | null | undefined | HeaderMedia,
 ): string | null {
+  const media: HeaderMedia = typeof header === "object" && header !== null ? header : { imageUrl: header ?? null };
   if (!t) return "اختر قالباً معتمداً.";
   if (!isCampaignTemplate(t)) return "هذا القالب ليس قالباً تسويقياً معتمداً.";
   if (params.length !== t.bodyParamCount) return "عدد المتغيرات لا يطابق القالب.";
@@ -56,11 +91,32 @@ export function campaignTemplateIssue(
       return `المتغير {{${i + 1}}} غير صالح.`;
     }
   }
-  const header = t.headerFormat?.toUpperCase() ?? null;
-  if (header === "IMAGE") {
-    if (!headerImageUrl || !/^https:\/\/\S+$/.test(headerImageUrl)) return "هذا القالب يحتاج صورة.";
-  } else if (header && header !== "TEXT") {
-    return "هذا النوع من رأس القالب غير مدعوم (الصورة فقط).";
+  const kind = t.headerFormat?.toUpperCase() ?? null;
+  if (kind === "IMAGE") {
+    if (!media.imageUrl || !/^https:\/\/\S+$/.test(media.imageUrl)) return "هذا القالب يحتاج صورة.";
+  } else if (kind === "VIDEO") {
+    if (!media.videoUrl || !/^https:\/\/\S+$/.test(media.videoUrl)) return "هذا القالب يحتاج فيديو (MP4 حتى 16 ميغابايت).";
+  } else if (kind && kind !== "TEXT") {
+    return "هذا النوع من رأس القالب غير مدعوم (الصورة أو الفيديو فقط).";
+  }
+  if (isPromoTemplate(t.name) && (orderButtonIndex(t) === null || declineButtonIndex(t) === null)) {
+    return "زرا «اطلب الآن» و«لست مهتمًا» غير موجودين في هذا القالب.";
   }
   return null;
+}
+
+/** 141: what the promo templates' four variables hold ({{1}} name, {{2}} product, {{3}} benefit, {{4}} price). */
+export function promoParams(input: { productName: string; benefit: string; price: string }): ParamSpec[] {
+  return [
+    { kind: "customer_name" },
+    { kind: "text", value: input.productName },
+    { kind: "text", value: input.benefit },
+    { kind: "text", value: input.price },
+  ];
+}
+
+/** Price written the way the bot writes amounts (fmtAmount): whole numbers without decimals. */
+export function promoPriceText(n: number): string {
+  if (!Number.isFinite(n)) return "";
+  return Number.isInteger(n) ? String(n) : n.toFixed(2);
 }

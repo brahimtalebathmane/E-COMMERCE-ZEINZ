@@ -99,10 +99,21 @@ export function createOutboundStore(db: SupabaseLike): OutboundStore {
 
 export function createCampaignStore(db: SupabaseLike): CampaignStore {
   return {
-    async claim(limit, dailyCap) {
-      const { data, error } = await db.rpc("marketing_claim_recipients", { p_limit: limit, p_daily_cap: dailyCap });
-      if (error) fail("marketing_claim_recipients", error);
+    async claim(limit, tierLimit) {
+      // 141: cap (settings + Meta tier − reserve), sending hours and the 7-day rule live in SQL.
+      const { data, error } = await db.rpc("marketing_claim_recipients_v2", { p_limit: limit, p_tier_limit: tierLimit });
+      if (error) fail("marketing_claim_recipients_v2", error);
       return (data ?? []) as ClaimedRecipient[];
+    },
+    async recordNumberStatus(status) {
+      const { data, error } = await db.rpc("marketing_record_number_status", {
+        p_status: status?.status ?? null,
+        p_quality: status?.qualityRating ?? null,
+        p_limit: status?.messagingLimit ?? null,
+      });
+      if (error) fail("marketing_record_number_status", error);
+      const r = (data ?? {}) as Record<string, unknown>;
+      return { blocked: r.blocked === true, paused: Number(r.paused ?? 0), alert: r.alert === true, quality: typeof r.quality === "string" ? r.quality : null };
     },
     async finish(recipientId, status, errorText, providerMessageId, wamid) {
       const { data, error } = await db.rpc("marketing_finish_recipient", {

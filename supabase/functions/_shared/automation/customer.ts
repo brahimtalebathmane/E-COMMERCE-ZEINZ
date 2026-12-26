@@ -26,6 +26,8 @@ import type { AutomationStore } from "./store.ts";
 import { notifyAddOnAccepted, notifyAgentCancelled } from "./agents.ts";
 import { usageVideoBeforeSummary } from "./video.ts";
 import { piecesOf } from "./lines.ts";
+import { handlePromoTap, handleStopPromo, type PromoOutcome } from "./promo.ts";
+import { STOP_PROMO_PAYLOAD } from "./logic.ts";
 
 export type CustomerDeps = SendDeps & {
   store: AutomationStore;
@@ -228,11 +230,15 @@ export type ButtonOutcome =
   | "feedback_satisfied"
   | "feedback_problem"
   | "not_ours"
-  | "failed";
+  | "failed"
+  | PromoOutcome;
 
 /** A customer tapped one of our buttons (routed here by ycloud-webhook instead of the sales bot). */
 export async function handleCustomerButton(input: ButtonInput, settings: AutomationSettings, deps: CustomerDeps): Promise<ButtonOutcome> {
+  // 141: the stop-promotions button (templates and «إيقاف كل العروض»), and the promo templates' two buttons.
+  if (input.payload === STOP_PROMO_PAYLOAD) return handleStopPromo(input, settings, deps);
   const p = parsePayload(input.payload);
+  if (p?.kind === "promo") return handlePromoTap(input, p.recipientId, p.answer, settings, deps);
   const to = { phone: input.waId, userId: null };
   const lang: Lang = langOf(await deps.store.conversationLanguage?.(input.conversationId).catch(() => null));
   const TEXTS = t(lang);

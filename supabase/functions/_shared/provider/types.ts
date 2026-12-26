@@ -146,6 +146,8 @@ export type TemplateMessage = {
   bodyParams: string[];
   /** For templates whose header is an image. */
   headerImageUrl?: string | null;
+  /** 141: for templates whose header is a video (MP4, H.264, ≤ 16 MB). */
+  headerVideoUrl?: string | null;
   /** 118: for templates whose header is a document (PDF). */
   headerDocument?: { url: string; filename: string } | null;
   /** Payloads for the template's quick-reply buttons, by button index (0, 1, …). */
@@ -194,6 +196,8 @@ export type TemplateDefinition = {
   category: "MARKETING" | "UTILITY";
   /** Optional image header, with a public sample image (.jpg/.jpeg/.png). */
   headerImageExampleUrl?: string | null;
+  /** 141: a video header, with a public sample MP4. */
+  headerVideoExampleUrl?: string | null;
   /** 118: a document header, with a sample PDF WhatsApp can download. */
   headerDocumentExampleUrl?: string | null;
   body: string;
