@@ -22,9 +22,10 @@ import {
   isPromoTemplate,
   OFFER_MAX_PARAGRAPHS,
   offerParagraphs,
-  offerParams,
   offerTemplateName,
+  offerTemplateParams,
   offerTextIssue,
+  OFFER_IMGVID_TEMPLATE,
   parseOfferPrice,
   promoParams,
   type OfferKind,
@@ -34,6 +35,8 @@ import {
   type ParamSpec,
 } from "@/lib/whatsapp/campaign-template";
 import type { WaTemplateInfo } from "@/lib/whatsapp/wa-send-client";
+import { CAMPAIGN_VIDEO_TARGET_BYTES, prepareWhatsAppVideo } from "@/lib/media/compress-video";
+import { compressImageToJpeg, snapshotFromVideo } from "@/lib/media/compress-image";
 import { effectiveDailyCap } from "@/lib/whatsapp/marketing-limits";
 import type { AudienceType, CampaignRow, CampaignStatus, MarketingData, RecipientRow, TeamNumber } from "./data";
 import type { ContactsAudienceCounts, PrevResponse, PromoProductInfo, RecipientListRow, RecipientStatus, SendPreview } from "./actions";
@@ -331,6 +334,11 @@ export function MarketingView({ data, prefill = null }: { data: MarketingData; p
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [mediaUploading, setMediaUploading] = useState(false);
+  // 146: browser compression progress / result, the image + video offer's video, the last picked video file
+  const [videoProgress, setVideoProgress] = useState<number | null>(null);
+  const [videoNote, setVideoNote] = useState<{ text: string; warning: string | null } | null>(null);
+  const [followupVideoUrl, setFollowupVideoUrl] = useState<string | null>(null);
+  const [lastVideoFile, setLastVideoFile] = useState<File | null>(null);
 
   // 141: promo templates
   const [promoProductId, setPromoProductId] = useState("");
@@ -343,15 +351,16 @@ export function MarketingView({ data, prefill = null }: { data: MarketingData; p
   const [offerTextFr, setOfferTextFr] = useState("");
   const [offerPrice, setOfferPrice] = useState("");
 
-  const offerKind: OfferKind | null = selectedKey === "offer:video" ? "video" : selectedKey === "offer:image" ? "image" : null;
+  const offerKind: OfferKind | null =
+    selectedKey === "offer:video" ? "video" : selectedKey === "offer:image" ? "image" : selectedKey === "offer:imgvid" ? "imgvid" : null;
   const offerPriceNum = parseOfferPrice(offerPrice);
   const offerParasAr = useMemo(() => (offerKind ? offerParagraphs(offerTextAr, offerPriceNum, "ar") : []), [offerKind, offerTextAr, offerPriceNum]);
   const offerParasFr = useMemo(() => (offerKind ? offerParagraphs(offerTextFr, offerPriceNum, "fr") : []), [offerKind, offerTextFr, offerPriceNum]);
   const offerCount = Math.min(Math.max(offerParasAr.length, 1), OFFER_MAX_PARAGRAPHS);
   const offerKindsApproved = useMemo(
     () =>
-      (["video", "image"] as OfferKind[]).filter((k) =>
-        (templates ?? []).some((t) => t.language === "ar" && t.name.startsWith(`zeinz_offer_${k}_`)),
+      (["video", "image", "imgvid"] as OfferKind[]).filter((k) =>
+        (templates ?? []).some((t) => t.language === "ar" && (k === "imgvid" ? t.name === OFFER_IMGVID_TEMPLATE : t.name.startsWith(`zeinz_offer_${k}_`))),
       ),
     [templates],
   );
@@ -365,38 +374,42 @@ export function MarketingView({ data, prefill = null }: { data: MarketingData; p
     () => (promo && selectedTemplate ? templates?.find((t) => t.name === selectedTemplate.name && t.language === "fr") ?? null : null),
     [promo, selectedTemplate, templates],
   );
-  const headerKind = offerKind ? offerKind.toUpperCase() : selectedTemplate?.headerFormat?.toUpperCase() ?? null;
+  const headerKind = offerKind ? (offerKind === "imgvid" ? "IMAGE" : offerKind.toUpperCase()) : selectedTemplate?.headerFormat?.toUpperCase() ?? null;
 
   const effectiveParams: ParamSpec[] = useMemo(() => {
-    if (offerKind) return offerParams(offerParasAr.length ? offerParasAr : [""]);
+    if (offerKind) return offerTemplateParams(offerKind, offerParasAr.length ? offerParasAr : [""], offerPriceNum, "ar");
     if (!promo) return params;
     return promoParams({
       productName: promoProduct?.nameAr ?? "",
       benefit: benefitAr,
       price: promoProduct ? promoPriceText(promoProduct.price) : "",
     });
-  }, [offerKind, offerParasAr, promo, params, promoProduct, benefitAr]);
+  }, [offerKind, offerParasAr, offerPriceNum, promo, params, promoProduct, benefitAr]);
   const frParams: ParamSpec[] | null = useMemo(() => {
-    if (offerKind) return offerParasFr.length ? offerParams(offerParasFr) : null;
+    if (offerKind) return offerParasFr.length ? offerTemplateParams(offerKind, offerParasFr, offerPriceNum, "fr") : null;
     if (!promo || !promoProduct) return null;
     return promoParams({ productName: promoProduct.nameFr ?? "", benefit: benefitFr, price: promoPriceText(promoProduct.price) });
-  }, [offerKind, offerParasFr, promo, promoProduct, benefitFr]);
+  }, [offerKind, offerParasFr, offerPriceNum, promo, promoProduct, benefitFr]);
 
   const offerFrIssue = offerKind && offerTextFr.trim()
-    ? offerTextIssue(offerTextFr, offerPriceNum, "fr") ??
-      (offerParasFr.length !== offerParasAr.length ? `النص الفرنسي يجب أن يكون بعدد فقرات النص العربي (${offerParasAr.length}).` : null)
+    ? offerTextIssue(offerTextFr, offerPriceNum, "fr", offerKind) ??
+      (offerKind !== "imgvid" && offerParasFr.length !== offerParasAr.length ? `النص الفرنسي يجب أن يكون بعدد فقرات النص العربي (${offerParasAr.length}).` : null)
     : null;
   const offerIssue = offerKind
     ? !offerPriceNum
       ? "اكتب سعر العرض."
-      : offerTextIssue(offerTextAr, offerPriceNum, "ar") ??
+      : offerTextIssue(offerTextAr, offerPriceNum, "ar", offerKind) ??
         offerFrIssue ??
-        (!selectedTemplate ? `قالب العرض بـ ${offerCount} فقرة (${offerTemplateName(offerKind, offerCount)}) غير معتمد بعد من Meta.` : null)
+        (!selectedTemplate
+          ? offerKind === "imgvid"
+            ? `قالب الصورة مع «شاهد الفيديو» (${OFFER_IMGVID_TEMPLATE}) غير معتمد بعد من Meta.`
+            : `قالب العرض بـ ${offerCount} فقرة (${offerTemplateName(offerKind, offerCount)}) غير معتمد بعد من Meta.`
+          : null)
     : null;
   const templateIssue =
     promo && !promoProductId
       ? "اختر «المنتج المعروض»."
-      : offerIssue ?? campaignTemplateIssue(selectedTemplate, effectiveParams, { imageUrl, videoUrl });
+      : offerIssue ?? campaignTemplateIssue(selectedTemplate, effectiveParams, { imageUrl, videoUrl, followupVideoUrl });
   const stopIndex = selectedTemplate ? stopButtonIndex(selectedTemplate) : null;
   const frReady = offerKind
     ? Boolean(frTemplate && offerTextFr.trim() && !offerFrIssue)
@@ -445,9 +458,12 @@ export function MarketingView({ data, prefill = null }: { data: MarketingData; p
     setSelectedKey(key);
     const t = templates?.find((x) => templateKey(x) === key);
     setParams(t ? defaultParams(t) : []);
-    const kind = key.startsWith("offer:") ? key.slice("offer:".length).toUpperCase() : t?.headerFormat?.toUpperCase();
+    const offer = key.startsWith("offer:") ? key.slice("offer:".length) : null;
+    const kind = offer ? (offer === "imgvid" ? "IMAGE" : offer.toUpperCase()) : t?.headerFormat?.toUpperCase();
     if (kind !== "IMAGE") setImageUrl(null);
     if (kind !== "VIDEO") setVideoUrl(null);
+    if (offer !== "imgvid") setFollowupVideoUrl(null);
+    setVideoNote(null);
     setPreviewLang("ar");
   }
 
@@ -592,17 +608,45 @@ export function MarketingView({ data, prefill = null }: { data: MarketingData; p
     setManualSelected((prev) => prev.filter((r) => r.phone !== phone));
   }
 
+  async function uploadImage(file: File): Promise<string> {
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("folder", "marketing");
+    const res = await fetch("/api/admin/upload-image", { method: "POST", body: fd });
+    const json = (await res.json()) as { url?: string; error?: string };
+    if (!res.ok || !json.url) throw new Error(json.error || a.marketing.imageUploadError);
+    return json.url;
+  }
+
+  /** 146: a still of the campaign video as the header image (compressed JPEG). */
+  async function onSnapshot() {
+    const source = lastVideoFile ?? followupVideoUrl ?? videoUrl;
+    if (!source) return toast.error("ارفع الفيديو أولاً.");
+    setMediaUploading(true);
+    try {
+      const still = await snapshotFromVideo(source);
+      setImageUrl(await uploadImage(still));
+      toast.success(`أُخذت لقطة من الفيديو (${Math.round(still.size / 1024)} كيلوبايت).`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "تعذّر أخذ لقطة من الفيديو.");
+    } finally {
+      setMediaUploading(false);
+    }
+  }
+
   async function onImageChange(file: File | null) {
     if (!file) return;
     setMediaUploading(true);
     try {
-      const fd = new FormData();
-      fd.append("file", file);
-      fd.append("folder", "marketing");
-      const res = await fetch("/api/admin/upload-image", { method: "POST", body: fd });
-      const json = (await res.json()) as { url?: string; error?: string };
-      if (!res.ok || !json.url) throw new Error(json.error || a.marketing.imageUploadError);
-      setImageUrl(json.url);
+      // 146: compressed JPEG (target under 300 KB); the original only if the browser cannot.
+      let upload = file;
+      try {
+        upload = await compressImageToJpeg(file);
+      } catch {
+        upload = file;
+      }
+      setImageUrl(await uploadImage(upload));
+      if (upload !== file) toast.success(`الصورة: ${Math.round(file.size / 1024)} ← ${Math.round(upload.size / 1024)} كيلوبايت (JPEG).`);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : a.marketing.imageUploadError);
     } finally {
@@ -610,18 +654,34 @@ export function MarketingView({ data, prefill = null }: { data: MarketingData; p
     }
   }
 
-  async function onVideoChange(file: File | null) {
+  /**
+   * 146: the campaign video is compressed in the browser first (H.264 Main, ≤ 720 px,
+   * ≤ 30 fps, AAC 96 kbps, moov first, ~3 MB), then the server checks it again.
+   * target "followup" = the image + video offer's «شاهد الفيديو» video.
+   */
+  async function onVideoChange(file: File | null, target: "header" | "followup" = "header") {
     if (!file) return;
     setMediaUploading(true);
+    setVideoNote(null);
+    setVideoProgress(0);
     try {
-      const prep = await createCampaignVideoUploadAction({ size: file.size, type: file.type });
+      const prepared = await prepareWhatsAppVideo(file, { targetBytes: CAMPAIGN_VIDEO_TARGET_BYTES, onProgress: (f) => setVideoProgress(f) });
+      setVideoProgress(null);
+      if (!prepared.ok) return toast.error(prepared.error);
+      const out = prepared.file;
+      const prep = await createCampaignVideoUploadAction({ size: out.size, type: "video/mp4" });
       if (!prep.ok) return toast.error(prep.error);
-      const { error } = await createClient().storage.from("public-assets").uploadToSignedUrl(prep.path, prep.token, file, { contentType: file.type });
+      const { error } = await createClient().storage.from("public-assets").uploadToSignedUrl(prep.path, prep.token, out, { contentType: "video/mp4" });
       if (error) return toast.error(error.message);
       const saved = await finalizeCampaignVideoAction(prep.path);
       if (!saved.ok) return toast.error(saved.error);
-      setVideoUrl(saved.url);
+      if (target === "followup") setFollowupVideoUrl(saved.url);
+      else setVideoUrl(saved.url);
+      setLastVideoFile(out);
+      const warning = [prepared.warning, ...saved.warnings.filter(() => out === file)].filter(Boolean).join(" ") || null;
+      setVideoNote({ text: prepared.note, warning });
     } finally {
+      setVideoProgress(null);
       setMediaUploading(false);
     }
   }
@@ -645,6 +705,7 @@ export function MarketingView({ data, prefill = null }: { data: MarketingData; p
         params: effectiveParams,
         headerImageUrl: imageUrl,
         headerVideoUrl: videoUrl,
+        followupVideoUrl: offerKind === "imgvid" ? followupVideoUrl : null,
         promo: promo && !offerKind ? { productId: promoProductId, benefitAr, benefitFr: frReady ? benefitFr : null } : null,
         offer: offerKind
           ? { kind: offerKind, productId: promoProductId, price: offerPrice, textAr: offerTextAr, textFr: frReady ? offerTextFr : null }
@@ -685,6 +746,9 @@ export function MarketingView({ data, prefill = null }: { data: MarketingData; p
       setParams([]);
       setImageUrl(null);
       setVideoUrl(null);
+      setFollowupVideoUrl(null);
+      setLastVideoFile(null);
+      setVideoNote(null);
       setPromoProductId("");
       setBenefitAr("");
       setBenefitFr("");
@@ -767,7 +831,7 @@ export function MarketingView({ data, prefill = null }: { data: MarketingData; p
               <option value="">{a.marketing.templatePlaceholder}</option>
               {offerKindsApproved.map((k) => (
                 <option key={`offer:${k}`} value={`offer:${k}`}>
-                  عرض بنص حر ({k === "video" ? "فيديو" : "صورة"})
+                  {k === "imgvid" ? "عرض بصورة + زر «شاهد الفيديو»" : `عرض بنص حر (${k === "video" ? "فيديو" : "صورة"})`}
                 </option>
               ))}
               {templates
@@ -838,10 +902,16 @@ export function MarketingView({ data, prefill = null }: { data: MarketingData; p
                           className="admin-input min-h-40"
                           value={offerTextAr}
                           onChange={(e) => setOfferTextAr(e.target.value)}
-                          placeholder={"اكتب العرض كما تريده أن يصل.\n\nافصل بين الفقرات بسطر فارغ (3 فقرات على الأكثر)، واكتب [السعر] حيث يظهر السعر."}
+                          placeholder={
+                            offerKind === "imgvid"
+                              ? "نص مختصر للعرض (فقرة واحدة). السعر والدفع عند الاستلام في أول سطرين من القالب تلقائياً."
+                              : "اكتب العرض كما تريده أن يصل.\n\nافصل بين الفقرات بسطر فارغ (3 فقرات على الأكثر)، واكتب [السعر] حيث يظهر السعر."
+                          }
                         />
                         <span className="block text-xs text-muted">
-                          {offerParasAr.length} من {OFFER_MAX_PARAGRAPHS} فقرات. واتساب لا يقبل سطراً جديداً داخل الفقرة، فيصبح مسافة.
+                          {offerKind === "imgvid"
+                            ? "أول سطرين: «💰 السعر» و«🚚 الدفع عند الاستلام»، ثم نصك في فقرة واحدة، ثم الأزرار «اطلب الآن» و«شاهد الفيديو» و«لست مهتمًا»."
+                            : `${offerParasAr.length} من ${OFFER_MAX_PARAGRAPHS} فقرات. واتساب لا يقبل سطراً جديداً داخل الفقرة، فيصبح مسافة.`}
                         </span>
                       </label>
                       <label className="block space-y-1.5">
@@ -941,14 +1011,57 @@ export function MarketingView({ data, prefill = null }: { data: MarketingData; p
                           استخدام صورة المنتج
                         </AdminButton>
                       ) : null}
+                      {offerKind === "imgvid" && (lastVideoFile || followupVideoUrl) ? (
+                        <AdminButton variant="sm-ghost" disabled={mediaUploading} onClick={() => void onSnapshot()}>
+                          لقطة من الفيديو
+                        </AdminButton>
+                      ) : null}
                     </div>
                   )}
+                  <span className="block text-xs text-muted">تُضغط الصورة إلى JPEG أقل من 300 كيلوبايت قبل الرفع.</span>
+                </div>
+              ) : null}
+
+              {offerKind === "imgvid" ? (
+                <div className="space-y-2">
+                  <span className="text-xs font-semibold text-ink">فيديو «شاهد الفيديو» (يرسله البوت عند الضغط على الزر)</span>
+                  {followupVideoUrl ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <a href={followupVideoUrl} target="_blank" rel="noreferrer" className="text-sm text-brand underline">
+                        مشاهدة الفيديو
+                      </a>
+                      <AdminButton type="button" variant="ghost" onClick={() => setFollowupVideoUrl(null)}>
+                        إزالة الفيديو
+                      </AdminButton>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <AdminFilePicker
+                        accept="video/*"
+                        disabled={mediaUploading}
+                        onChange={(e) => {
+                          const f = e.target.files?.[0] ?? null;
+                          e.target.value = "";
+                          void onVideoChange(f, "followup");
+                        }}
+                        buttonLabel="رفع فيديو"
+                      />
+                      {promoProduct?.usageVideoUrl?.endsWith(".mp4") ? (
+                        <AdminButton variant="sm-ghost" onClick={() => setFollowupVideoUrl(promoProduct.usageVideoUrl)}>
+                          استخدام فيديو طريقة الاستخدام
+                        </AdminButton>
+                      ) : null}
+                    </div>
+                  )}
+                  <span className="block text-xs text-muted">
+                    يُضغط في المتصفح (حتى 200 ميغابايت للأصل، الهدف نحو 3 ميغابايت). الضغطة لا تُحسب طلباً ولا رفضاً، وتُعدّ مشاهدة.
+                  </span>
                 </div>
               ) : null}
 
               {headerKind === "VIDEO" ? (
                 <div className="space-y-2">
-                  <span className="text-xs font-semibold text-ink">فيديو القالب (MP4 بصيغة H.264، حتى 16 ميغابايت)</span>
+                  <span className="text-xs font-semibold text-ink">فيديو القالب (يُضغط في المتصفح قبل الرفع: الأصل حتى 200 ميغابايت، الناتج نحو 3 ميغابايت)</span>
                   {videoUrl ? (
                     <AdminButton type="button" variant="ghost" onClick={() => setVideoUrl(null)}>
                       إزالة الفيديو
@@ -956,9 +1069,13 @@ export function MarketingView({ data, prefill = null }: { data: MarketingData; p
                   ) : (
                     <div className="flex flex-wrap items-center gap-2">
                       <AdminFilePicker
-                        accept="video/mp4"
+                        accept="video/*"
                         disabled={mediaUploading}
-                        onChange={(e) => void onVideoChange(e.target.files?.[0] ?? null)}
+                        onChange={(e) => {
+                          const f = e.target.files?.[0] ?? null;
+                          e.target.value = "";
+                          void onVideoChange(f);
+                        }}
                         buttonLabel="رفع فيديو"
                       />
                       {promoProduct?.usageVideoUrl?.endsWith(".mp4") ? (
@@ -970,7 +1087,22 @@ export function MarketingView({ data, prefill = null }: { data: MarketingData; p
                   )}
                 </div>
               ) : null}
-              {mediaUploading ? <p className="text-xs text-muted">{a.marketing.uploadingImage}</p> : null}
+              {videoProgress !== null ? (
+                <div className="space-y-1">
+                  <div className="h-2 overflow-hidden rounded-full bg-fill">
+                    <div className="h-full rounded-full bg-[var(--accent)]" style={{ width: `${Math.round(videoProgress * 100)}%` }} />
+                  </div>
+                  <p className="text-xs text-muted">جارٍ ضغط الفيديو… {Math.round(videoProgress * 100)}%</p>
+                </div>
+              ) : mediaUploading ? (
+                <p className="text-xs text-muted">{a.marketing.uploadingImage}</p>
+              ) : null}
+              {videoNote ? (
+                <div className="space-y-1 text-xs">
+                  <p className="text-muted">{videoNote.text}</p>
+                  {videoNote.warning ? <p className="text-warning">{videoNote.warning}</p> : null}
+                </div>
+              ) : null}
               {templateIssue ? <p className="text-xs text-danger">{templateIssue}</p> : null}
             </div>
 
@@ -1370,6 +1502,14 @@ function CampaignItem({
         <Stat label="ضغطوا «اطلب الآن»" value={`${NUM.format(c.orderedCount)} · ${pct(c.orderedCount, c.sentCount)}`} tone="text-success" />
         <Stat label="رفضوا" value={`${NUM.format(c.declinedCount)} · ${pct(c.declinedCount, c.sentCount)}`} />
       </div>
+      {c.followupVideoUrl ? (
+        <p className="text-[13px] text-muted">
+          «شاهد الفيديو»: {NUM.format(c.videoViews)} مشاهدة من {NUM.format(c.videoViewers)} شخص ({pct(c.videoViewers, c.sentCount)} ممن وصلتهم).{" "}
+          <a href={c.followupVideoUrl} target="_blank" rel="noreferrer" className="text-brand underline">
+            الفيديو
+          </a>
+        </p>
+      ) : null}
       {c.status !== "draft" && c.totalRecipients > 0 ? (
         <div className="space-y-1">
           <div className="h-2 overflow-hidden rounded-full bg-fill">

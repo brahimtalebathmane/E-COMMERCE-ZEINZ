@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { AdminBadge, AdminButton, AdminCard, AdminEmptyState, AdminFilePicker, AdminInput, AdminTextarea } from "@/components/admin/ui";
 import { createClient } from "@/lib/supabase/client";
-import { checkUsageVideoCodec, checkUsageVideoFile } from "@/lib/automation/usage-video";
+import { prepareWhatsAppVideo, USAGE_VIDEO_TARGET_BYTES } from "@/lib/media/compress-video";
 import { createUsageVideoUploadAction, removeUsageVideoAction, saveBotLastPriceAction, saveBotProductAction, saveUsageVideoAction } from "../actions";
 
 export type BotProductRow = {
@@ -33,25 +33,33 @@ function UsageVideo({ row }: { row: BotProductRow }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
+  const [progress, setProgress] = useState<number | null>(null);
   if (row.usage_video_url === undefined) return null;
 
+  // 146: compressed in the browser first (H.264 Main, ≤ 720 px, AAC, moov first, ~8 MB), checked again on the server.
   const upload = async (file: File) => {
-    const bad = checkUsageVideoFile(file);
-    if (bad) return setMsg({ ok: false, text: bad });
-    const badCodec = checkUsageVideoCodec(new Uint8Array(await file.arrayBuffer()));
-    if (badCodec) return setMsg({ ok: false, text: badCodec });
     setBusy(true);
-    setMsg({ ok: true, text: "جارٍ الرفع…" });
+    setWarning(null);
+    setProgress(0);
+    setMsg({ ok: true, text: "جارٍ ضغط الفيديو…" });
     try {
-      const prep = await createUsageVideoUploadAction(row.id, { size: file.size, type: file.type });
+      const prepared = await prepareWhatsAppVideo(file, { targetBytes: USAGE_VIDEO_TARGET_BYTES, onProgress: (f) => setProgress(f) });
+      setProgress(null);
+      if (!prepared.ok) return setMsg({ ok: false, text: prepared.error });
+      const out = prepared.file;
+      setMsg({ ok: true, text: "جارٍ الرفع…" });
+      const prep = await createUsageVideoUploadAction(row.id, { size: out.size, type: "video/mp4" });
       if (!prep.ok) return setMsg({ ok: false, text: prep.error });
-      const { error } = await createClient().storage.from("public-assets").uploadToSignedUrl(prep.path, prep.token, file, { contentType: file.type });
+      const { error } = await createClient().storage.from("public-assets").uploadToSignedUrl(prep.path, prep.token, out, { contentType: "video/mp4" });
       if (error) return setMsg({ ok: false, text: error.message });
       const saved = await saveUsageVideoAction(row.id, prep.path);
       if (!saved.ok) return setMsg({ ok: false, text: saved.error });
-      setMsg({ ok: true, text: "تم حفظ الفيديو." });
+      setMsg({ ok: true, text: `تم حفظ الفيديو. ${prepared.note}` });
+      setWarning([prepared.warning, ...(out === file ? saved.warnings : [])].filter(Boolean).join(" ") || null);
       router.refresh();
     } finally {
+      setProgress(null);
       setBusy(false);
     }
   };
@@ -67,7 +75,7 @@ function UsageVideo({ row }: { row: BotProductRow }) {
     <div className="space-y-1 rounded-xl border border-[var(--border)] p-3 text-sm">
       <p className="font-semibold">فيديو طريقة الاستخدام</p>
       <p className="text-xs text-muted">
-        MP4 حتى 16 ميغابايت. يُرسل قبل ملخص الطلب، وعند طلب الزبون فيديو، فقط عند تفعيل مفتاح «فيديو طريقة الاستخدام» في الأتمتة.
+        يُضغط في المتصفح قبل الرفع (الأصل حتى 200 ميغابايت، الناتج نحو 8 ميغابايت وبحد 16). يُرسل قبل ملخص الطلب، وعند طلب الزبون فيديو، فقط عند تفعيل مفتاح «فيديو طريقة الاستخدام» في الأتمتة.
       </p>
       {row.usage_video_url ? (
         <div className="flex flex-wrap items-center gap-3">
@@ -81,7 +89,7 @@ function UsageVideo({ row }: { row: BotProductRow }) {
         </div>
       ) : null}
       <AdminFilePicker
-        accept="video/mp4,video/3gpp"
+        accept="video/*"
         disabled={busy}
         buttonLabel="رفع فيديو"
         onChange={(e) => {
@@ -90,7 +98,18 @@ function UsageVideo({ row }: { row: BotProductRow }) {
           if (f) void upload(f);
         }}
       />
-      {msg ? <p className={`text-xs ${msg.ok ? "text-muted" : "text-danger"}`}>{msg.text}</p> : null}
+      {progress !== null ? (
+        <div className="h-2 overflow-hidden rounded-full bg-fill">
+          <div className="h-full rounded-full bg-[var(--accent)]" style={{ width: `${Math.round(progress * 100)}%` }} />
+        </div>
+      ) : null}
+      {msg ? (
+        <p className={`text-xs ${msg.ok ? "text-muted" : "text-danger"}`}>
+          {msg.text}
+          {progress !== null ? ` ${Math.round(progress * 100)}%` : ""}
+        </p>
+      ) : null}
+      {warning ? <p className="text-xs text-warning">{warning}</p> : null}
     </div>
   );
 }

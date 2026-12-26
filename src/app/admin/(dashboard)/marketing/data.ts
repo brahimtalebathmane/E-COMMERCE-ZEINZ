@@ -36,6 +36,10 @@ export type CampaignRow = {
   declinedCount: number;
   skippedCount: number;
   audienceFilters: Record<string, unknown>;
+  /** 146: image + video offer: the video sent on «شاهد الفيديو», taps and people who watched. */
+  followupVideoUrl: string | null;
+  videoViews: number;
+  videoViewers: number;
 };
 
 /** 141: marketing_settings as the page needs it. */
@@ -129,7 +133,7 @@ export async function loadMarketingData(
     cookieClient
       .from("marketing_campaigns")
       .select(
-        "id, message_text, image_url, audience_type, product_id, exclude_shipped_product_ids, status, total_recipients, sent_count, failed_count, created_at, channel, template_name, header_image_url, header_video_url, promo_product_id, promo_name_ar, promo_price, template_language_fr, paused_reason, ordered_count, declined_count, skipped_count, audience_filters",
+        "id, message_text, image_url, audience_type, product_id, exclude_shipped_product_ids, status, total_recipients, sent_count, failed_count, created_at, channel, template_name, header_image_url, header_video_url, promo_product_id, promo_name_ar, promo_price, template_language_fr, paused_reason, ordered_count, declined_count, skipped_count, audience_filters, followup_video_url, video_views_count, video_viewers_count",
       )
       .eq("country_id", countryId)
       .order("created_at", { ascending: false }),
@@ -181,6 +185,9 @@ export async function loadMarketingData(
         declinedCount: Number(c.declined_count ?? 0),
         skippedCount: Number(c.skipped_count ?? 0),
         audienceFilters: (c.audience_filters ?? {}) as Record<string, unknown>,
+        followupVideoUrl: c.followup_video_url ?? null,
+        videoViews: Number(c.video_views_count ?? 0),
+        videoViewers: Number(c.video_viewers_count ?? 0),
       })),
       products: (productsRes.data ?? []).map((p) => {
         const price = Number(p.discount_price ?? p.price);

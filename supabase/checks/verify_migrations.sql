@@ -759,7 +759,15 @@ with c(num, file, kind, obj, detail, extra) as (values
   ('144','144_wa_audience_orders.sql','anon_no_exec','public.marketing_audience_orders(uuid[], text[], uuid)',null,null),
   -- 145
   ('145','145_wa_campaign_test_numbers.sql','function','marketing_team_numbers',null,null),
-  ('145','145_wa_campaign_test_numbers.sql','anon_no_exec','public.marketing_team_numbers()',null,null)
+  ('145','145_wa_campaign_test_numbers.sql','anon_no_exec','public.marketing_team_numbers()',null,null),
+  -- 146
+  ('146','146_wa_campaign_image_video.sql','column','marketing_campaigns','followup_video_url',null),
+  ('146','146_wa_campaign_image_video.sql','column','marketing_campaigns','video_button_index',null),
+  ('146','146_wa_campaign_image_video.sql','table','marketing_campaign_video_views',null,null),
+  ('146','146_wa_campaign_image_video.sql','function','marketing_promo_video_view',null,null),
+  ('146','146_wa_campaign_image_video.sql','function','marketing_claim_recipients_v3',null,null),
+  ('146','146_wa_campaign_image_video.sql','anon_no_exec','public.marketing_promo_video_view(uuid, text, text)',null,null),
+  ('146','146_wa_campaign_image_video.sql','anon_no_exec','public.marketing_claim_recipients_v3(integer, integer)',null,null)
 ),
 notes(file, note) as (values
   ('004_product_whatsapp_e164.sql', 'Was deleted from the repo; restored from git 2026-10-06.'),

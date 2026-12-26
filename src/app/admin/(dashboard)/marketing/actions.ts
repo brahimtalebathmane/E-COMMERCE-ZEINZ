@@ -12,9 +12,12 @@ import {
   isOfferTemplate,
   isPromoTemplate,
   offerParagraphs,
-  offerParams,
   offerTemplateName,
+  offerTemplateKind,
+  offerTemplateParams,
   offerTextIssue,
+  isImageVideoOffer,
+  videoButtonIndex,
   orderButtonIndex,
   parseOfferPrice,
   type OfferKind,
@@ -24,7 +27,8 @@ import {
   stopButtonIndex,
   type ParamSpec,
 } from "@/lib/whatsapp/campaign-template";
-import { checkUsageVideoCodec, checkUsageVideoFile } from "@/lib/automation/usage-video";
+import { checkUsageVideoFile } from "@/lib/automation/usage-video";
+import { finalizeStoredVideo } from "@/lib/automation/stored-video";
 import { listApprovedTemplates, sendWhatsApp, type WaTemplateInfo } from "@/lib/whatsapp/wa-send-client";
 import { NAME_FALLBACK_AR } from "@/lib/whatsapp/templates";
 import { effectiveDailyCap, tierLimit } from "@/lib/whatsapp/marketing-limits";
@@ -193,7 +197,9 @@ export async function createCampaignVideoUploadAction(file: { size: number; type
   }
 }
 
-export async function finalizeCampaignVideoAction(path: string): Promise<{ ok: true; url: string } | { ok: false; error: string }> {
+export async function finalizeCampaignVideoAction(
+  path: string,
+): Promise<{ ok: true; url: string; bytes: number; changed: boolean; warnings: string[] } | { ok: false; error: string }> {
   try {
     await assertPermission(PERMISSIONS.marketing_messages);
     if (!CAMPAIGN_VIDEO_PATH.test(path)) return { ok: false, error: "ملف غير صالح." };
@@ -204,16 +210,15 @@ export async function finalizeCampaignVideoAction(path: string): Promise<{ ok: t
     const obj = (list ?? []).find((o) => o.name === name);
     if (listErr || !obj) return { ok: false, error: listErr?.message ?? "لم يُعثر على الملف المرفوع." };
     const size = Number((obj.metadata as { size?: number } | null)?.size ?? 0);
-    let bad = checkUsageVideoFile({ size, type: "video/mp4" });
-    if (!bad) {
-      const { data: blob } = await bucket.download(path);
-      if (blob) bad = checkUsageVideoCodec(new Uint8Array(await blob.arrayBuffer()));
-    }
+    const bad = checkUsageVideoFile({ size, type: "video/mp4" });
     if (bad) {
       await bucket.remove([path]);
       return { ok: false, error: bad };
     }
-    return { ok: true, url: bucket.getPublicUrl(path).data.publicUrl };
+    // 146: codec check + moov first (new path, video/mp4); a failed download or save stops here.
+    const stored = await finalizeStoredVideo(bucket, path);
+    if (!stored.ok) return stored;
+    return { ok: true, url: stored.url, bytes: stored.bytes, changed: stored.changed, warnings: stored.warnings };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : "تعذّر حفظ الفيديو." };
   }
@@ -346,6 +351,8 @@ export async function createCampaignAction(input: {
   headerImageUrl?: string | null;
   /** 141 */
   headerVideoUrl?: string | null;
+  /** 146: the video the bot sends on «شاهد الفيديو» (image + video offer). */
+  followupVideoUrl?: string | null;
   promo?: { productId: string; benefitAr: string; benefitFr?: string | null } | null;
   /** 142: free-text offer (the template is picked here from the number of paragraphs). */
   offer?: { kind: OfferKind; productId: string; price: number | string; textAr: string; textFr?: string | null } | null;
@@ -366,10 +373,11 @@ export async function createCampaignAction(input: {
     let offerError: string | null = null;
     let offerTemplate: string | null = null;
     if (input.offer) {
-      const kind: OfferKind | null = input.offer.kind === "video" || input.offer.kind === "image" ? input.offer.kind : null;
+      const kind: OfferKind | null =
+        input.offer.kind === "video" || input.offer.kind === "image" || input.offer.kind === "imgvid" ? input.offer.kind : null;
       const price = parseOfferPrice(input.offer.price);
       const textAr = String(input.offer.textAr ?? "");
-      offerError = !kind ? "نوع العرض غير صالح." : !price ? "اكتب سعراً صالحاً للعرض." : offerTextIssue(textAr, price, "ar");
+      offerError = !kind ? "نوع العرض غير صالح." : !price ? "اكتب سعراً صالحاً للعرض." : offerTextIssue(textAr, price, "ar", kind);
       if (!offerError && kind && price) offerTemplate = offerTemplateName(kind, offerParagraphs(textAr, price, "ar").length);
       if (offerError) return { ok: false, error: offerError };
     }
@@ -385,6 +393,8 @@ export async function createCampaignAction(input: {
     const headerFormat = template?.headerFormat?.toUpperCase() ?? null;
     const headerImageUrl = headerFormat === "IMAGE" ? input.headerImageUrl?.trim() || null : null;
     const headerVideoUrl = headerFormat === "VIDEO" ? input.headerVideoUrl?.trim() || null : null;
+    const imageVideo = template ? isImageVideoOffer(template.name) : false;
+    const followupVideoUrl = imageVideo ? input.followupVideoUrl?.trim() || null : null;
 
     // 141: the promo templates take their variables from the program, never from the browser.
     const promoTemplate = template ? isPromoTemplate(template.name) : false;
@@ -404,20 +414,21 @@ export async function createCampaignAction(input: {
       if (!product) return { ok: false, error: "المنتج المعروض غير موجود." };
       if (!product.botEnabled) return { ok: false, error: "المنتج المعروض غير مفعّل في البوت: من يضغط «اطلب الآن» لن يجد من يكمل معه البيع." };
       const price = parseOfferPrice(input.offer.price) as number;
+      const kind = offerTemplateKind(template.name) ?? "video";
       const paragraphsAr = offerParagraphs(String(input.offer.textAr ?? ""), price, "ar");
-      params = offerParams(paragraphsAr);
+      params = offerTemplateParams(kind, paragraphsAr, price, "ar");
       const textFr = String(input.offer.textFr ?? "").trim();
       let paramsFr: ParamSpec[] | null = null;
       let frTemplate: WaTemplateInfo | null = null;
       if (textFr) {
-        const frIssue = offerTextIssue(textFr, price, "fr");
+        const frIssue = offerTextIssue(textFr, price, "fr", kind);
         if (frIssue) return { ok: false, error: frIssue };
         const paragraphsFr = offerParagraphs(textFr, price, "fr");
-        if (paragraphsFr.length !== paragraphsAr.length) {
+        if (kind !== "imgvid" && paragraphsFr.length !== paragraphsAr.length) {
           return { ok: false, error: `النص الفرنسي يجب أن يكون بعدد فقرات النص العربي (${paragraphsAr.length}).` };
         }
         frTemplate = templates.find((t) => t.name === template.name && t.language === "fr" && isCampaignTemplate(t)) ?? null;
-        paramsFr = frTemplate ? offerParams(paragraphsFr) : null;
+        paramsFr = frTemplate ? offerTemplateParams(kind, paragraphsFr, price, "fr") : null;
       }
       promo = {
         product: { ...product, price },
@@ -444,7 +455,7 @@ export async function createCampaignAction(input: {
       promo = { product, benefitAr, benefitFr, paramsFr, frTemplate: paramsFr ? frTemplate : null };
     }
 
-    const issue = campaignTemplateIssue(template, params, { imageUrl: headerImageUrl, videoUrl: headerVideoUrl });
+    const issue = campaignTemplateIssue(template, params, { imageUrl: headerImageUrl, videoUrl: headerVideoUrl, followupVideoUrl });
     if (issue || !template) return { ok: false, error: issue ?? "اختر قالباً معتمداً." };
     // What the campaign list shows: the body with {{1}} as a placeholder name.
     const messageText = renderTemplateBody(template.body, params, "{الاسم}");
@@ -491,6 +502,8 @@ export async function createCampaignAction(input: {
         stop_button_index: stopButtonIndex(template),
         order_button_index: promo ? orderButtonIndex(template) : null,
         decline_button_index: promo ? declineButtonIndex(template) : null,
+        followup_video_url: followupVideoUrl,
+        video_button_index: imageVideo ? videoButtonIndex(template) : null,
         promo_product_id: promo?.product.id ?? null,
         promo_kind: promo ? (headerFormat === "VIDEO" ? "video" : "image") : null,
         promo_name_ar: promo?.product.nameAr ?? null,
@@ -963,6 +976,10 @@ export async function testSendCampaignAction(
     if (result.ok) return { ok: true };
     if (result.skipped === "opted_out") return { ok: false, error: "هذا الرقم أوقف العروض، فلا تصله رسائل تسويقية." };
     if (result.skipped) return { ok: false, error: `لم يُرسل (${result.skipped}).` };
+    // 146: Meta's per-user marketing limit; no automatic retry.
+    if (String(result.errorCode ?? "") === "131049" || /\b131049\b/.test(String(result.errorMessage ?? ""))) {
+      return { ok: false, error: "Meta أوقفت الرسالة مؤقتًا لهذا الرقم، جرّب رقمًا آخر أو انتظر" };
+    }
     return { ok: false, error: `رفض واتساب الرسالة${result.errorCode ? ` (${result.errorCode})` : ""}: ${result.errorMessage}` };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : "تعذّر الإرسال التجريبي." };

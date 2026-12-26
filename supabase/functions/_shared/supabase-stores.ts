@@ -101,8 +101,8 @@ export function createCampaignStore(db: SupabaseLike): CampaignStore {
   return {
     async claim(limit, tierLimit) {
       // 141: cap (settings + Meta tier − reserve), sending hours and the 7-day rule live in SQL.
-      const { data, error } = await db.rpc("marketing_claim_recipients_v2", { p_limit: limit, p_tier_limit: tierLimit });
-      if (error) fail("marketing_claim_recipients_v2", error);
+      const { data, error } = await db.rpc("marketing_claim_recipients_v3", { p_limit: limit, p_tier_limit: tierLimit });
+      if (error) fail("marketing_claim_recipients_v3", error);
       return (data ?? []) as ClaimedRecipient[];
     },
     async recordNumberStatus(status) {

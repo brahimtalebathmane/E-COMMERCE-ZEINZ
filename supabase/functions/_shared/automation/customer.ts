@@ -211,7 +211,8 @@ export async function runConfirmReminders(settings: AutomationSettings, deps: Cu
   return out;
 }
 
-export type ButtonInput = { conversationId: string; waId: string | null; payload: string | null };
+/** 146: messageId = the inbound tap (wa_messages id), so a repeated event is handled once. */
+export type ButtonInput = { conversationId: string; waId: string | null; payload: string | null; messageId?: string | null };
 
 export type ButtonOutcome =
   | "confirmed"

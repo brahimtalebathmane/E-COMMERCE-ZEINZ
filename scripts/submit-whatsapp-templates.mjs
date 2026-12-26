@@ -71,7 +71,33 @@ const OFFER_TEMPLATES = ["video", "image"].flatMap((kind) =>
   [1, 2, 3].flatMap((n) => ["ar", "fr"].map((language) => offerTemplate(kind, n, language))),
 );
 
+/*
+ * 146: image header + three buttons «اطلب الآن» / «شاهد الفيديو» / «لست مهتمًا». The offer
+ * text shortened: the price and cash on delivery in the first two lines, then the team's
+ * text ({{2}}, one paragraph). «شاهد الفيديو» makes the bot send the campaign video.
+ */
+const IMGVID_BUTTONS = { ar: ["اطلب الآن", "شاهد الفيديو", "لست مهتمًا"], fr: ["Commander", "Voir la vidéo", "Pas intéressé"] };
+const IMGVID_BODY = {
+  ar: "💰 السعر: *{{1}}*\n🚚 الدفع عند الاستلام\n\n{{2}}\n\nللطلب اضغط «اطلب الآن»، ولمشاهدة المنتج اضغط «شاهد الفيديو».",
+  fr: "💰 Prix : *{{1}}*\n🚚 Paiement à la livraison\n\n{{2}}\n\nPour commander, appuyez sur « Commander ». Pour voir le produit, appuyez sur « Voir la vidéo ».",
+};
+const IMGVID_EXAMPLES = {
+  ar: ["950 أوقية", "جهاز المساج الجديد يريح العضلات بعد يوم طويل، بست سرعات وبطارية تدوم أسبوعاً. الكمية محدودة."],
+  fr: ["950 MRU", "Le nouveau pistolet de massage détend les muscles après une longue journée, six vitesses, batterie d'une semaine. Quantité limitée."],
+};
+const IMGVID_TEMPLATES = ["ar", "fr"].map((language) => ({
+  name: "zeinz_offer_imgvid",
+  language,
+  category: "MARKETING",
+  headerImageExampleUrl: SAMPLE_IMAGE,
+  body: IMGVID_BODY[language],
+  bodyExamples: IMGVID_EXAMPLES[language],
+  footer: language === "fr" ? PROMO_FOOTER_FR : PROMO_FOOTER_AR,
+  quickReplies: IMGVID_BUTTONS[language],
+}));
+
 export const TEMPLATES = [
+  ...IMGVID_TEMPLATES,
   ...OFFER_TEMPLATES,
   {
     name: "zeinz_promo_video",

@@ -39,6 +39,8 @@ export type ClaimedRecipient = {
   /** 141: promo templates — «اطلب الآن» / «لست مهتمًا». */
   order_button_index?: number | null;
   decline_button_index?: number | null;
+  /** 146: image template with «شاهد الفيديو» (the bot then sends followup_video_url). */
+  video_button_index?: number | null;
   promo_product_id?: string | null;
   /** 141: the full body as the customer reads it ({{1}} still the name placeholder). */
   template_text?: string | null;
@@ -102,6 +104,7 @@ export function templateFor(row: ClaimedRecipient): TemplateMessage {
   if (row.promo_product_id) {
     put(row.order_button_index, encodePayload({ kind: "promo", recipientId: row.recipient_id, answer: "yes" }));
     put(row.decline_button_index, encodePayload({ kind: "promo", recipientId: row.recipient_id, answer: "no" }));
+    put(row.video_button_index, encodePayload({ kind: "promo", recipientId: row.recipient_id, answer: "video" }));
   }
   return {
     name: row.template_name,

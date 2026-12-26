@@ -62,7 +62,7 @@ export type BotHandlerDeps = {
 
 export type AutomationHandlers = {
   /** A customer tapped one of our buttons (routed by ycloud-webhook). */
-  button: (input: { conversationId: string; waId: string | null; payload: string | null }) => Promise<string>;
+  button: (input: { conversationId: string; waId: string | null; payload: string | null; messageId?: string | null }) => Promise<string>;
   /** A message from a delivery agent's number (never the sales bot). */
   agentMessage: (input: { conversationId: string; messageId: string | null; waId: string | null; payload: string | null }) => Promise<string>;
   /** The minute tick (Netlify scheduled function). */
@@ -174,7 +174,7 @@ export async function handleBotRequest(req: Request, deps: BotHandlerDeps): Prom
     const action = body.action;
     const sentAt = typeof body.sent_at === "string" && Number.isFinite(Date.parse(body.sent_at)) ? body.sent_at : null;
     deps.waitUntil(
-      (action === "button" ? a.button({ conversationId, waId, payload }) : a.agentMessage({ conversationId, messageId, waId, payload }))
+      (action === "button" ? a.button({ conversationId, waId, payload, messageId }) : a.agentMessage({ conversationId, messageId, waId, payload }))
         .then(async (outcome) => {
           bot.log("automation: handled", { action, conversationId, outcome });
           // 141: «اطلب الآن» on a promo campaign (or a promo tap that is not ours): the sales bot answers now.

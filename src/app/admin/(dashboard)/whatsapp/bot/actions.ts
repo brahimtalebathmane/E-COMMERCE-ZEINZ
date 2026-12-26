@@ -12,7 +12,8 @@ import {
   type BotRuleInput,
   type BotSettingsInput,
 } from "@/lib/whatsapp/bot-admin";
-import { checkUsageVideoCodec, checkUsageVideoFile, isUsageVideoPath, usageVideoPath } from "@/lib/automation/usage-video";
+import { checkUsageVideoFile, isUsageVideoPath, usageVideoPath } from "@/lib/automation/usage-video";
+import { finalizeStoredVideo } from "@/lib/automation/stored-video";
 import { callWaBot, type WaBotTestResult, type WaBotTestTurn } from "@/lib/whatsapp/wa-bot-client";
 
 export type BotActionResult = { ok: true } | { ok: false; error: string };
@@ -209,7 +210,10 @@ export async function createUsageVideoUploadAction(
   }
 }
 
-export async function saveUsageVideoAction(productId: string, path: string): Promise<BotActionResult> {
+export async function saveUsageVideoAction(
+  productId: string,
+  path: string,
+): Promise<{ ok: true; url: string; bytes: number; changed: boolean; warnings: string[] } | { ok: false; error: string }> {
   try {
     await assertPermission(PERMISSIONS.manage_whatsapp_bot);
     if (!UUID.test(productId) || !isUsageVideoPath(productId, path)) return { ok: false, error: "ملف غير صالح." };
@@ -222,24 +226,21 @@ export async function saveUsageVideoAction(productId: string, path: string): Pro
     if (listErr || !obj) return { ok: false, error: listErr?.message ?? "لم يُعثر على الملف المرفوع." };
     const size = Number((obj.metadata as { size?: number } | null)?.size ?? 0);
     const mime = String((obj.metadata as { mimetype?: string } | null)?.mimetype ?? "video/mp4");
-    let bad = checkUsageVideoFile({ size, type: mime });
-    if (!bad) {
-      // WhatsApp refuses HEVC (131053): check the stored file itself, not only the browser.
-      const { data: blob } = await bucket.download(path);
-      if (blob) bad = checkUsageVideoCodec(new Uint8Array(await blob.arrayBuffer()));
-    }
+    const bad = checkUsageVideoFile({ size, type: mime });
     if (bad) {
       await bucket.remove([path]);
       return { ok: false, error: bad };
     }
-    const { data: pub } = bucket.getPublicUrl(path);
+    // 146: codec check (H.264 8-bit 4:2:0, AAC) + moov first; a failed download or save stops here.
+    const stored = await finalizeStoredVideo(bucket, path);
+    if (!stored.ok) return stored;
     const { error } = await supabase
       .from("products")
-      .update({ usage_video_url: pub.publicUrl, usage_video_bytes: size, usage_video_media_id: null })
+      .update({ usage_video_url: stored.url, usage_video_bytes: stored.bytes, usage_video_media_id: null })
       .eq("id", productId);
     if (error) return { ok: false, error: error.message };
     revalidatePath("/admin/whatsapp/bot/products");
-    return { ok: true };
+    return { ok: true, url: stored.url, bytes: stored.bytes, changed: stored.changed, warnings: stored.warnings };
   } catch (error) {
     return fail(error, "تعذّر حفظ الفيديو.");
   }

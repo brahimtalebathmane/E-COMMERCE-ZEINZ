@@ -25,7 +25,14 @@ export function isPromoTemplate(name: string | null | undefined): name is PromoT
  * the price; the template with that many paragraphs is picked: zeinz_offer_<kind>_<n>.
  * No customer name. The price goes in the text where the team writes [السعر] ([prix]).
  */
-export type OfferKind = "video" | "image";
+export type OfferKind = "video" | "image" | "imgvid";
+/**
+ * 146: image header + buttons «اطلب الآن» / «شاهد الفيديو» / «لست مهتمًا». Body: the price
+ * ({{1}}) and cash on delivery in the first two lines, then the team's text ({{2}}, one
+ * paragraph). «شاهد الفيديو» makes the bot send the campaign's followup video.
+ */
+export const OFFER_IMGVID_TEMPLATE = "zeinz_offer_imgvid";
+export const OFFER_IMGVID_MAX_LENGTH = 600;
 export const OFFER_MAX_PARAGRAPHS = 3;
 /** Each paragraph, and all of them together (Meta: the whole body is at most 1024 characters). */
 export const OFFER_MAX_PARAGRAPH_LENGTH = 700;
@@ -33,16 +40,22 @@ export const OFFER_MAX_TEXT_LENGTH = 900;
 export const OFFER_PRICE_TOKENS = ["[السعر]", "[prix]"];
 const OFFER_TEMPLATE_RE = /^zeinz_offer_(video|image)_([1-3])$/;
 
+export function isImageVideoOffer(name: string | null | undefined): boolean {
+  return name === OFFER_IMGVID_TEMPLATE;
+}
+
 export function isOfferTemplate(name: string | null | undefined): boolean {
-  return OFFER_TEMPLATE_RE.test(name ?? "");
+  return OFFER_TEMPLATE_RE.test(name ?? "") || isImageVideoOffer(name);
 }
 
 export function offerTemplateName(kind: OfferKind, paragraphs: number): string {
+  if (kind === "imgvid") return OFFER_IMGVID_TEMPLATE;
   return `zeinz_offer_${kind}_${paragraphs}`;
 }
 
 /** The kind (video / image) of an offer template, or null. */
 export function offerTemplateKind(name: string | null | undefined): OfferKind | null {
+  if (isImageVideoOffer(name)) return "imgvid";
   const m = OFFER_TEMPLATE_RE.exec(name ?? "");
   return m ? (m[1] as OfferKind) : null;
 }
@@ -71,10 +84,25 @@ export function offerParams(paragraphs: string[]): ParamSpec[] {
   return paragraphs.map((value) => ({ kind: "text", value }));
 }
 
+/** 146: the variables of an offer template: imgvid = [price, the whole text in one paragraph]. */
+export function offerTemplateParams(kind: OfferKind, paragraphs: string[], price: number | null, language: "ar" | "fr"): ParamSpec[] {
+  if (kind !== "imgvid") return offerParams(paragraphs);
+  return [
+    { kind: "text", value: price ? offerPriceText(price, language) : "" },
+    { kind: "text", value: paragraphs.join(" ").trim() },
+  ];
+}
+
 /** Why the offer text cannot be sent, or null. Messages are shown to the admin (Arabic). */
-export function offerTextIssue(text: string, price: number | null, language: "ar" | "fr"): string | null {
+export function offerTextIssue(text: string, price: number | null, language: "ar" | "fr", kind: OfferKind = "video"): string | null {
   const label = language === "fr" ? "النص الفرنسي" : "نص العرض";
   if (!text.trim()) return `اكتب ${label}.`;
+  if (kind === "imgvid") {
+    // The price is the template's first line; the text is one short paragraph.
+    const joined = offerParagraphs(text, price, language).join(" ");
+    if (joined.length > OFFER_IMGVID_MAX_LENGTH) return `${label}: ${OFFER_IMGVID_MAX_LENGTH} حرف على الأكثر (نص مختصر، السعر والدفع عند الاستلام في أول القالب).`;
+    return null;
+  }
   if (!OFFER_PRICE_TOKENS.some((tok) => text.includes(tok))) {
     return `اكتب ${language === "fr" ? "[prix]" : "[السعر]"} في ${label} حيث تريد أن يظهر السعر، حتى يطابق السعر في الرسالة سعر الطلب.`;
   }
@@ -103,6 +131,8 @@ const norm = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, " ").tr
 export const STOP_BUTTON_TEXTS = ["إيقاف العروض"];
 export const ORDER_BUTTON_TEXTS = ["اطلب الآن", "Commander"];
 export const DECLINE_BUTTON_TEXTS = ["لست مهتمًا", "لست مهتماً", "Pas intéressé"];
+/** 146 */
+export const VIDEO_BUTTON_TEXTS = ["شاهد الفيديو", "Voir la vidéo"];
 
 function quickReplyIndex(t: Pick<WaTemplateInfo, "buttons">, texts: string[]): number | null {
   const i = t.buttons.findIndex((b) => b.type.toUpperCase() === "QUICK_REPLY" && texts.includes(norm(b.text)));
@@ -127,6 +157,11 @@ export function declineButtonIndex(t: Pick<WaTemplateInfo, "buttons">): number |
   return quickReplyIndex(t, DECLINE_BUTTON_TEXTS);
 }
 
+/** 146: «شاهد الفيديو» / «Voir la vidéo». */
+export function videoButtonIndex(t: Pick<WaTemplateInfo, "buttons">): number | null {
+  return quickReplyIndex(t, VIDEO_BUTTON_TEXTS);
+}
+
 /** Default variables: {{1}} is the customer's name (as in our templates), the rest empty text. */
 export function defaultParams(t: Pick<WaTemplateInfo, "bodyParamCount">): ParamSpec[] {
   return Array.from({ length: t.bodyParamCount }, (_, i) => (i === 0 ? { kind: "customer_name" } : { kind: "text", value: "" }));
@@ -142,7 +177,7 @@ export function renderTemplateBody(body: string | null, params: ParamSpec[], cus
   });
 }
 
-export type HeaderMedia = { imageUrl?: string | null; videoUrl?: string | null };
+export type HeaderMedia = { imageUrl?: string | null; videoUrl?: string | null; /** 146: imgvid offer */ followupVideoUrl?: string | null };
 
 /** Why this campaign cannot be sent, or null when it can. Messages are shown to the admin (Arabic). */
 export function campaignTemplateIssue(
@@ -155,6 +190,10 @@ export function campaignTemplateIssue(
   if (!isCampaignTemplate(t)) return "هذا القالب ليس قالباً تسويقياً معتمداً.";
   if (params.length !== t.bodyParamCount) return "عدد المتغيرات لا يطابق القالب.";
   const maxLength = isOfferTemplate(t.name) ? OFFER_MAX_PARAGRAPH_LENGTH : MAX_PARAM_LENGTH;
+  if (isImageVideoOffer(t.name) && (!media.followupVideoUrl || !/^https:\/\/\S+$/.test(media.followupVideoUrl))) {
+    return "ارفع فيديو الحملة الذي يُرسل عند الضغط على «شاهد الفيديو».";
+  }
+  if (isImageVideoOffer(t.name) && videoButtonIndex(t) === null) return "زر «شاهد الفيديو» غير موجود في هذا القالب.";
   for (const [i, p] of params.entries()) {
     if (p.kind === "text") {
       const v = p.value.trim();

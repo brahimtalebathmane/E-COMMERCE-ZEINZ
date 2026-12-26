@@ -231,7 +231,7 @@ export type Payload =
   /** The customer answers «هل تريد إلغاء طلبك؟» (section 5). */
   | { kind: "cancel"; orderId: string; confirm: boolean }
   /** 141: «اطلب الآن» (yes) / «لست مهتمًا» (no) under a promo campaign template; the id is the campaign recipient. */
-  | { kind: "promo"; recipientId: string; answer: "yes" | "no" };
+  | { kind: "promo"; recipientId: string; answer: "yes" | "no" | "video" };
 
 /** 141: payload of the stop-promotions buttons (templates and «إيقاف كل العروض»); wa_ingest_message sets marketing_opt_out on it. */
 export const STOP_PROMO_PAYLOAD = "ZEINZ_STOP_PROMO";
@@ -299,7 +299,7 @@ export function parsePayload(raw: string | null | undefined): Payload | null {
   }
   if (kind === "fb" && UUID.test(a ?? "") && (b === "ok" || b === "problem") && parts.length === 4) return { kind: "feedback", orderId: a, satisfied: b === "ok" };
   if (kind === "cx" && UUID.test(a ?? "") && (b === "yes" || b === "no") && parts.length === 4) return { kind: "cancel", orderId: a, confirm: b === "yes" };
-  if (kind === "promo" && UUID.test(a ?? "") && (b === "yes" || b === "no") && parts.length === 4) return { kind: "promo", recipientId: a, answer: b };
+  if (kind === "promo" && UUID.test(a ?? "") && (b === "yes" || b === "no" || b === "video") && parts.length === 4) return { kind: "promo", recipientId: a, answer: b };
   if (kind === "ag") {
     if (parts.length === 3 && a === "mine") return { kind: "agent_mine" };
     if (parts.length === 4 && a === "mine" && /^[0-9]{1,3}$/.test(b ?? "")) return { kind: "agent_mine", page: Number(b) };
