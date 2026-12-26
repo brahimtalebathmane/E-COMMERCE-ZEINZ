@@ -35,7 +35,7 @@ import {
 } from "@/lib/whatsapp/campaign-template";
 import type { WaTemplateInfo } from "@/lib/whatsapp/wa-send-client";
 import { effectiveDailyCap } from "@/lib/whatsapp/marketing-limits";
-import type { AudienceType, CampaignRow, CampaignStatus, MarketingData, RecipientRow } from "./data";
+import type { AudienceType, CampaignRow, CampaignStatus, MarketingData, RecipientRow, TeamNumber } from "./data";
 import type { ContactsAudienceCounts, PrevResponse, PromoProductInfo, RecipientListRow, RecipientStatus, SendPreview } from "./actions";
 import {
   campaignSendPreviewAction,
@@ -54,6 +54,7 @@ import {
   saveMarketingSettingsAction,
   searchCustomersAction,
   sendCampaignAction,
+  testSendCampaignAction,
 } from "./actions";
 
 export type MarketingPrefill = {
@@ -1267,6 +1268,7 @@ export function MarketingView({ data, prefill = null }: { data: MarketingData; p
                 onPause={() => void runCampaignAction(c.id, pauseCampaignAction)}
                 onResume={() => void runCampaignAction(c.id, resumeCampaignAction)}
                 onDelete={() => void runCampaignAction(c.id, deleteDraftCampaignAction)}
+                teamNumbers={data.teamNumbers}
                 onFollowUp={() => {
                   setAudienceType("all_contacts");
                   setPrevCampaignId(c.id);
@@ -1279,7 +1281,15 @@ export function MarketingView({ data, prefill = null }: { data: MarketingData; p
         )}
       </AdminCard>
 
-      {confirm ? <SendConfirm state={confirm} onCancel={() => setConfirm(null)} onConfirm={() => void onConfirmSend()} /> : null}
+      {confirm ? (
+        <SendConfirm
+          state={confirm}
+          teamNumbers={data.teamNumbers}
+          frEnabled={data.campaigns.find((c) => c.id === confirm.campaignId)?.frEnabled ?? false}
+          onCancel={() => setConfirm(null)}
+          onConfirm={() => void onConfirmSend()}
+        />
+      ) : null}
 
       {activeCampaign ? (
         <RecipientsDrawer
@@ -1306,6 +1316,7 @@ function CampaignItem({
   onResume,
   onDelete,
   onFollowUp,
+  teamNumbers,
 }: {
   c: CampaignRow;
   cap: number;
@@ -1316,7 +1327,9 @@ function CampaignItem({
   onResume: () => void;
   onDelete: () => void;
   onFollowUp: () => void;
+  teamNumbers: TeamNumber[];
 }) {
+  const [testOpen, setTestOpen] = useState(false);
   const done = c.sentCount + c.failedCount + c.skippedCount;
   const left = Math.max(0, c.totalRecipients - done);
   const progress = c.totalRecipients > 0 ? Math.min(100, Math.round((100 * done) / c.totalRecipients)) : 0;
@@ -1396,8 +1409,63 @@ function CampaignItem({
             حملة متابعة
           </AdminButton>
         ) : null}
+        {c.channel === "template" ? (
+          <AdminButton variant="sm-ghost" onClick={() => setTestOpen((v) => !v)}>
+            إرسال تجريبي
+          </AdminButton>
+        ) : null}
       </div>
+      {testOpen ? <TestSendPanel campaignId={c.id} teamNumbers={teamNumbers} frEnabled={c.frEnabled} /> : null}
     </li>
+  );
+}
+
+/**
+ * 145: «إرسال تجريبي» — the campaign's message to one team number, as a customer would get it.
+ * It counts in no statistic and is not held by the 7-day rule or the daily cap.
+ */
+function TestSendPanel({ campaignId, teamNumbers, frEnabled }: { campaignId: string; teamNumbers: TeamNumber[]; frEnabled: boolean }) {
+  const [phone, setPhone] = useState(teamNumbers[0]?.phone ?? "");
+  const [language, setLanguage] = useState<"ar" | "fr">("ar");
+  const [sending, setSending] = useState(false);
+  if (teamNumbers.length === 0) {
+    return <p className="text-xs text-muted">لا يوجد رقم مسجّل للفريق، فلا يمكن الإرسال التجريبي.</p>;
+  }
+  async function send() {
+    setSending(true);
+    try {
+      const r = await testSendCampaignAction(campaignId, phone, language);
+      if (r.ok) toast.success("أُرسلت الرسالة التجريبية.");
+      else toast.error(r.error);
+    } finally {
+      setSending(false);
+    }
+  }
+  return (
+    <div className="space-y-2 rounded-xl bg-fill p-3">
+      <p className="text-xs font-semibold text-ink">إرسال تجريبي لرقم من الفريق</p>
+      <div className="grid gap-2 sm:grid-cols-[1fr_auto_auto]">
+        <AdminSelect value={phone} onChange={(e) => setPhone(e.target.value)}>
+          {teamNumbers.map((t) => (
+            <option key={t.phone} value={t.phone}>
+              {t.label ? `${t.label} · ` : ""}+{t.phone}
+            </option>
+          ))}
+        </AdminSelect>
+        {frEnabled ? (
+          <AdminSelect value={language} onChange={(e) => setLanguage(e.target.value as "ar" | "fr")}>
+            <option value="ar">العربية</option>
+            <option value="fr">الفرنسية</option>
+          </AdminSelect>
+        ) : null}
+        <AdminButton variant="sm-ghost" disabled={sending || !phone} onClick={() => void send()}>
+          {sending ? "جارٍ الإرسال…" : "إرسال"}
+        </AdminButton>
+      </div>
+      <p className="text-[11px] text-muted">
+        لا يُحسب في نتائج الحملة، ولا يخضع لقاعدة الأيام السبعة ولا للحد اليومي، ولا يمنح أحداً سعر العرض. ضغط الأزرار فيه لا يُسجَّل للحملة.
+      </p>
+    </div>
   );
 }
 
@@ -1410,7 +1478,19 @@ function Stat({ label, value, tone = "" }: { label: string; value: string; tone?
   );
 }
 
-function SendConfirm({ state, onCancel, onConfirm }: { state: ConfirmState; onCancel: () => void; onConfirm: () => void }) {
+function SendConfirm({
+  state,
+  teamNumbers,
+  frEnabled,
+  onCancel,
+  onConfirm,
+}: {
+  state: ConfirmState;
+  teamNumbers: TeamNumber[];
+  frEnabled: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
   const p = state.preview;
   return (
     <div className="admin-shell fixed inset-0 z-[100] flex items-end justify-center p-0 sm:items-center sm:p-4" dir="rtl" lang="ar">
@@ -1442,6 +1522,7 @@ function SendConfirm({ state, onCancel, onConfirm }: { state: ConfirmState; onCa
             ) : null}
           </div>
         ) : null}
+        <TestSendPanel campaignId={state.campaignId} teamNumbers={teamNumbers} frEnabled={frEnabled} />
         <div className="flex gap-2">
           <AdminButton disabled={!p || state.loading || p.recipients === 0} onClick={onConfirm}>
             {state.loading && p ? a.marketing.sending : `إرسال إلى ${p ? NUM.format(p.recipients) : "…"}`}

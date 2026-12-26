@@ -13,6 +13,8 @@ export type WaTemplate = {
   language: string;
   bodyParams: string[];
   headerImageUrl?: string | null;
+  /** 141: video header (wa-send accepts it since 141). */
+  headerVideoUrl?: string | null;
   quickReplyPayloads?: string[];
 };
 
@@ -94,6 +96,8 @@ export async function sendWhatsApp(request: {
   text?: string | null;
   template?: WaTemplate | null;
   ref?: string | null;
+  /** 145: the full text the inbox shows for a template (else wa-send builds a preview). */
+  templateText?: string | null;
 }): Promise<WaSendResult> {
   const { result } = await callWaSend<{ result: WaSendResult }>({ action: "send", ...request });
   return result;

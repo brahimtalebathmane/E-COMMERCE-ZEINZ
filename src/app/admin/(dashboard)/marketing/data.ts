@@ -55,7 +55,12 @@ export type MarketingSettings = {
 
 export type ProductOption = { id: string; nameAr: string; price: number | null; botEnabled: boolean; hasUsageVideo: boolean };
 
+/** 145: a team number a campaign test can go to. */
+export type TeamNumber = { phone: string; label: string };
+
 export type MarketingData = {
+  /** 145 */
+  teamNumbers: TeamNumber[];
   campaigns: CampaignRow[];
   products: ProductOption[];
   settings: MarketingSettings;
@@ -120,7 +125,7 @@ export async function loadMarketingData(
   countryId: string,
   isOwner = false,
 ): Promise<LoadMarketingResult> {
-  const [campaignsRes, productsRes, settings] = await Promise.all([
+  const [campaignsRes, productsRes, settings, teamNumbers] = await Promise.all([
     cookieClient
       .from("marketing_campaigns")
       .select(
@@ -135,6 +140,7 @@ export async function loadMarketingData(
       .is("deleted_at", null)
       .order("name_ar"),
     loadMarketingSettings(),
+    loadTeamNumbers(),
   ]);
 
   if (campaignsRes.error) return { ok: false, error: campaignsRes.error.message };
@@ -188,8 +194,18 @@ export async function loadMarketingData(
       }),
       settings,
       isOwner,
+      teamNumbers,
     },
   };
+}
+
+/** 145: the team's own numbers (marketing_team_numbers); empty when the read fails. */
+export async function loadTeamNumbers(): Promise<TeamNumber[]> {
+  const { data, error } = await createServiceClient().rpc("marketing_team_numbers");
+  if (error || !Array.isArray(data)) return [];
+  return (data as Array<{ phone?: unknown; label?: unknown }>)
+    .filter((r) => typeof r.phone === "string" && r.phone)
+    .map((r) => ({ phone: String(r.phone), label: typeof r.label === "string" ? r.label : "" }));
 }
 
 export type RecipientRow = {

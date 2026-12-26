@@ -25,10 +25,12 @@ import {
   type ParamSpec,
 } from "@/lib/whatsapp/campaign-template";
 import { checkUsageVideoCodec, checkUsageVideoFile } from "@/lib/automation/usage-video";
-import { listApprovedTemplates, type WaTemplateInfo } from "@/lib/whatsapp/wa-send-client";
+import { listApprovedTemplates, sendWhatsApp, type WaTemplateInfo } from "@/lib/whatsapp/wa-send-client";
+import { NAME_FALLBACK_AR } from "@/lib/whatsapp/templates";
 import { effectiveDailyCap, tierLimit } from "@/lib/whatsapp/marketing-limits";
 import {
   loadMarketingSettings,
+  loadTeamNumbers,
   ORDER_AUDIENCE_STATUSES,
   resolveAudience,
   resolveOrdersAudience,
@@ -888,5 +890,81 @@ export async function listCampaignRecipientsAction(campaignId: string): Promise<
     };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : "Failed to load recipients." };
+  }
+}
+
+/*
+ * 145: «إرسال تجريبي». The campaign's message, as a recipient would get it, to ONE of the
+ * team's own numbers (marketing_team_numbers), never to a customer. No campaign recipient
+ * is written: it counts in no statistic, the 7-day rule and the daily cap do not hold it,
+ * and it gives no offer price (marketing_offer_prices reads recipients only). The buttons
+ * go without their campaign payloads, so a tap there records no answer for the campaign.
+ */
+const TEST_NAME_FR = "Cher client";
+
+function testParams(specs: unknown, language: "ar" | "fr"): string[] {
+  if (!Array.isArray(specs)) return [];
+  return specs.map((spec) => {
+    if (spec && typeof spec === "object" && (spec as { kind?: unknown }).kind === "customer_name") {
+      return language === "fr" ? TEST_NAME_FR : NAME_FALLBACK_AR;
+    }
+    const value = spec && typeof spec === "object" ? (spec as { value?: unknown }).value : null;
+    return typeof value === "string" && value.trim() ? value.trim() : "-";
+  });
+}
+
+export async function testSendCampaignAction(
+  campaignId: string,
+  phone: string,
+  language: "ar" | "fr" = "ar",
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    await assertPermission(PERMISSIONS.marketing_messages);
+    if (!UUID.test(campaignId)) return { ok: false, error: "حملة غير صالحة." };
+    const team = await loadTeamNumbers();
+    const to = team.find((t) => t.phone === String(phone ?? "").replace(/\D/g, ""));
+    if (!to) return { ok: false, error: "الإرسال التجريبي لأرقام الفريق المسجلة فقط." };
+
+    const { data: c, error } = await createServiceClient()
+      .from("marketing_campaigns")
+      .select("id, channel, country_id, template_name, template_language, template_params, template_language_fr, template_params_fr, template_text_ar, template_text_fr, header_image_url, header_video_url")
+      .eq("id", campaignId)
+      .maybeSingle();
+    if (error || !c) return { ok: false, error: error?.message || "الحملة غير موجودة." };
+    if (c.channel !== "template" || !c.template_name) return { ok: false, error: OLD_CAMPAIGN_ERROR };
+    const { selectedCountryId } = await getCountryScope();
+    if (c.country_id !== selectedCountryId) return { ok: false, error: "هذه الحملة تابعة لدولة أخرى." };
+
+    const fr = language === "fr" && Boolean(c.template_language_fr);
+    if (language === "fr" && !fr) return { ok: false, error: "لا توجد نسخة فرنسية لهذه الحملة." };
+    const templateLanguage = fr ? String(c.template_language_fr) : String(c.template_language);
+    const approved = await listApprovedTemplates();
+    if (!approved.some((t) => t.name === c.template_name && t.language === templateLanguage && isCampaignTemplate(t))) {
+      return { ok: false, error: "قالب هذه الحملة لم يعد معتمداً من Meta." };
+    }
+    const bodyParams = testParams(fr ? c.template_params_fr ?? c.template_params : c.template_params, fr ? "fr" : "ar");
+    const body = String((fr ? c.template_text_fr : c.template_text_ar) ?? "").trim();
+    const text = body ? body.replace(/\{\{\s*(\d+)\s*\}\}/g, (m, n: string) => bodyParams[Number(n) - 1] ?? m) : null;
+
+    const result = await sendWhatsApp({
+      purpose: "campaign",
+      to: { phone: to.phone },
+      template: {
+        name: String(c.template_name),
+        language: templateLanguage,
+        bodyParams,
+        headerImageUrl: c.header_image_url ?? null,
+        headerVideoUrl: c.header_video_url ?? null,
+        quickReplyPayloads: [],
+      },
+      ref: `campaign-test:${campaignId}`,
+      templateText: text ? `🧪 إرسال تجريبي\n\n${text}` : null,
+    });
+    if (result.ok) return { ok: true };
+    if (result.skipped === "opted_out") return { ok: false, error: "هذا الرقم أوقف العروض، فلا تصله رسائل تسويقية." };
+    if (result.skipped) return { ok: false, error: `لم يُرسل (${result.skipped}).` };
+    return { ok: false, error: `رفض واتساب الرسالة${result.errorCode ? ` (${result.errorCode})` : ""}: ${result.errorMessage}` };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : "تعذّر الإرسال التجريبي." };
   }
 }
