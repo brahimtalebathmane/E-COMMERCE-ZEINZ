@@ -4,6 +4,7 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { ensureFreshAdSpend, GAP_BACKFILL_WINDOW_DAYS } from "@/lib/analytics/ad-spend-sync";
 import { computeUnattributedDaily, type UnattributedDay } from "@/lib/analytics/unattributed-spend";
 import { fetchAllRows } from "@/lib/supabase/fetch-all";
+import { toProfitExtraLines } from "@/lib/analytics/order-profit-lines";
 import {
   buildProductProfitRows,
   sumProfitTotals,
@@ -126,13 +127,14 @@ export async function loadAnalyticsData(
       delivery_cost: number | null;
       quantity: number | null;
       unit_cost_price: number | null;
+      upsell_items: unknown;
       id: string;
     }>(
       () =>
         cookieClient
           .from("orders")
           .select(
-            "id, product_id, total_price, status, ordered_at, delivery_cost, quantity, unit_cost_price",
+            "id, product_id, total_price, status, ordered_at, delivery_cost, quantity, unit_cost_price, upsell_items",
           )
           .in("product_id", ownedProductIdList)
           // Explicit, not left to RLS: orders_select_admin (042) doesn't hide
@@ -205,6 +207,8 @@ export async function loadAnalyticsData(
     delivery_cost: o.delivery_cost == null ? null : Number(o.delivery_cost),
     quantity: o.quantity == null ? 1 : Number(o.quantity),
     unit_cost_price: o.unit_cost_price == null ? null : Number(o.unit_cost_price),
+    // 140: the other products of the order (each counted for its own product).
+    upsell_items: toProfitExtraLines(o.upsell_items),
   }));
 
   const rows = buildProductProfitRows({ orders, products: productMetaMap, adSpendDaily });

@@ -7,6 +7,7 @@ import {
   resolveMetaProductDisplayName,
 } from "@/lib/meta-product-custom-data";
 import { resolveLeadEventId } from "@/lib/meta-lead-event-id";
+import { withOrderLinesContents, type MetaOrderCustomData } from "@/lib/meta/order-contents";
 import {
   logMetaEventOutcomeFireAndForget,
   mapDispatchEventTypeToLog,
@@ -345,7 +346,7 @@ function orderCustomerSessionContext(order: Record<string, unknown>): {
 
 /** Every order column the dispatcher and the dataset resend read. */
 export const ORDER_DISPATCH_SELECT =
-  "id, product_id, status, customer_name, phone, total_price, currency, quantity, source, manual_sale_channel, meta_event_id, meta_event_source_url, meta_fbp, meta_fbc, meta_ctwa_clid, meta_client_ip_address, meta_client_user_agent, meta_lead_sent, meta_purchase_sent, meta_purchase_dataset_sent, meta_cancel_sent, ordered_at, created_at, shipped_at, deleted_at";
+  "id, product_id, status, customer_name, phone, total_price, currency, quantity, unit_price, upsell_items, source, manual_sale_channel, meta_event_id, meta_event_source_url, meta_fbp, meta_fbc, meta_ctwa_clid, meta_client_ip_address, meta_client_user_agent, meta_lead_sent, meta_purchase_sent, meta_purchase_dataset_sent, meta_cancel_sent, ordered_at, created_at, shipped_at, deleted_at";
 
 /**
  * Everything a CAPI event for an order needs that does not depend on WHERE it
@@ -358,7 +359,8 @@ export type OrderEventPayload = {
   eventName: "Lead" | "Purchase" | "CancelledLead";
   storedSourceUrl: string | null;
   headers: Headers | null;
-  customData: NonNullable<ReturnType<typeof buildMetaOrderValueCustomData>>;
+  /** One product: exactly buildMetaOrderValueCustomData. Several: every product (140). */
+  customData: MetaOrderCustomData;
   session: ReturnType<typeof orderCustomerSessionContext>;
   countryIsoCode: string | null;
 };
@@ -444,7 +446,7 @@ export async function prepareOrderEventPayload(
     (order.currency as string) ?? "MRU",
   );
 
-  const customData = buildMetaOrderValueCustomData({
+  const mainCustomData = buildMetaOrderValueCustomData({
     ...orderMoney,
     productId: order.product_id as string,
     productName: productCustomData.content_name,
@@ -452,13 +454,20 @@ export async function prepareOrderEventPayload(
   });
 
   if (
-    !customData ||
-    !Array.isArray(customData.content_ids) ||
-    customData.content_ids.length === 0
+    !mainCustomData ||
+    !Array.isArray(mainCustomData.content_ids) ||
+    mainCustomData.content_ids.length === 0
   ) {
     console.warn("[meta] CAPI skipped: missing content_ids in payload", { orderId, eventType });
     return { ok: false, reason: "missing_content_ids" };
   }
+
+  // 140: the other products of the order (value stays the order total).
+  const customData: MetaOrderCustomData = withOrderLinesContents(
+    mainCustomData,
+    order,
+    (order.currency as string) ?? "MRU",
+  );
 
   const session = orderCustomerSessionContext(order);
   if (session.missingStoredSession) {

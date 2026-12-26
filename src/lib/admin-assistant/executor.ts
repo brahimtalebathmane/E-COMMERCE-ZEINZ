@@ -512,7 +512,7 @@ async function getOrder(ctx: AdminToolContext, args: ToolResult): Promise<ToolRe
   const { data, error } = await ctx.supabase
     .from("orders")
     .select(
-      "id, customer_name, phone, total_price, currency, quantity, status, source, manual_sale_channel, ordered_at, created_at, delivery_cost, note, product_id, products!inner(country_id)",
+      "id, customer_name, phone, total_price, currency, quantity, unit_price, upsell_items, status, source, manual_sale_channel, ordered_at, created_at, delivery_cost, note, product_id, products!inner(country_id)",
     )
     .eq("id", orderId)
     .eq("products.country_id", ctx.countryId)

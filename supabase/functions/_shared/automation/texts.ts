@@ -17,6 +17,10 @@ export function langOf(language: string | null | undefined): Lang {
 export type CustomerTexts = {
   currency: string;
   summaryHeading: string;
+  /** 140: the summary sent again after a product was added to the order. */
+  summaryUpdated: string;
+  /** 140: last line of the updated summary of a confirmed order (no buttons: it stays confirmed). */
+  updateConfirmed: string;
   reminder1: string;
   reminder2: string;
   pressConfirm: string;
@@ -92,6 +96,8 @@ export const TEXTS: Record<Lang, CustomerTexts> = {
   ar: {
     currency: "أوقية",
     summaryHeading: "*ملخص طلبك* 📝",
+    summaryUpdated: "*ملخص طلبك بعد الإضافة* 📝",
+    updateConfirmed: "طلبك ما زال مؤكداً ✅ سيتصل بك المندوب قبل الوصول 📞",
     reminder1: "⏰ *تذكير:* طلبك ينتظر تأكيدك",
     reminder2: "⏰ *تذكير أخير:* طلبك ما زال ينتظر تأكيدك",
     pressConfirm: "اضغط *تأكيد الطلب* ليصلك المندوب",
@@ -160,6 +166,8 @@ export const TEXTS: Record<Lang, CustomerTexts> = {
   fr: {
     currency: "MRU",
     summaryHeading: "*Récapitulatif de votre commande* 📝",
+    summaryUpdated: "*Votre commande après l'ajout* 📝",
+    updateConfirmed: "Votre commande reste confirmée ✅ Le livreur vous appellera avant d'arriver 📞",
     reminder1: "⏰ *Rappel :* votre commande attend votre confirmation",
     reminder2: "⏰ *Dernier rappel :* votre commande attend toujours votre confirmation",
     pressConfirm: "Appuyez sur *Confirmer* pour recevoir le livreur",

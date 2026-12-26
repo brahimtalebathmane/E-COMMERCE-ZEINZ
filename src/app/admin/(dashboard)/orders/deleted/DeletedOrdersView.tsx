@@ -22,6 +22,7 @@ import {
   orderStatusHue,
 } from "@/components/admin/ui";
 import type { DeletedOrderRow } from "./types";
+import { extraLinesCount, linesLabel } from "@/lib/orders/order-lines";
 
 const DATE_FORMATTER = new Intl.DateTimeFormat("ar", {
   timeZone: "Africa/Nouakchott",
@@ -39,7 +40,7 @@ function productName(row: DeletedOrderRow): string {
   // item 3) — say so plainly rather than the generic "—" used elsewhere,
   // since this specific case is exactly what would otherwise look like a
   // silent data-loading bug.
-  return name ?? a.deletedOrders.productDeleted;
+  return linesLabel(name ?? a.deletedOrders.productDeleted, extraLinesCount(row.upsell_items));
 }
 
 export function DeletedOrdersView({

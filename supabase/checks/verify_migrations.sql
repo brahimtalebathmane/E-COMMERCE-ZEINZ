@@ -716,7 +716,23 @@ with c(num, file, kind, obj, detail, extra) as (values
   -- 139
   ('139','139_meta_purchase_on_delivery.sql','function','orders_enqueue_meta_purchase',null,null),
   ('139','139_meta_purchase_on_delivery.sql','trigger','trg_orders_zz_meta_purchase_on_delivery',null,null),
-  ('139','139_meta_purchase_on_delivery.sql','fn_body','orders_enqueue_meta_purchase',null,'%meta_purchase:%')
+  ('139','139_meta_purchase_on_delivery.sql','fn_body','orders_enqueue_meta_purchase',null,'%meta_purchase:%'),
+  -- 140
+  ('140','140_order_multi_items.sql','table','order_lines_settings',null,null),
+  ('140','140_order_multi_items.sql','table','order_item_requests',null,null),
+  ('140','140_order_multi_items.sql','table','migration_function_backups',null,null),
+  ('140','140_order_multi_items.sql','function','order_lines',null,null),
+  ('140','140_order_multi_items.sql','function','order_add_item',null,null),
+  ('140','140_order_multi_items.sql','function','order_set_price_core',null,null),
+  ('140','140_order_multi_items.sql','function','order_clean_items',null,null),
+  ('140','140_order_multi_items.sql','function','order_extra_cost',null,null),
+  ('140','140_order_multi_items.sql','function','automation_usage_videos_order',null,null),
+  ('140','140_order_multi_items.sql','anon_no_exec','public.order_add_item(uuid,uuid,integer,numeric,text,text,uuid)',null,null),
+  ('140','140_order_multi_items.sql','fn_body','sync_order_stock',null,'%extra_lines_stock_from%'),
+  ('140','140_order_multi_items.sql','fn_body','order_admin_edit',null,'%order_clean_items%'),
+  ('140','140_order_multi_items.sql','fn_body','automation_order_brief',null,'%order_lines%'),
+  ('140','140_order_multi_items.sql','fn_body','admin_orders_filtered',null,'%upsell_items%'),
+  ('140','140_order_multi_items.sql','fn_body','automation_daily_report_v2',null,'%extra_cost%')
 ),
 notes(file, note) as (values
   ('004_product_whatsapp_e164.sql', 'Was deleted from the repo; restored from git 2026-10-06.'),

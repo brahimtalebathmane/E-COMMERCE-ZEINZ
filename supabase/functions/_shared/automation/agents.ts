@@ -23,6 +23,7 @@ import type { TemplateMessage } from "../provider/types.ts";
 import {
   agentHeader,
   agentLanguages,
+  agentLinesBlock,
   agentMayAct,
   agentSpeaks,
   agentStartWord,
@@ -46,6 +47,7 @@ import {
   parsePayload,
   paymentChoices,
   postponeAt,
+  productLabel,
   STATUS_ROWS,
   type AgentOrder,
   type AutomationSettings,
@@ -255,7 +257,7 @@ export async function resendOrder(input: ResendInput, settings: AutomationSettin
     if (previousAgent) {
       const r = await say(
         previousAgent,
-        `سُحب الطلب ${orderCode(o)}: ${o.product_name}، ${o.customer_name?.trim() || "—"}، ${o.delivery_area?.trim() || "—"}`,
+        `سُحب الطلب ${orderCode(o)}: ${productLabel(o)}، ${o.customer_name?.trim() || "—"}، ${o.delivery_area?.trim() || "—"}`,
         settings,
         deps,
         { purpose: "agent_withdrawn" },
@@ -385,7 +387,7 @@ export async function runPostponedDue(settings: AutomationSettings, deps: AgentD
     const r = await sendDetails(agent, o, settings, deps, "⏰ *موعد الطلب المؤجل*", {
       name: TEMPLATES.agentPostponedDue,
       language: "ar",
-      bodyParams: [o.product_name, o.delivery_area ?? "—"],
+      bodyParams: [productLabel(o), o.delivery_area ?? "—"],
     });
     if (r.ok) agents += 1;
     else await alertTeam(d.id, "تعذّر تذكير المندوب بطلب مؤجل حان موعده", deps, null, "postponed_due");
@@ -436,7 +438,11 @@ async function sendMine(agent: Agent, settings: AutomationSettings, deps: AgentD
   // The list's body is capped by WhatsApp (1024): lines that do not fit are cut, the rows still list every order of the page.
   const lines = [title];
   for (const x of list) {
-    const line = `• ${agentHeader(x)} — ${state(x)}`;
+    // 140: an order of several products shows each with its quantity, and the amount to collect.
+    const many = agentLinesBlock(x, false);
+    const line = many.length
+      ? [`• ${agentHeader(x)} — ${state(x)}`, `   ${many.join("، ")}${x.total_price !== undefined && x.total_price !== null ? ` — 💰 ${fmtAmount(Number(x.total_price))} أوقية` : ""}`].join("\n")
+      : `• ${agentHeader(x)} — ${state(x)}`;
     if (Array.from([...lines, line].join("\n")).length > LIMITS.body - 2) {
       lines.push("…");
       break;
@@ -445,7 +451,7 @@ async function sendMine(agent: Agent, settings: AutomationSettings, deps: AgentD
   }
   const rows: { id: string; title: string; description?: string }[] = list.map((x) => ({
     id: encodePayload({ kind: "agent", orderId: x.id, action: "status" }),
-    title: Array.from(`${x.short_code ? `#${x.short_code}` : `#${x.id.slice(0, 6).toUpperCase()}`} ${x.product_name}`).slice(0, 24).join(""),
+    title: Array.from(`${x.short_code ? `#${x.short_code}` : `#${x.id.slice(0, 6).toUpperCase()}`} ${productLabel(x)}`).slice(0, 24).join(""),
     description: Array.from(`${x.customer_name ?? ""} — ${x.delivery_area ?? ""}`).slice(0, 72).join(""),
   }));
   if (paged) rows.push({ id: encodePayload({ kind: "agent_mine", page: (at + 1) % pages }), title: "المزيد…" });
@@ -802,7 +808,7 @@ async function noAnswer(agent: Agent, o: AgentOrder, settings: AutomationSetting
         text: withInteriorNotice(customerTexts(langOf(c?.language)).agentCalling, o, langOf(c?.language)),
         purpose: "agent_calling",
         externalId: `calling-${o.id}-${attempts}`,
-        template: { name: TEMPLATES.customerAgentCalling, language: "ar", bodyParams: [o.product_name] },
+        template: { name: TEMPLATES.customerAgentCalling, language: "ar", bodyParams: [productLabel(o)] },
         extraRaw: { order_id: o.id },
       },
       settings,
@@ -845,7 +851,7 @@ async function askPayment(agent: Agent, o: AgentOrder, settings: AutomationSetti
     await say(agent, T.failed, settings, deps);
     return "failed";
   }
-  await say(agent, `${agentHeader(o)}\nالمبلغ: *${fmtAmount(o.total_price)} أوقية*\n${text}`, settings, deps, {
+  await say(agent, [agentHeader(o), ...agentLinesBlock(o), `المبلغ: *${fmtAmount(o.total_price)} أوقية*`, text].join("\n"), settings, deps, {
     interactive: paymentChoices(o.id, accounts, page),
   }, o.id);
   return "ask_payment";
@@ -875,9 +881,9 @@ async function collect(agent: Agent, o: AgentOrder, accountId: string, settings:
     return "stale";
   }
   const code = orderCode(o);
-  await say(agent, `تم تسجيل التسليم ✅ ${code}\nالمبلغ: *${fmtAmount(r.amount)} أوقية* — ${r.account}`, settings, deps);
+  await say(agent, [`تم تسجيل التسليم ✅ ${code}`, ...agentLinesBlock(o), `المبلغ: *${fmtAmount(r.amount)} أوقية* — ${r.account}`].join("\n"), settings, deps);
   // Section 9: ✅ delivered.
-  await notifyTeam(o.id, "تم التسليم", `✅ تم تسليم ${code}، ${o.product_name}، ${fmtAmount(r.amount)} أوقية (${r.account})، ${agent.name}`, "delivered", deps, o.wa_conversation_id);
+  await notifyTeam(o.id, "تم التسليم", `✅ تم تسليم ${code}، ${productLabel(o)}، ${fmtAmount(r.amount)} أوقية (${r.account})، ${agent.name}`, "delivered", deps, o.wa_conversation_id);
   return "delivered";
 }
 
@@ -906,8 +912,8 @@ async function shipInterior(agent: Agent, o: AgentOrder, settings: AutomationSet
   if (asked !== "ask_interior_payment") {
     // Nothing to ask (no account, or no wallet payment awaited): the team confirms as before.
     if (asked === "not_awaiting") await say(agent, T.deliveredInterior, settings, deps);
-    await notifyTeam(o.id, "تم التسليم", `✅ تم تسليم ${code}، ${o.product_name}، ${fmtAmount(o.total_price)} أوقية، ${agent.name}`, "delivered", deps, o.wa_conversation_id);
-    await notifyTeam(o.id, "دفع بانتظار التأكيد", `💳 ${code}، ${o.product_name}: سُلّم للمحطة، تأكد من دفع ${fmtAmount(o.total_price)} أوقية في المحفظة`, "wallet_payment", deps, o.wa_conversation_id);
+    await notifyTeam(o.id, "تم التسليم", `✅ تم تسليم ${code}، ${productLabel(o)}، ${fmtAmount(o.total_price)} أوقية، ${agent.name}`, "delivered", deps, o.wa_conversation_id);
+    await notifyTeam(o.id, "دفع بانتظار التأكيد", `💳 ${code}، ${productLabel(o)}: سُلّم للمحطة، تأكد من دفع ${fmtAmount(o.total_price)} أوقية في المحفظة`, "wallet_payment", deps, o.wa_conversation_id);
   }
   return "delivered";
 }
@@ -943,7 +949,7 @@ async function askInteriorPayment(
     await say(agent, T.deliveredInterior, settings, deps);
     return "no_accounts";
   }
-  const r = await say(agent, `${agentHeader(o)}\nالمبلغ: *${fmtAmount(o.total_price)} أوقية*\n${text}`, settings, deps, {
+  const r = await say(agent, [agentHeader(o), ...agentLinesBlock(o), `المبلغ: *${fmtAmount(o.total_price)} أوقية*`, text].join("\n"), settings, deps, {
     purpose,
     interactive: paymentChoices(o.id, accounts, page, true),
   }, o.id);
@@ -970,9 +976,9 @@ async function collectInterior(agent: Agent, o: AgentOrder, accountId: string, s
     return "stale";
   }
   const code = orderCode(o);
-  await say(agent, `تم تسجيل الدفع ✅ ${code} — ${fmtAmount(r.amount)} أوقية — ${r.account}`, settings, deps);
+  await say(agent, [`تم تسجيل الدفع ✅ ${code} — ${fmtAmount(r.amount)} أوقية — ${r.account}`, ...agentLinesBlock(o)].join("\n"), settings, deps);
   // Section 9: ✅ delivered (the station) and paid.
-  await notifyTeam(o.id, "تم التسليم", `✅ تم تسليم ${code} للمحطة ودفع الزبون، ${o.product_name}، ${fmtAmount(r.amount)} أوقية (${r.account})، ${agent.name}`, "delivered", deps, o.wa_conversation_id);
+  await notifyTeam(o.id, "تم التسليم", `✅ تم تسليم ${code} للمحطة ودفع الزبون، ${productLabel(o)}، ${fmtAmount(r.amount)} أوقية (${r.account})، ${agent.name}`, "delivered", deps, o.wa_conversation_id);
   return "interior_paid";
 }
 
@@ -982,7 +988,7 @@ async function interiorNotPaid(agent: Agent, o: AgentOrder, settings: Automation
   const code = orderCode(o);
   await deps.store.interiorPaySchedule?.(o.id, INTERIOR_PAY.everyMinutes, false).catch((e) => deps.log("automation: interior pay schedule failed", { orderId: o.id, error: String(e) }));
   await say(agent, `${code}\n${T.interiorNotPaid}`, settings, deps, {}, o.id);
-  await notifyTeam(o.id, "دفع بانتظار التأكيد", `💳 ${code}، ${o.product_name}: سُلّم للمحطة، الزبون لم يدفع بعد ${fmtAmount(o.total_price)} أوقية (${agent.name})`, "wallet_payment", deps, o.wa_conversation_id);
+  await notifyTeam(o.id, "دفع بانتظار التأكيد", `💳 ${code}، ${productLabel(o)}: سُلّم للمحطة، الزبون لم يدفع بعد ${fmtAmount(o.total_price)} أوقية (${agent.name})`, "wallet_payment", deps, o.wa_conversation_id);
   return "interior_not_paid";
 }
 
@@ -1043,35 +1049,51 @@ export async function notifyAgentCancelled(orderId: string, agentId: string, set
   const code = o.short_code ? `#${o.short_code}` : `#${o.id.slice(0, 6).toUpperCase()}`;
   const session = await deps.store.session?.(agent.id);
   if (session?.order_id === orderId) await deps.store.setSession?.(agent.id, null);
-  const r = await say(agent, `❌ أُلغي الطلب ${code}: ${o.product_name}، ${o.customer_name?.trim() || "—"}، ${o.delivery_area?.trim() || "—"}\nالزبون ألغى الطلب، لا تذهب إليه 🙏`, settings, deps, { purpose: "agent_cancelled" }, orderId);
+  const r = await say(agent, `❌ أُلغي الطلب ${code}: ${productLabel(o)}، ${o.customer_name?.trim() || "—"}، ${o.delivery_area?.trim() || "—"}\nالزبون ألغى الطلب، لا تذهب إليه 🙏`, settings, deps, { purpose: "agent_cancelled" }, orderId);
   return r.ok ? "sent" : r.reason;
 }
 
-/** B → F: the staff changed the price of an order an agent holds. */
 /**
- * 117: the customer accepted an add-on offer (one more piece of the product, or
- * another product) after an agent took the order: he gets the new lines and total.
+ * 117 / 140: the products of an order an agent holds changed — the customer
+ * accepted the add-on offer (kind "upsell"), or asked the bot for another
+ * product (kind "item"): ONE message with every product and the new amount.
  */
-export async function notifyAddOnAccepted(orderId: string, settings: AutomationSettings, deps: AgentDeps): Promise<string> {
+export async function notifyAddOnAccepted(
+  orderId: string,
+  settings: AutomationSettings,
+  deps: AgentDeps,
+  kind: "upsell" | "item" = "upsell",
+): Promise<string> {
   if (!settings.agents_dispatch_enabled) return "off";
   const o = await deps.store.agentOrder?.(orderId);
   if (!o?.delivery_agent_id || !["accepted", "no_answer", "postponed"].includes(o.delivery_state ?? "")) return "no_agent";
   const agent = await agentById(o.delivery_agent_id, deps);
   if (!agent) return "no_agent";
-  const lines = [agentHeader(o), "*تحديث الطلب: أضاف الزبون العرض التكميلي* ✅", `📦 ${o.product_name} × ${o.quantity}`];
-  for (const i of o.upsell_items ?? []) if (i.name_ar) lines.push(`➕ ${i.name_ar} × ${i.quantity ?? 1}`);
+  const heading = kind === "item" ? "*تحديث الطلب: أضاف الزبون منتجاً* ✅" : "*تحديث الطلب: أضاف الزبون العرض التكميلي* ✅";
+  const lines = [agentHeader(o), heading];
+  const many = agentLinesBlock(o);
+  if (many.length) lines.push(...many);
+  else {
+    lines.push(`📦 ${o.product_name} × ${o.quantity}`);
+    for (const i of o.upsell_items ?? []) if (i.name_ar) lines.push(`➕ ${i.name_ar} × ${i.quantity ?? 1}`);
+  }
   lines.push(`💰 ${fmtAmount(Number(o.total_price))} أوقية`);
   const r = await say(agent, lines.join("\n"), settings, deps, { purpose: "agent_price_update" }, o.id);
   return r.ok ? "sent" : r.reason;
 }
 
+/** B → F: the staff changed the price (or, 140, the products) of an order an agent holds: one message. */
 export async function notifyPriceUpdate(orderId: string, settings: AutomationSettings, deps: AgentDeps): Promise<string> {
   if (!settings.agents_dispatch_enabled) return "off";
   const o = await deps.store.agentOrder?.(orderId);
   if (!o?.delivery_agent_id || !["accepted", "no_answer", "postponed"].includes(o.delivery_state ?? "")) return "no_agent";
   const agent = await agentById(o.delivery_agent_id, deps);
   if (!agent) return "no_agent";
-  const r = await say(agent, `تحديث المبلغ: *${fmtAmount(o.total_price)} أوقية*\n📦 ${o.product_name} — ${o.delivery_area ?? ""}`, settings, deps, {
+  const many = agentLinesBlock(o);
+  const text = many.length
+    ? [`تحديث الطلب: *${fmtAmount(o.total_price)} أوقية*`, agentHeader(o), ...many].join("\n")
+    : `تحديث المبلغ: *${fmtAmount(o.total_price)} أوقية*\n📦 ${o.product_name} — ${o.delivery_area ?? ""}`;
+  const r = await say(agent, text, settings, deps, {
     purpose: "agent_price_update",
   });
   return r.ok ? "sent" : r.reason;

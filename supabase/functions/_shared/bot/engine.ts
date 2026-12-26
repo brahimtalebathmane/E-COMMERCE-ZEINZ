@@ -117,6 +117,13 @@ export type EngineAutomation = {
   } | null;
   /** 117: the customer accepted an add-on offer (accept_upsell): tell the agent holding the order. */
   addOnAccepted?: (orderId: string) => Promise<string>;
+  /**
+   * 140: add_to_order changed an open order: the new products' usage videos, then
+   * the updated summary (pending: with the confirmation buttons; confirmed: without).
+   */
+  orderUpdated?: (orderId: string, fallbackText?: string) => Promise<{ ok: boolean; messageId: string | null; reason?: string; error?: string }>;
+  /** 140: add_to_order changed an order an agent accepted: ONE message with every product and the new amount. */
+  itemsAdded?: (orderId: string) => Promise<string>;
 };
 
 export type NegotiationHooks = {
@@ -931,6 +938,8 @@ async function lockedRun(
     },
     noReplyRefusal: () => noReplyRefusal(pending, firstContact, (ctx.orders ?? []).some((o) => o.status !== "cancelled")),
     addOnAccepted: deps.automation?.addOnAccepted,
+    // add_to_order: one request key per customer message and product (a retried run adds nothing twice).
+    requestKeyBase: newest.id,
     extraTool: negotiation ? { name: negotiation.tool.name, run: (input) => negotiation.run(convId, conv.area ?? null, input) } : null,
     extraTools: [
       {
@@ -1026,6 +1035,23 @@ async function lockedRun(
   const fx = tools.effects;
   const toolCalls: ToolCallRecord[] = tools.calls;
   if (firstContact) await addForgottenPhoto(tools, result.reply, ctx.rules, ctx.products);
+  // 140: products added to an open order (not the one created in this reply, whose first summary covers them).
+  const updatedOrder = !fx.orderId && fx.itemsAdded ? fx.itemsAdded.orderId : null;
+  const summaryHooks = auto.confirm_buttons_enabled && autoHere && deps.automation ? deps.automation : null;
+  /** The shop's summary of the order this reply created or changed (null: none to send). */
+  const shopSummary = (fallbackText?: string) => {
+    if (!summaryHooks) return null;
+    if (fx.orderId) return summaryHooks.confirmOrder(fx.orderId, fallbackText);
+    if (updatedOrder && summaryHooks.orderUpdated) return summaryHooks.orderUpdated(updatedOrder, fallbackText);
+    return null;
+  };
+  /** The agent holding a changed order hears it once, whatever happens to the reply. */
+  const tellAgent = async () => {
+    if (!updatedOrder || !deps.automation?.itemsAdded) return;
+    const outcome = await deps.automation.itemsAdded(updatedOrder).catch((e) => `failed: ${errorText(e)}`);
+    deps.log("bot: agent told about the added products", { conversationId: convId, orderId: updatedOrder, outcome });
+  };
+  background.push(tellAgent());
 
   const tellTeam = async () => {
     for (const reason of fx.notices) {
@@ -1064,13 +1090,12 @@ async function lockedRun(
     return { outcome: "no_reply", reason: fx.noReplyReason, runId };
   }
 
-  if ((result.failed || !result.reply) && fx.orderId && auto.confirm_buttons_enabled && autoHere && deps.automation) {
-    // The order is recorded and only the model's own wording was unusable: the
+  const unusableSummary = result.failed || !result.reply ? shopSummary() : null;
+  if (unusableSummary) {
+    // The order is recorded (or changed) and only the model's own wording was unusable: the
     // customer gets the shop's order summary, never the "sorry" text.
     const error = result.error ?? "empty reply";
-    const c = await deps.automation
-      .confirmOrder(fx.orderId)
-      .catch((e) => ({ ok: false, messageId: null, reason: errorText(e), error: errorText(e) }));
+    const c = await unusableSummary.catch((e) => ({ ok: false, messageId: null, reason: errorText(e), error: errorText(e) }));
     stopTyping();
     deps.log("bot: reply unusable after an order, summary sent instead", { conversationId: convId, ok: c.ok, error });
     const sendError = c.ok ? null : (c.error ?? c.reason ?? "send_failed");
@@ -1137,12 +1162,12 @@ async function lockedRun(
   }
 
   let sent: { messageIds: string[]; error: string | null };
-  if (fx.orderId && auto.confirm_buttons_enabled && autoHere && deps.automation) {
+  if (summaryHooks && (fx.orderId || (updatedOrder && summaryHooks.orderUpdated))) {
     // Automation A: the order summary with "تأكيد الطلب ✅" / "تعديل الطلب" replaces the bot's
-    // confirmation text (which goes instead if the buttons cannot be sent).
+    // confirmation text (which goes instead if the buttons cannot be sent). 140: after add_to_order,
+    // the updated summary (a confirmed order: without the buttons).
     const photos = fx.images.length ? await send({ images: fx.images, text: "" }) : { messageIds: [], error: null };
-    const c = await deps.automation
-      .confirmOrder(fx.orderId, result.reply)
+    const c = await (shopSummary(result.reply) ?? Promise.resolve({ ok: false, messageId: null, reason: "no_summary" }))
       .catch((e) => ({ ok: false, messageId: null, reason: errorText(e) }));
     stopTyping();
     if (c.ok) sent = { messageIds: [...photos.messageIds, ...(c.messageId ? [c.messageId] : [])], error: null };
@@ -1368,6 +1393,15 @@ export function conversationProduct(
   return p ? `${names.get(p.id) ?? p.name_ar} (catalog: ${p.name_ar}, id ${p.id})` : null;
 }
 
+/** The order's state for the model (pending = open, nothing added): add_to_order goes to an open order only. */
+const STATUS_FACT: Record<string, string> = {
+  pending: " (pending, open)",
+  confirmed: " (confirmed, open)",
+  shipped: " (delivered)",
+  cancelled: " (cancelled)",
+  internal_return: " (returned)",
+};
+
 /** Facts for the model: how many messages we sent, which photos, which orders. */
 function factsExtras(
   ctx: Pick<BotContext, "photos_sent" | "orders" | "products" | "upsell">,
@@ -1380,9 +1414,12 @@ function factsExtras(
     sentCount,
     photosSent: (ctx.photos_sent ?? []).map((t) => clip(t.replace(/\s+/g, " ").trim(), 60)).filter(Boolean),
     orders: (ctx.orders ?? []).map((o) => {
-      const extra = (o.upsell_items ?? []).map((i) => ` + ${i.name_ar ?? name(i.product_id)} × ${i.quantity}`).join("");
+      const extra = (o.upsell_items ?? [])
+        .filter((i) => !!i && (i.name_ar || i.product_id))
+        .map((i) => ` + ${i.name_ar ?? name(i.product_id ?? "")} × ${i.quantity ?? 1}`)
+        .join("");
       const total = o.total_price !== undefined && o.total_price !== null ? `, total ${o.total_price}` : "";
-      return `${name(o.product_id)} × ${o.quantity}${extra}${total}, ${o.created_at.slice(0, 16).replace("T", " ")}${o.status === "cancelled" ? " (cancelled)" : ""}`;
+      return `${name(o.product_id)} × ${o.quantity}${extra}${total}, ${o.created_at.slice(0, 16).replace("T", " ")}${STATUS_FACT[o.status] ?? ""}`;
     }),
     upsell: ctx.upsell
       ? `${ctx.upsell.product_name} for ${ctx.upsell.unit_price} ${ctx.upsell.currency}, free delivery, to add to the order ${ctx.upsell.order_id.slice(0, 8).toUpperCase()} (total now ${ctx.upsell.order_total} ${ctx.upsell.currency})`
@@ -1399,8 +1436,13 @@ export function automationNotes(auto: AutomationSettings, here: boolean, negotia
       "Delivery is free to every wilaya: an interior customer pays the product price only, nothing else (the station fee is paid by the shop, never mention it as something the customer pays). If an interior customer asks when it arrives: the order reaches the transport station within hours (never give a number of days).",
     );
   }
+  // 140: one order, several products.
+  notes.push(
+    "One order holds every product the customer asked for: create_order with all of them in items. A customer with a pending or confirmed order who clearly asks for another product or more pieces: add_to_order (same order, never a second one). Asking about a product, its price or a photo is not a request to add it: never add a product the customer did not clearly ask for.",
+  );
   if (auto.confirm_buttons_enabled) {
     notes.push("After create_order, the shop sends the order summary with a confirmation button itself: keep your own reply to the confirmation text of the shop rules.");
+    notes.push("After add_to_order, the shop sends the updated summary itself: keep your own reply to one short line.");
   }
   if (negotiation) {
     notes.push("Price objections and price offers follow the negotiation rule: call check_price_offer and say exactly what it returns. Never quote any other lower price.");

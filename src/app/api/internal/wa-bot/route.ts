@@ -3,14 +3,17 @@ import { isServiceCaller } from "@/lib/auth/service-bearer";
 import { notifyAdminsPush } from "@/lib/onesignal/post-order-notify";
 import { createServiceClient, normalizeEnv } from "@/lib/supabase/service";
 import { getPublicSiteUrl } from "@/lib/site-url";
-import { createBotOrder, parseBotOrderInput } from "@/lib/whatsapp/bot-orders";
+import { addBotOrderItem, createBotOrder, parseBotAddItemInput, parseBotOrderInput } from "@/lib/whatsapp/bot-orders";
 import { applyAutomationOrderAction, sendAutomationAlert, setOrderPrice } from "@/lib/automation/orders";
 import { conversationWaId, handoffKind, notifyAllowed, notifyLink, wantsWaMe } from "@/lib/automation/notify";
 
 /**
  * POST /api/internal/wa-bot — what the wa-bot Edge Function asks the app to do:
  *   ping                                   → { ok: true }
- *   create_order { conversationId, productId, quantity, customerName, area, address, phone }
+ *   create_order { conversationId, items: [{ productId, quantity }] (or the older productId + quantity),
+ *                  customerName, area, address, phone }   → one order, every product a line (140)
+ *   add_item { orderId, conversationId, productId, quantity, requestKey }
+ *                                          → order_add_item on the chat's open order (140)
  *   lead_submitted { conversationId }      → sends nothing (since migration 139 LeadSubmitted
  *                                          goes out on confirmation only); kept so an older
  *                                          wa-bot build still gets an answer
@@ -50,6 +53,13 @@ export async function POST(request: Request) {
         const input = parseBotOrderInput(body);
         if (typeof input === "string") return NextResponse.json({ ok: false, error: input }, { status: 400 });
         const result = await createBotOrder(createServiceClient(), input);
+        return NextResponse.json(result, { status: result.ok ? 200 : 422 });
+      }
+
+      case "add_item": {
+        const input = parseBotAddItemInput(body);
+        if (typeof input === "string") return NextResponse.json({ ok: false, error: input }, { status: 400 });
+        const result = await addBotOrderItem(createServiceClient(), input);
         return NextResponse.json(result, { status: result.ok ? 200 : 422 });
       }
 

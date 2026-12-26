@@ -73,15 +73,32 @@ export async function waitForSent(wamid: string | null, deps: VideoDeps): Promis
   return "timeout";
 }
 
-/** Before the first order summary: the video, then the wait. Never throws. */
+/**
+ * Before the order summary: the usage video of every product of the order that
+ * has one and was not sent in this chat yet (main first), each followed by its
+ * wait, so the summary comes last. `update` (140, after add_to_order): the
+ * order was marked already; only the products whose video this chat never got.
+ * The old one-video path is the fallback when automation_usage_videos_order fails. Never throws.
+ */
 export async function usageVideoBeforeSummary(
   orderId: string,
   to: Recipient,
   language: string | null | undefined,
   settings: AutomationSettings,
   deps: VideoDeps,
+  opts: { update?: boolean } = {},
 ): Promise<"off" | "none" | "already" | "sent" | "timeout" | "unknown" | string> {
-  if (!settings.usage_video_enabled || !deps.store.usageVideoOrder) return "off";
+  if (!settings.usage_video_enabled) return "off";
+  if (deps.store.usageVideosOrder) {
+    let list: Array<UsageVideo & { order_sent: boolean }> | null = null;
+    try {
+      list = await deps.store.usageVideosOrder(orderId);
+    } catch (e) {
+      deps.log("automation: usage videos of the order unreadable, one video instead", { orderId, error: errorText(e) });
+    }
+    if (list) return usageVideosOf(orderId, list, to, language, settings, deps, opts.update === true);
+  }
+  if (opts.update || !deps.store.usageVideoOrder) return opts.update ? "none" : "off";
   try {
     const v = await deps.store.usageVideoOrder(orderId);
     if (!v) return "none";
@@ -94,6 +111,40 @@ export async function usageVideoBeforeSummary(
     if (!s.ok) return s.reason;
     await deps.store.usageVideoMark?.(orderId);
     return await waitForSent(s.wamid, deps);
+  } catch (e) {
+    deps.log("automation: usage video step failed, the summary goes anyway", { orderId, error: errorText(e) });
+    return "error";
+  }
+}
+
+async function usageVideosOf(
+  orderId: string,
+  list: Array<UsageVideo & { order_sent: boolean }>,
+  to: Recipient,
+  language: string | null | undefined,
+  settings: AutomationSettings,
+  deps: VideoDeps,
+  update: boolean,
+): Promise<string> {
+  try {
+    if (!list.length) return "none";
+    // The first summary of an order already marked (a resend): nothing again, as before.
+    if (!update && list[0].order_sent) return "already";
+    let last: string = "already";
+    let sent = false;
+    for (const v of list) {
+      if (v.already_sent) continue;
+      const s = await sendVideo(to, v, language, "usage_video", settings, deps, { order_id: orderId });
+      if (!s.ok) {
+        last = s.reason;
+        continue;
+      }
+      sent = true;
+      last = await waitForSent(s.wamid, deps);
+    }
+    // The order-level mark (the report compares the two groups): one video sent or already in the chat.
+    if (sent || list.some((v) => v.already_sent)) await deps.store.usageVideoMark?.(orderId);
+    return last;
   } catch (e) {
     deps.log("automation: usage video step failed, the summary goes anyway", { orderId, error: errorText(e) });
     return "error";

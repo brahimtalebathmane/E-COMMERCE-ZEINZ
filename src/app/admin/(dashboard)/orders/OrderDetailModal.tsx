@@ -28,6 +28,7 @@ import { OrderHistoryPanel } from "./OrderHistoryPanel";
 import { META_DELIVERY_TIMING_SINCE } from "@/lib/meta/delivery-timing";
 import { canCollect, CollectButton } from "./CollectionDialog";
 import { AdminBadge, orderStatusHue } from "@/components/admin/ui";
+import { extraLinesCount, orderLines } from "@/lib/orders/order-lines";
 
 type Props = {
   order: AdminOrderRow | null;
@@ -467,6 +468,7 @@ function OrderDetailSections({
               <p className="mt-0.5 text-[14px] text-muted">
                 {product?.name_ar ?? a.orders.productUnknown}
                 {order.quantity > 1 ? <span dir="ltr">{` × ${order.quantity}`}</span> : null}
+                {extraLinesCount(order.upsell_items) > 0 ? <span dir="ltr">{` +${extraLinesCount(order.upsell_items)}`}</span> : null}
               </p>
             </div>
             <p className="shrink-0 text-[20px] font-bold tabular-nums" dir="ltr">
@@ -568,6 +570,7 @@ function OrderDetailSections({
         <div className="mt-3 border-t border-line pt-3">
           <label className="admin-eyebrow">
             {a.orders.quantity}
+            {extraLinesCount(order.upsell_items) > 0 ? ` — ${product?.name_ar ?? a.orders.productUnknown}` : ""}
           </label>
           <div className="mt-2">
             <QuantityEditor order={order} onOrderUpdated={onOrderUpdated} />
@@ -699,6 +702,7 @@ function OrderDetailSections({
         ) : (
           <p className="mt-2 text-sm text-muted">—</p>
         )}
+        <OrderLinesList order={order} mainName={product?.name_ar ?? a.orders.productUnknown} />
       </section>
 
       <section>
@@ -788,6 +792,33 @@ function OrderDetailSections({
       {/* 118: hides itself where the invoice does not apply. Reloads when the status or the answer changes. */}
       <OrderInvoicePanel key={`invoice-${order.id}-${order.status}-${order.feedback_status ?? ""}`} orderId={order.id} />
 
+    </div>
+  );
+}
+
+/** 140: every product of the order with its quantity and price (shown only when there is more than one). */
+function OrderLinesList({ order, mainName }: { order: AdminOrderRow; mainName: string }) {
+  if (extraLinesCount(order.upsell_items) === 0) return null;
+  const lines = orderLines(order, (id) => (id === order.product_id ? mainName : null));
+  const currency = order.currency ?? "MRU";
+  return (
+    <div className="mt-3 border-t border-line pt-3">
+      <p className="admin-eyebrow">منتجات الطلب ({lines.length})</p>
+      <ul className="mt-2 space-y-1.5 text-sm">
+        {lines.map((l) => (
+          <li key={l.lineNo} className="flex flex-wrap items-baseline justify-between gap-2">
+            <span className="min-w-0 break-words">
+              {l.lineNo === 0 ? mainName : l.name}
+              <span className="text-muted" dir="ltr">{` × ${l.quantity}`}</span>
+              {l.kind === "upsell" ? <span className="text-muted"> (عرض إضافي)</span> : null}
+            </span>
+            <span className="tabular-nums" dir="ltr">
+              {l.quantity > 1 ? `${formatMoney(l.unitPrice, currency)} × ${l.quantity} = ` : ""}
+              {formatMoney(l.lineTotal, currency)}
+            </span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

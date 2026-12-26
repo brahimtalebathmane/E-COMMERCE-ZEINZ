@@ -865,6 +865,21 @@ Product content fields (`content_type`, `content_ids`, `content_name`, `contents
 
 ---
 
+## 12b. Orders with several products (migration 140)
+
+A WhatsApp order (bot or manual sale) can carry several products. The main
+product is orders.product_id / quantity / unit_price / unit_cost_price; every
+other product is an element of orders.upsell_items
+`{product_id, name_ar, quantity, unit_price, unit_cost, kind, offer_id?}`.
+total_price is the whole order. Read lines with `public.order_items_v`,
+`public.order_lines(order)` (service role), `src/lib/orders/order-lines.ts`
+(app) or `supabase/functions/_shared/automation/lines.ts` (Edge). Add a product
+with `order_add_item`; edit lines with `order_admin_edit` (`unit_price` +
+`upsell_items` with product ids; the server sets cost and name). Stock moves for
+every owned line, except the extra lines of orders delivered before
+`order_lines_settings.extra_lines_stock_from`. Old manual-sale groups
+(manual_sale_group_id) still work; new manual sales are one order.
+
 ## 13. Internationalization (Arabic / French)
 
 ### 13.1 Storefront copy (catalog, header, footer, etc.)

@@ -21,6 +21,8 @@ export function extendAutomation(base: AutomationRuntime): Partial<AutomationRun
       ...base.engine,
       negotiation: base.db ? createNegotiation(base.db, base.settings, base.customer.log) : null,
       addOnAccepted: async (orderId) => notifyAddOnAccepted(orderId, await base.settings(), agentDeps),
+      // 140: the bot's add_to_order on an order an agent accepted: one message with every product.
+      itemsAdded: async (orderId) => notifyAddOnAccepted(orderId, await base.settings(), agentDeps, "item"),
       // The owner's report number is never a customer: no bot run; a tap on «عرض التقرير» gets the report.
       owner: {
         is: async (waId) => isOwnerPhone(await base.settings(), waId),

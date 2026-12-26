@@ -258,6 +258,17 @@ Motion and feel
 - [ ] tsc, lint, tests, build pass.
 - [ ] Short Arabic checklist for testing on the owner's iPhone, including adding the app to the home screen.
 
+## One order, several products (2026-12-26, migration 140)
+
+Owner brief 2026-12-25: a WhatsApp order (bot or manual sale) carries one or more products; one code, one confirmation, one agent, one delivery fee, one collection, one invoice, one Purchase with the total. Storefront orders unchanged. Done without questions, tests or the "backup done, apply" step (the owner's brief overrides them).
+
+- [x] 140 applied 2026-12-26 13:57 UTC (three parts), stock start time 13:57:29 UTC (older deliveries never take their extra lines out of stock).
+- [x] Manual sale = one order (no new manual_sale_group_id); order edit picks extra lines from the product list.
+- [x] Bot: create_order items, add_to_order (order_add_item), 48 h duplicate check on every line, summary / videos per product, agents told once.
+- [x] Meta Purchase / CancelledLead contents list every product (one-product payload unchanged).
+- [x] Profits per line, counts and fees on the main product; inventory reserved counts extra lines.
+- [ ] DB follow-ups (not done): `inventory_stock.reserved` and `treasury_unsettled_orders` / `treasury_agent_ledger` product names read the main product only; `wa_upsell_confirmed_context` could return the lines; products actions' «product has orders» check ignores extra lines.
+
 ## Log
 
 - 2026-10-07: connection verified (production `ultlrcfsamyekgeerqcv`, MR/SA/KW present, 1,325 orders / 1,222 live). Branch `followups` created from `d389c83`.

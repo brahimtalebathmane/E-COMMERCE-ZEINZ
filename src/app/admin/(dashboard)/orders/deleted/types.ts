@@ -9,5 +9,7 @@ export type DeletedOrderRow = {
   total_price: number;
   currency: string;
   status: OrderStatus;
+  /** 140: the order's other products (shown as «+N»). */
+  upsell_items?: unknown;
   products: { name_ar: string; country_id: string } | { name_ar: string; country_id: string }[] | null;
 };

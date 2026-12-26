@@ -49,6 +49,8 @@ export type AdminOrderRow = {
   affiliate_costs_finalized: boolean;
   unit_price: number | null;
   unit_cost_price: number | null;
+  /** 140: the order's other products (main product = product_id / quantity / unit_price). */
+  upsell_items?: unknown;
   affiliate_commission_type_at_order: AffiliateCommissionType | null;
   affiliate_fixed_commission_at_order: number | null;
   affiliate_sell_price_at_order: number | null;

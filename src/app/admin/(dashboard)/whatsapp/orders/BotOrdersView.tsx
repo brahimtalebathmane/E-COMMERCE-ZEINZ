@@ -7,6 +7,7 @@ import { AdminActionMenu, AdminBadge, AdminButton, AdminCard, AdminEmptyState } 
 import { ChatIcon, PhoneIcon } from "@/components/admin/AdminIcons";
 import { buildTelLink, buildWaMeLink } from "@/lib/whatsapp-inbox/wa-me";
 import { markBotOrderNoAnswerAction, setBotOrderStatusAction } from "./actions";
+import { extraLinesCount, mainUnitPrice, parseExtraItems } from "@/lib/orders/order-lines";
 
 export type BotOrderRow = {
   id: string;
@@ -25,14 +26,29 @@ export type BotOrderRow = {
   wa_conversation_id: string;
   /** The conversation's number, for «فتح في واتساب» / «اتصال». */
   wa_conversations?: { wa_id: string | null } | null;
-  /** Items an accepted WhatsApp upsell added to this order (091). */
-  upsell_items?: Array<{ name_ar?: string | null; quantity: number; unit_price: number }> | null;
+  /** The main line's unit price (140). */
+  unit_price?: number | string | null;
+  /** The order's other products: asked for in the chat or added by an accepted upsell (091, 140). */
+  upsell_items?: unknown;
   products: { name_ar: string | null } | null;
 };
 
-/** "+ حزام × 1" for each item an upsell added. */
-function upsellLabel(row: { upsell_items?: BotOrderRow["upsell_items"] }): string {
-  return (row.upsell_items ?? []).map((i) => ` + ${i.name_ar ?? "منتج"} × ${i.quantity}`).join("");
+/** "+ حزام × 1" for each other product of the order; with prices: "+ حزام × 1 (490)". */
+function upsellLabel(row: { upsell_items?: unknown }, withPrices = false): string {
+  return parseExtraItems(row.upsell_items)
+    .map((i) => {
+      const q = Math.max(1, Number(i.quantity ?? 1) || 1);
+      const total = Math.round(Number(i.unit_price ?? 0) * q * 100) / 100;
+      return ` + ${String(i.name_ar ?? "").trim() || "منتج"} × ${q}${withPrices ? ` (${total})` : ""}`;
+    })
+    .join("");
+}
+
+/** The main product's line total, shown next to it only when the order has other products. */
+function mainPrice(row: BotOrderRow): string {
+  if (extraLinesCount(row.upsell_items) === 0) return "";
+  const q = Math.max(1, Number(row.quantity) || 1);
+  return ` (${Math.round(mainUnitPrice({ product_id: null, ...row }) * q * 100) / 100})`;
 }
 
 const STATUS_LABEL: Record<string, string> = {
@@ -70,7 +86,8 @@ function OrderCard({ row, canConfirm, canCancel }: { row: BotOrderRow; canConfir
           <h3 className="truncate text-[16px] font-semibold text-ink">{row.customer_name || "عميل"}</h3>
           <p className="mt-0.5 text-[13px] text-muted">
             {row.products?.name_ar ?? "منتج"} <span dir="ltr">× {row.quantity}</span>
-            {upsellLabel(row)}
+            {mainPrice(row)}
+            {upsellLabel(row, true)}
           </p>
         </div>
         <p className="shrink-0 text-[16px] font-bold tabular-nums" dir="ltr">{price}</p>

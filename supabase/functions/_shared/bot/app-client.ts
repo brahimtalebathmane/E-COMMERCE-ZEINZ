@@ -1,13 +1,26 @@
 /**
  * Calls the Next.js internal endpoint (/api/internal/wa-bot) for what lives
- * on the app side: creating orders, admin push (lead_submitted is a no-op since migration 139). Auth is
+ * on the app side: creating orders and adding products to them (140), admin push (lead_submitted is a no-op since migration 139). Auth is
  * the service-role key as a Bearer token (the app compares it in constant time).
  */
-import type { AppClient, CreateOrderResult } from "./types.ts";
+import type { AddItemResult, AppClient, CreateOrderResult, OrderLineResult } from "./types.ts";
 
 export const APP_TIMEOUT_MS = 20_000;
 
 type Fetch = typeof fetch;
+
+function readLines(raw: unknown): OrderLineResult[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((l): l is Record<string, unknown> => !!l && typeof l === "object")
+    .map((l) => ({
+      productId: typeof l.productId === "string" ? l.productId : "",
+      name: typeof l.name === "string" ? l.name : "—",
+      quantity: Number(l.quantity) || 1,
+      unitPrice: Number(l.unitPrice) || 0,
+      lineTotal: Number(l.lineTotal) || 0,
+    }));
+}
 
 export function createAppClient(opts: { baseUrl: string; serviceKey: string; fetch?: Fetch }) {
   const f = opts.fetch ?? fetch;
@@ -44,9 +57,46 @@ export function createAppClient(opts: { baseUrl: string; serviceKey: string; fet
           stationFee: Number(data.stationFee ?? 0) || 0,
           interior: data.interior === true || Number(data.stationFee ?? 0) > 0,
           wilaya: typeof data.wilaya === "string" ? data.wilaya : null,
+          // duplicate is not passed on (as before): a retried run treats the existing order as its own and sends its summary.
+          ...(Array.isArray(data.lines) ? { lines: readLines(data.lines) } : {}),
         };
       }
-      return { ok: false, error: typeof data.error === "string" ? data.error : `app answered ${status}` };
+      return {
+        ok: false,
+        error: typeof data.error === "string" ? data.error : `app answered ${status}`,
+        ...(typeof data.orderId === "string" ? { orderId: data.orderId } : {}),
+      };
+    },
+    async addItem(input): Promise<AddItemResult> {
+      const { status, data } = await post({ action: "add_item", ...input });
+      if (status === 200 && data.ok === true && typeof data.orderId === "string") {
+        const a = (data.added ?? {}) as Record<string, unknown>;
+        return {
+          ok: true,
+          orderId: data.orderId,
+          status: String(data.status ?? ""),
+          total: Number(data.total),
+          currency: String(data.currency ?? "MRU"),
+          ...(data.duplicate === true ? { duplicate: true } : {}),
+          deliveryAgentId: typeof data.deliveryAgentId === "string" ? data.deliveryAgentId : null,
+          deliveryState: typeof data.deliveryState === "string" ? data.deliveryState : null,
+          added: {
+            productId: typeof a.productId === "string" ? a.productId : input.productId,
+            name: typeof a.name === "string" ? a.name : "—",
+            quantity: Number(a.quantity ?? input.quantity) || input.quantity,
+            unitPrice: Number(a.unitPrice) || 0,
+            lineQuantity: Number(a.lineQuantity ?? input.quantity) || input.quantity,
+            merged: a.merged === true,
+          },
+          lines: readLines(data.lines),
+        };
+      }
+      // 404: an app without the action (older build during the deploy).
+      return {
+        ok: false,
+        error: typeof data.error === "string" ? data.error : `app answered ${status}`,
+        ...(typeof data.status === "string" ? { status: data.status } : {}),
+      };
     },
     async leadSubmitted(conversationId) {
       const { status, data } = await post({ action: "lead_submitted", conversationId });

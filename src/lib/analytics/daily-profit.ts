@@ -4,6 +4,7 @@ import {
   isRevenueStatus,
   type ProfitOrderInput,
 } from "./profit";
+import { splitOrderProfit } from "./order-profit-lines";
 
 /**
  * Same day-bucketing timezone used by the admin home dashboard's "orders today"
@@ -108,10 +109,23 @@ export function buildDailyProfitSeries(params: {
     const delivery = Number(order.delivery_cost);
     const quantity = Number(order.quantity) > 0 ? Number(order.quantity) : 1;
 
+    // 140: extra lines go to their own product (same split as profit.ts).
+    const split = splitOrderProfit({
+      totalPrice: Number.isFinite(price) ? price : 0,
+      mainQuantity: quantity,
+      mainUnitCost: unitCost,
+      extraLines: order.upsell_items,
+      costOf: (pid) => products.get(pid)?.costPrice,
+    });
     const row = ensure(order.product_id, date);
-    row.revenue += Number.isFinite(price) ? price : 0;
-    row.cogs += unitCost * quantity;
+    row.revenue += split.mainRevenue;
+    row.cogs += split.mainCogs;
     row.deliveryCost += Number.isFinite(delivery) ? delivery : 0;
+    for (const x of split.extras) {
+      const xrow = ensure(x.productId, date);
+      xrow.revenue += x.revenue;
+      xrow.cogs += x.cogs;
+    }
   }
 
   for (const spend of adSpendDaily) {

@@ -85,6 +85,26 @@ export function upsellSkipReason(
   return null;
 }
 
+/** The products of the order's extra lines (automation_order_brief items); none when unreadable (the database refuses them anyway). */
+async function extraProductIds(db: Db, orderId: string, log: BotDeps["log"]): Promise<string[]> {
+  try {
+    const brief = await call<{ items?: Array<{ line_no?: number; product_id?: string | null }>; upsell_items?: Array<{ product_id?: string | null }> }>(
+      db,
+      "automation_order_brief",
+      { p_order: orderId },
+    );
+    const lines = Array.isArray(brief?.items)
+      ? brief!.items.filter((l) => Number(l?.line_no ?? 0) > 0)
+      : Array.isArray(brief?.upsell_items)
+        ? brief!.upsell_items
+        : [];
+    return lines.map((l) => l?.product_id).filter((x): x is string => typeof x === "string" && !!x);
+  } catch (e) {
+    log("upsell: order lines unreadable", { orderId, error: e instanceof Error ? e.message : String(e) });
+    return [];
+  }
+}
+
 export async function sendConfirmedUpsell(
   orderId: string,
   db: Db,
@@ -95,8 +115,13 @@ export async function sendConfirmedUpsell(
   if (!ctx?.order) return { outcome: "not_found" };
   if (ctx.already_offered) return { outcome: "already_offered" };
   const quantity = Number(ctx.order.quantity ?? 1) || 1;
-  const offer = pickUpsell(ctx.offers ?? [], ctx.order.product_id, ctx.products ?? [], quantity);
-  const blocked = !offer && upsellBlockedByQuantity(ctx.offers ?? [], ctx.order.product_id, ctx.products ?? [], quantity);
+  // 140: never a product already on a line of the order; "one more piece" only for a one-line order.
+  const extra = await extraProductIds(db, orderId, deps.log);
+  const offers = (ctx.offers ?? []).filter(
+    (o) => !extra.includes(o.offer_product_id) && !(extra.length && o.offer_product_id === ctx.order.product_id),
+  );
+  const offer = pickUpsell(offers, ctx.order.product_id, ctx.products ?? [], quantity);
+  const blocked = !offer && upsellBlockedByQuantity(offers, ctx.order.product_id, ctx.products ?? [], quantity);
   const skip = upsellSkipReason(ctx, offer, deps.now(), blocked);
   const conversationId = ctx.order.wa_conversation_id;
   if (skip) {

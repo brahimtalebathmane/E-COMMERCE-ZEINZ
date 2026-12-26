@@ -9,6 +9,7 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { updateOrderStatusWithEffects, type MetaSideEffect } from "@/lib/orders/update-status";
 import { createOrderPhoneSchema } from "@/lib/validation/phone";
 import { lineTotal, quantityTotals } from "@/lib/orders/quantity-prices";
+import { mainUnitPrice } from "@/lib/orders/order-lines";
 import { logOrderCommunicationEvent } from "@/lib/order-communication-log";
 import { sanitizePhoneForMetaE164 } from "@/lib/meta-user-data";
 import { dayKey } from "@/lib/analytics/daily-profit";
@@ -294,11 +295,12 @@ export type QuantityActionResult =
   | { ok: false; error: string };
 
 /**
- * Per-order quantity, editable from the order detail view. Recomputes
- * `total_price` from the order's OWN historical unit price (total_price /
- * current quantity), not the product's current catalog price — so editing an
- * old order's quantity never silently re-prices it against a since-changed
- * product price.
+ * Per-order quantity (of the main line), editable from the order detail view.
+ * Recomputes `total_price` from the order's OWN historical main-line unit price,
+ * not the product's current catalog price — so editing an old order's quantity
+ * never silently re-prices it against a since-changed product price. The other
+ * lines (upsell_items) and whatever else the total holds stay as they are:
+ * total = old total − old main line + new main line.
  */
 export async function updateOrderQuantityAction(
   orderId: string,
@@ -321,7 +323,7 @@ export async function updateOrderQuantityAction(
     const supabase = createServiceClient();
     const { data: existing, error: fetchErr } = await supabase
       .from("orders")
-      .select("total_price, quantity")
+      .select("product_id, total_price, quantity, unit_price, upsell_items")
       .eq("id", id)
       .maybeSingle();
 
@@ -333,8 +335,11 @@ export async function updateOrderQuantityAction(
     }
 
     const currentQuantity = Number(existing.quantity) > 0 ? Number(existing.quantity) : 1;
-    const unitPrice = Number(existing.total_price) / currentQuantity;
-    const newTotal = Math.round(unitPrice * quantity * 100) / 100;
+    const unitPrice = mainUnitPrice(existing);
+    const newTotal = Math.round((Number(existing.total_price) + unitPrice * (quantity - currentQuantity)) * 100) / 100;
+    if (!(newTotal > 0)) {
+      return { ok: false, error: "السعر الإجمالي يجب أن يكون أكبر من صفر." };
+    }
 
     const { error } = await supabase
       .from("orders")
@@ -621,10 +626,12 @@ export type ManualSaleResult =
   | { ok: false; error: string };
 
 /**
- * Records a sale against a real WhatsApp conversation. Creates one `orders` row
- * per product line (source="manual", manual_sale_channel="whatsapp"), sharing a
- * `manual_sale_group_id` when there's more than one line so the admin UI can
- * present them as a single sale. Each row is otherwise a normal order — if
+ * Records a sale against a real WhatsApp conversation. Creates ONE `orders` row
+ * (source="manual", manual_sale_channel="whatsapp") whatever the number of
+ * products: the first product is the main line, the others are its
+ * upsell_items (migration 140). Old sales split over several rows sharing a
+ * `manual_sale_group_id` keep working; new ones never get one. The order is
+ * otherwise a normal order — if
  * `initialStatus` is "confirmed", it goes through the exact same
  * `updateOrderStatusWithEffects` path a status-dropdown change uses, so the Meta
  * Purchase CAPI dispatch and `order_status_history` logging stay identical to an
@@ -658,14 +665,18 @@ export async function createWhatsAppSaleAction(
 
     const channel: ManualSaleChannel = "whatsapp";
 
-    const lines = (input.lines ?? []).filter((line) => line.productId);
-    if (lines.length === 0) {
-      return { ok: false, error: "أضف منتجاً واحداً على الأقل." };
-    }
-    for (const line of lines) {
+    // A product is on one line only: the same product twice = one line with the summed quantity.
+    const lines: ManualSaleLineInput[] = [];
+    for (const line of (input.lines ?? []).filter((l) => l.productId)) {
       if (!Number.isFinite(line.quantity) || !Number.isInteger(line.quantity) || line.quantity < 1) {
         return { ok: false, error: "الكمية يجب أن تكون رقماً صحيحاً 1 أو أكثر." };
       }
+      const same = lines.find((l) => l.productId === line.productId);
+      if (same) same.quantity += line.quantity;
+      else lines.push({ productId: line.productId, quantity: line.quantity });
+    }
+    if (lines.length === 0) {
+      return { ok: false, error: "أضف منتجاً واحداً على الأقل." };
     }
 
     const todayKey = dayKey(new Date());
@@ -701,7 +712,7 @@ export async function createWhatsAppSaleAction(
     const { data: products, error: productsErr } = await supabase
       .from("products")
       .select(
-        "id, price, discount_price, cost_price, affiliate_commission_type, affiliate_fixed_commission, affiliate_sell_price",
+        "id, name_ar, price, discount_price, cost_price, affiliate_commission_type, affiliate_fixed_commission, affiliate_sell_price",
       )
       .in("id", productIds)
       .eq("country_id", scope.countryId)
@@ -719,37 +730,54 @@ export async function createWhatsAppSaleAction(
       }
     }
 
-    const manualSaleGroupId = lines.length > 1 ? crypto.randomUUID() : null;
     const metaSignals = await resolveWhatsAppSaleMetaSignals(supabase, normalizedPhone, phone);
     const offers = await quantityTotals(supabase, lines);
-    const rowsToInsert = lines.map((line) => {
+    const round2 = (v: number) => Math.round(v * 100) / 100;
+    // Each line's total exactly as a one-product sale: the quantity offer (product_quantity_prices), else unit price × quantity.
+    const priced = lines.map((line) => {
       const product = productMap.get(line.productId)!;
-      // A quantity offer (product_quantity_prices) is the total; otherwise unit price × quantity.
-      const totalPrice = lineTotal(offers, line.productId, line.quantity, Number(product.discount_price ?? product.price));
-      const unitPrice = Math.round((totalPrice / line.quantity) * 100) / 100;
-      return {
-        product_id: line.productId,
+      const total = lineTotal(offers, line.productId, line.quantity, Number(product.discount_price ?? product.price));
+      return { line, product, total, unitPrice: round2(total / line.quantity) };
+    });
+    const [main, ...extras] = priced;
+    const totalPrice = round2(priced.reduce((s, p) => s + p.total, 0));
+    // One order, several lines (migration 140): the first product is the main line, the others go to upsell_items.
+    const upsellItems = extras.map((p) => ({
+      product_id: p.line.productId,
+      name_ar: p.product.name_ar,
+      quantity: p.line.quantity,
+      unit_price: p.unitPrice,
+      unit_cost: p.product.cost_price == null ? null : Number(p.product.cost_price),
+      kind: "item" as const,
+    }));
+    // A rounding cent of the extra lines stays on the main line, so the lines add up to total_price.
+    const extrasSum = round2(upsellItems.reduce((s, i) => s + i.unit_price * i.quantity, 0));
+    const mainUnit = extras.length ? round2((totalPrice - extrasSum) / main.line.quantity) : main.unitPrice;
+    const rowsToInsert = [
+      {
+        product_id: main.line.productId,
         country_id: scope.countryId,
         currency: scope.currency,
         customer_name: customerName,
         phone,
         total_price: totalPrice,
-        quantity: line.quantity,
+        quantity: main.line.quantity,
         status: "pending" as const,
         source: "manual" as const,
-        manual_sale_group_id: manualSaleGroupId,
+        manual_sale_group_id: null,
         manual_sale_channel: channel,
         ordered_at: orderedAt,
-        unit_price: unitPrice,
-        unit_cost_price: product.cost_price,
-        affiliate_commission_type_at_order: product.affiliate_commission_type,
-        affiliate_fixed_commission_at_order: product.affiliate_fixed_commission,
-        affiliate_sell_price_at_order: product.affiliate_sell_price,
+        unit_price: mainUnit,
+        unit_cost_price: main.product.cost_price,
+        ...(upsellItems.length ? { upsell_items: upsellItems } : {}),
+        affiliate_commission_type_at_order: main.product.affiliate_commission_type,
+        affiliate_fixed_commission_at_order: main.product.affiliate_fixed_commission,
+        affiliate_sell_price_at_order: main.product.affiliate_sell_price,
         ...delivery.fields,
         ...(deliveryNote ? { note: deliveryNote } : {}),
         ...metaSignals,
-      };
-    });
+      },
+    ];
 
     const { data: inserted, error: insertErr } = await supabase
       .from("orders")

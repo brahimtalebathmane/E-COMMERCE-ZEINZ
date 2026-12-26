@@ -2,6 +2,7 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchAllRows } from "@/lib/supabase/fetch-all";
+import { extraLinesCount, linesLabel } from "@/lib/orders/order-lines";
 
 /**
  * Treasury reads (Phase C). Callers pass the service-role client after
@@ -109,7 +110,14 @@ export type TreasuryTransaction = {
   customerName: string | null;
 };
 
-export type TransactionItem = { name: string; quantity: number };
+/** An order line (treasury_order_items, 140: with its price) or a stock purchase line. */
+export type TransactionItem = {
+  name: string;
+  quantity: number;
+  name_fr?: string | null;
+  unit_price?: number | null;
+  line_total?: number | null;
+};
 
 export type TransactionType = "income" | "expense" | "settlement" | "collection" | "transfer" | "adjustment";
 
@@ -409,6 +417,7 @@ export async function loadRecentlyShippedForGoLive(
     total_price: number;
     delivery_cost: number | null;
     quantity: number;
+    upsell_items: unknown;
     customer_name: string | null;
     phone: string | null;
     ordered_at: string;
@@ -418,7 +427,7 @@ export async function loadRecentlyShippedForGoLive(
     () =>
       service
         .from("orders")
-        .select("id, total_price, delivery_cost, quantity, customer_name, phone, ordered_at, shipped_at, products!inner(name_ar, fulfillment_type)")
+        .select("id, total_price, delivery_cost, quantity, upsell_items, customer_name, phone, ordered_at, shipped_at, products!inner(name_ar, fulfillment_type)")
         .eq("country_id", countryId)
         .eq("status", "shipped")
         .is("deleted_at", null)
@@ -443,7 +452,7 @@ export async function loadRecentlyShippedForGoLive(
         orderedAt: String(o.ordered_at),
         shippedAt: o.shipped_at,
         returnedAt: null,
-        productName: String(product?.name_ar ?? "—"),
+        productName: linesLabel(String(product?.name_ar ?? "—"), extraLinesCount(o.upsell_items)),
         carriedOver: false,
       };
     })

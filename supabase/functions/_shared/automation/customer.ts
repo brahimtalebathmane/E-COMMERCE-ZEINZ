@@ -13,8 +13,9 @@ import {
   fmtAmount,
   langOf,
   parsePayload,
+  orderLinesOf,
   planConfirm,
-  productNameFor,
+  productLabel,
   withInteriorNotice,
   type AutomationSettings,
   type OrderBrief,
@@ -24,6 +25,7 @@ import { t, type Lang } from "./texts.ts";
 import type { AutomationStore } from "./store.ts";
 import { notifyAddOnAccepted, notifyAgentCancelled } from "./agents.ts";
 import { usageVideoBeforeSummary } from "./video.ts";
+import { piecesOf } from "./lines.ts";
 
 export type CustomerDeps = SendDeps & {
   store: AutomationStore;
@@ -44,18 +46,27 @@ function windowOpen(o: OrderBrief, nowMs: number): boolean {
   return Number.isFinite(last) && nowMs - last < WINDOW_MS;
 }
 
+/** 140: what makes an updated summary a new message (the outbound de-duplication keys on externalId). */
+function updateKey(o: OrderBrief): string {
+  const lines = orderLinesOf(o);
+  return `u${lines.length}-${piecesOf(lines)}-${Math.round(Number(o.total_price) * 100)}`;
+}
+
 /**
  * Sends the summary + the two buttons (reminder 0 = the first one). The first
  * send sets confirm_state = awaiting; reminders move it on. Returns the send
- * result, or a reason when nothing was sent.
+ * result, or a reason when nothing was sent. `update` (140): the summary again
+ * after add_to_order changed the pending order (new products' videos first; it
+ * waits for the customer's confirmation again).
  */
 export async function sendOrderConfirmation(
   orderId: string,
   settings: AutomationSettings,
   deps: CustomerDeps,
-  opts: { reminder?: 0 | 1 | 2; fallbackText?: string } = {},
+  opts: { reminder?: 0 | 1 | 2; fallbackText?: string; update?: boolean } = {},
 ): Promise<AutoResult | { ok: false; reason: string }> {
-  const reminder = opts.reminder ?? 0;
+  const reminder = opts.update ? 0 : (opts.reminder ?? 0);
+  const update = opts.update === true;
   const o = await deps.store.orderBrief(orderId);
   if (!o || o.deleted || o.status !== "pending") return { ok: false, reason: "not_pending" };
   const c = o.conversation;
@@ -75,13 +86,13 @@ export async function sendOrderConfirmation(
   const b = t(lang).buttons;
   // Section 12: the usage video goes first; the summary waits for it (sent, or 10 s).
   if (reminder === 0 && settings.usage_video_enabled) {
-    const v = await usageVideoBeforeSummary(orderId, { phone: c.wa_id, userId: c.wa_user_id }, c.language, settings, deps);
+    const v = await usageVideoBeforeSummary(orderId, { phone: c.wa_id, userId: c.wa_user_id }, c.language, settings, deps, { update });
     if (v !== "none" && v !== "off") deps.log("automation: usage video before the summary", { orderId, result: v });
   }
   const r = await autoSend(
     {
       to: { phone: c.wa_id, userId: c.wa_user_id },
-      text: confirmSummaryText(o, deps.now(), reminder, lang),
+      text: confirmSummaryText(o, deps.now(), reminder, lang, { update }),
       interactive: {
         type: "buttons",
         buttons: [
@@ -91,8 +102,8 @@ export async function sendOrderConfirmation(
       },
       // The first message replaces the bot's own confirmation text, which goes instead if the buttons fail.
       fallbackText: opts.fallbackText,
-      purpose: reminder ? `confirm_reminder_${reminder}` : "confirm_buttons",
-      externalId: `confirm-${orderId}-${reminder}`,
+      purpose: update ? "confirm_buttons_update" : reminder ? `confirm_reminder_${reminder}` : "confirm_buttons",
+      externalId: update ? `confirm-${orderId}-0-${updateKey(o)}` : `confirm-${orderId}-${reminder}`,
       extraRaw: { order_id: orderId },
     },
     settings,
@@ -103,6 +114,51 @@ export async function sendOrderConfirmation(
   return r;
 }
 
+/**
+ * 140: the updated summary of a CONFIRMED order after add_to_order: the new
+ * products' videos, then the summary without buttons (the order stays confirmed).
+ */
+export async function sendOrderUpdate(
+  orderId: string,
+  settings: AutomationSettings,
+  deps: CustomerDeps,
+): Promise<AutoResult | { ok: false; reason: string }> {
+  const o = await deps.store.orderBrief(orderId);
+  if (!o || o.deleted || o.status !== "confirmed") return { ok: false, reason: "not_confirmed" };
+  const c = o.conversation;
+  if (!c || c.opted_out) return { ok: false, reason: "no_conversation" };
+  const lang = langOf(c.language);
+  if (settings.usage_video_enabled) {
+    const v = await usageVideoBeforeSummary(orderId, { phone: c.wa_id, userId: c.wa_user_id }, c.language, settings, deps, { update: true });
+    if (v !== "none" && v !== "off") deps.log("automation: usage video before the update", { orderId, result: v });
+  }
+  return autoSend(
+    {
+      to: { phone: c.wa_id, userId: c.wa_user_id },
+      text: confirmSummaryText(o, deps.now(), 0, lang, { update: true, buttons: false }),
+      purpose: "order_update",
+      externalId: `update-${orderId}-${updateKey(o)}`,
+      extraRaw: { order_id: orderId },
+    },
+    settings,
+    deps,
+  );
+}
+
+/** 140: after add_to_order — pending: the summary again with the buttons; confirmed: without them. */
+export async function sendOrderUpdated(
+  orderId: string,
+  settings: AutomationSettings,
+  deps: CustomerDeps,
+  opts: { fallbackText?: string } = {},
+): Promise<AutoResult | { ok: false; reason: string }> {
+  const o = await deps.store.orderBrief(orderId);
+  if (!o || o.deleted) return { ok: false, reason: "not_open" };
+  if (o.status === "pending") return sendOrderConfirmation(orderId, settings, deps, { update: true, fallbackText: opts.fallbackText });
+  if (o.status === "confirmed") return sendOrderUpdate(orderId, settings, deps);
+  return { ok: false, reason: "not_open" };
+}
+
 /** Section 9: an order that needs a call (the customer never tapped «تأكيد الطلب»). */
 async function callListAlert(orderId: string, deps: CustomerDeps): Promise<void> {
   const o = await deps.store.orderBrief(orderId).catch(() => null);
@@ -111,7 +167,7 @@ async function callListAlert(orderId: string, deps: CustomerDeps): Promise<void>
   await deps.app
     .alert?.({
       title: "قائمة الاتصال",
-      body: `📞 ${code}، ${o.product_name}${o.delivery_area ? `، ${o.delivery_area}` : ""}: لم يؤكد الزبون، اتصل به`,
+      body: `📞 ${code}، ${productLabel(o)}${o.delivery_area ? `، ${o.delivery_area}` : ""}: لم يؤكد الزبون، اتصل به`,
       orderId: o.id,
       conversationId: o.wa_conversation_id,
       kind: "call_list",
@@ -348,7 +404,7 @@ export async function sendCancelQuestion(
   const r = await autoSend(
     {
       to: { phone: conv.wa_id, userId: conv.wa_user_id },
-      text: x.cancelQuestion(o.short_code ?? "", brief ? productNameFor(brief, cl) : o.product_name),
+      text: x.cancelQuestion(o.short_code ?? "", brief ? productLabel(brief, cl) : o.product_name),
       interactive: {
         type: "buttons",
         buttons: [
@@ -440,7 +496,7 @@ async function customerCancel(
   await deps.app
     .alert?.({
       title: "إلغاء من الزبون",
-      body: `❌ الزبون ألغى ${code}، ${o.product_name}${held ? " (بعد قبول المندوب، أبلغناه)" : ""}`,
+      body: `❌ الزبون ألغى ${code}، ${productLabel(o)}${held ? " (بعد قبول المندوب، أبلغناه)" : ""}`,
       orderId: o.id,
       conversationId: input.conversationId,
       kind: "customer_cancel",

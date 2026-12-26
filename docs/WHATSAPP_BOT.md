@@ -304,3 +304,22 @@ the "any change after confirmation → handoff_to_human" line with the
 - **Taps and language (2026-12-24):** a tapped row / button never decides the reply language (its title is ours); French chats get the companies' `name_fr`. If the model's reply is unusable after `create_order`, the order summary goes instead of the fallback text.
 - **Past visits (2026-12-25):** unanswered messages more than 7 days older than the newest one are left out of the run, and a chat whose new messages are only product names (ad taps) cannot be handed to the team.
 - **Incident 2026-11-28 09:47–09:55 UTC:** captions cut mid-emoji made every run of a chat fall back; fixed in SQL (090) and in the engine (requests made well-formed, cuts by code point).
+
+## One order, several products (2026-12-26, migration 140)
+
+- `create_order` takes `items: [{product_id, quantity}]` (1–10 products; the old
+  `product_id` + `quantity` still works). One order: the first product is the
+  main line, the others go to `upsell_items` (kind `item`). Each product is
+  priced on its own (catalog, negotiated price, quantity offer).
+- `add_to_order`: the customer clearly asks for another product (or more pieces)
+  while their latest order in the chat is pending or confirmed → added to that
+  order (`/api/internal/wa-bot` action `add_item` → `order_add_item`, request key
+  `bot:<message id>:<product>`). Delivered / cancelled / returned → a new order.
+- The 48 h duplicate check reads every line of the chat's recent orders.
+- Summary: every product with quantity and price, then the total (ar / fr). A
+  usage video goes for every product that has one, before the summary; the
+  summary with its buttons is always the last message. Pending order after an
+  addition: new summary with the buttons; confirmed: new summary without them.
+- An agent who accepted the order gets one message with the products and the
+  new amount. The add-on offer never offers a product already in the order.
+

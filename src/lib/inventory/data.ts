@@ -3,6 +3,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import { stockLevel, type StockLevel } from "@/lib/inventory/calculations";
+import { parseExtraItems } from "@/lib/orders/order-lines";
 
 /**
  * Inventory reads. Callers pass the service-role client AFTER checking the
@@ -91,9 +92,11 @@ export async function loadStockRows(service: SupabaseClient, countryId: string):
     "product_id",
   );
   if (error) throw new Error(error);
+  const extraReserved = await loadExtraLinesReserved(service, countryId);
   return rows
     .map((r) => {
-      const available = Number(r.available) || 0;
+      const extra = extraReserved.get(String(r.product_id)) ?? 0;
+      const available = (Number(r.available) || 0) - extra;
       const threshold = r.low_stock_threshold == null ? null : Number(r.low_stock_threshold);
       return {
         productId: String(r.product_id),
@@ -102,13 +105,45 @@ export async function loadStockRows(service: SupabaseClient, countryId: string):
         costPrice: r.cost_price == null ? null : Number(r.cost_price),
         threshold,
         onHand: Number(r.on_hand) || 0,
-        reserved: Number(r.reserved) || 0,
+        reserved: (Number(r.reserved) || 0) + extra,
         available,
         level: stockLevel(available, threshold),
       };
     })
     .filter((r) => !r.archived || r.onHand !== 0 || r.reserved !== 0)
     .sort((a, b) => a.name.localeCompare(b.name, "ar"));
+}
+
+/**
+ * 140: pieces of the extra lines (upsell_items) of confirmed orders, per
+ * product. inventory_stock.reserved counts only the main product of an order
+ * (orders.product_id / quantity); this adds the other products. A confirmed
+ * order is not delivered yet, so the extra_lines_stock_from cutoff never
+ * applies here. Remove this once the view itself counts the extra lines.
+ */
+async function loadExtraLinesReserved(service: SupabaseClient, countryId: string): Promise<Map<string, number>> {
+  const { rows, error } = await fetchAllRows<{ id: string; upsell_items: unknown }>(
+    () =>
+      service
+        .from("orders")
+        .select("id, upsell_items")
+        .eq("country_id", countryId)
+        .eq("status", "confirmed")
+        .is("deleted_at", null)
+        .not("upsell_items", "is", null) as never,
+    "id",
+  );
+  if (error) throw new Error(error);
+  const out = new Map<string, number>();
+  for (const o of rows) {
+    for (const i of parseExtraItems(o.upsell_items)) {
+      if (!i.product_id) continue;
+      const qty = Number(i.quantity);
+      const pid = String(i.product_id);
+      out.set(pid, (out.get(pid) ?? 0) + (Number.isFinite(qty) && qty > 0 ? qty : 1));
+    }
+  }
+  return out;
 }
 
 /** Available quantity per product, or null when inventory isn't live yet. */

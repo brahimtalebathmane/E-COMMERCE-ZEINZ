@@ -381,3 +381,21 @@ behaviour the least), and why. Brief of 2026-12-02.
 76. **No double Purchase.** An order whose Purchase went out at confirmation
     under the old rule has `meta_purchase_sent`: it is never queued, and a job
     for it would end `already_sent`.
+77. **One order, several products (140, 2026-12-26).** The main product stays in
+    orders.product_id / quantity / unit_price / unit_cost_price, the others in
+    upsell_items ({product_id, name_ar, quantity, unit_price, unit_cost, kind
+    item|upsell, offer_id}); no order_items table. order_items_v / order_lines()
+    are the one reader. A product is never on two lines (quantity grows).
+78. **Adding to an open order.** The bot's add_to_order (and the app's add_item)
+    use order_add_item on a pending / confirmed order of the same chat; a
+    delivered, cancelled or returned order gets a new order. Only a product the
+    customer clearly asked for; a question about a product is not a request.
+    Pending: new summary with the buttons; confirmed: new summary without them.
+79. **Stock start time.** order_lines_settings.extra_lines_stock_from: extra
+    lines of an order delivered before it never move stock (the counts may have
+    corrected them), on later edits and returns too.
+80. **Money.** A new total is shared over the lines by their value (rounding on
+    the main line); one-product orders exactly as before. Profit: each product
+    from its own line; counts, rates, delivery cost and ad cost per order on the
+    main product. Meta: one event per type and order, contents = every line.
+

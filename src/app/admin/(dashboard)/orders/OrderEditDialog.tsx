@@ -17,13 +17,30 @@ import type { AdminOrderRow } from "./types";
 
 /** 124 — «تعديل الطلب»: every field of the order in one form, saved in one transaction. */
 
+/**
+ * One product line of the form (140). Line 0 is the main product. A line with
+ * productId is picked from the product list; a line without one is an old
+ * free-text line, kept as it was (price and quantity editable, or removed).
+ */
+type FormLine = {
+  key: string;
+  productId: string | null;
+  /** Name of a free-text line (a product line shows the product's name). */
+  name: string;
+  kind: "item" | "upsell";
+  unitText: string;
+  qtyText: string;
+  /** The price was filled from the catalog / quantity offer (it follows the quantity), not typed. */
+  auto: boolean;
+};
+
 type Form = {
   customerName: string;
   phone: string;
-  productId: string;
-  quantity: string;
-  upsell: Array<OrderEditUpsell & { key: string; unitText: string; qtyText: string }>;
+  lines: FormLine[];
   total: string;
+  /** The admin typed the total by hand (otherwise it follows the lines). */
+  totalManual: boolean;
   deliveryArea: string;
   deliveryAddress: string;
   isInterior: boolean;
@@ -45,10 +62,22 @@ function toForm(v: OrderEditValues): Form {
   return {
     customerName: v.customerName,
     phone: v.phone,
-    productId: v.productId,
-    quantity: String(v.quantity),
-    upsell: v.upsellItems.map((i, n) => ({ ...i, key: `u${n}`, unitText: String(i.unit_price), qtyText: String(i.quantity ?? 1) })),
+    lines: [
+      { key: "main", productId: v.productId, name: "", kind: "item", unitText: String(v.unitPrice), qtyText: String(v.quantity), auto: false },
+      ...v.upsellItems.map(
+        (i, n): FormLine => ({
+          key: `u${n}`,
+          productId: i.product_id ?? null,
+          name: String(i.name_ar ?? ""),
+          kind: i.kind === "upsell" ? "upsell" : "item",
+          unitText: String(i.unit_price),
+          qtyText: String(i.quantity ?? 1),
+          auto: false,
+        }),
+      ),
+    ],
     total: String(v.totalPrice),
+    totalManual: false,
     deliveryArea: v.isInterior ? "" : v.deliveryArea,
     deliveryAddress: v.isInterior ? "" : v.deliveryAddress,
     isInterior: v.isInterior,
@@ -71,6 +100,36 @@ const n = (s: string): number | null => {
 };
 
 const round2 = (v: number) => Math.round(v * 100) / 100;
+
+/** Valid quantity of a line (1..1000), else null. */
+const lineQty = (l: FormLine): number | null => {
+  const q = Number(l.qtyText || "1");
+  return Number.isInteger(q) && q >= 1 && q <= 1000 ? q : null;
+};
+
+/** Valid unit price of a line, else null. */
+const lineUnit = (l: FormLine): number | null => {
+  const u = n(l.unitText);
+  // Rounded like the server stores it, so the live total matches the saved one.
+  return u === null || Number.isNaN(u) || u < 0 ? null : round2(u);
+};
+
+/** Sum of the lines, or null while a line is not valid. */
+function linesSum(lines: FormLine[]): number | null {
+  let sum = 0;
+  for (const l of lines) {
+    const q = lineQty(l);
+    const u = lineUnit(l);
+    if (q === null || u === null) return null;
+    sum += u * q;
+  }
+  return round2(sum);
+}
+
+/** The lines of the order as loaded (same formula as the server: main unit × quantity + extras). */
+function originalLinesSum(v: OrderEditValues): number {
+  return round2(v.unitPrice * v.quantity + v.upsellItems.reduce((s, i) => s + Number(i.unit_price) * Number(i.quantity ?? 1), 0));
+}
 
 export function OrderEditDialog({
   orderId,
@@ -107,36 +166,129 @@ export function OrderEditDialog({
     load();
   }, [load]);
 
-  const product = useMemo(() => data?.products.find((p) => p.id === form?.productId), [data, form?.productId]);
+  const mainProductId = form?.lines[0]?.productId ?? null;
+  const product = useMemo(() => data?.products.find((p) => p.id === mainProductId), [data, mainProductId]);
+  const productById = useMemo(() => new Map((data?.products ?? []).map((p) => [p.id, p])), [data]);
 
-  /** Product (quantity offer or price × quantity) + add-ons + the transport fee the customer pays for the interior. */
-  const suggestTotal = useCallback(
-    (f: Form): number | null => {
-      if (!data) return null;
-      const p = data.products.find((x) => x.id === f.productId);
-      const q = Number(f.quantity);
-      if (!p || !Number.isInteger(q) || q < 1) return null;
-      const base = data.quantityOffers[`${p.id}:${q}`] ?? p.price * q;
-      const addons = f.upsell.reduce((s, i) => s + (Number(i.unitText) || 0) * (Number(i.qtyText) || 1), 0);
-      // Same rule as orders_add_interior_transport_fee (the customer pays it): products under 700 pay at least 100.
-      const transport = f.isInterior ? (p.price < 700 ? Math.max(p.interiorTransportFee, 100) : p.interiorTransportFee) : 0;
-      return round2(base + addons + transport);
+  /** The transport fee the customer pays for the interior (orders_add_interior_transport_fee): products under 700 pay at least 100. */
+  const transportFee = useCallback(
+    (productId: string | null | undefined): number => {
+      const p = productId ? productById.get(productId) : undefined;
+      if (!p) return 0;
+      return p.price < 700 ? Math.max(p.interiorTransportFee, 100) : p.interiorTransportFee;
     },
-    [data],
+    [productById],
   );
 
-  const suggestion = form ? suggestTotal(form) : null;
+  /**
+   * The total the lines give: old total − old lines + new lines (whatever else
+   * the old total held, like the station fee, stays), plus the transport fee
+   * when the order moves to / from the interior.
+   */
+  const computeTotal = useCallback(
+    (f: Form): number | null => {
+      if (!data) return null;
+      const sum = linesSum(f.lines);
+      if (sum === null) return null;
+      const o = data.values;
+      let total = o.totalPrice - originalLinesSum(o) + sum;
+      if (f.isInterior && !o.isInterior) total += transportFee(f.lines[0]?.productId);
+      if (!f.isInterior && o.isInterior) total -= transportFee(o.productId);
+      return round2(total);
+    },
+    [data, transportFee],
+  );
 
-  const update = (patch: Partial<Form>, recompute = false) =>
+  const computed = form ? computeTotal(form) : null;
+
+  /** Applies a change; the total follows the lines unless the admin typed it. */
+  const update = (patch: Partial<Form>) =>
     setForm((cur) => {
       if (!cur) return cur;
       const next = { ...cur, ...patch };
-      if (recompute) {
-        const s = suggestTotal(next);
-        if (s !== null && s > 0) next.total = String(s);
+      if (!next.totalManual && (patch.lines || patch.isInterior !== undefined)) {
+        const c = computeTotal(next);
+        if (c !== null && c > 0) next.total = String(c);
       }
       return next;
     });
+
+  /** Catalog unit price of a product for a quantity: the quantity offer if any, else discount_price ?? price. */
+  const catalogUnit = (productId: string, qty: number): number | null => {
+    if (!data) return null;
+    const offer = data.quantityOffers[`${productId}:${qty}`];
+    if (offer !== undefined) return round2(offer / qty);
+    const p = productById.get(productId);
+    return p ? p.price : null;
+  };
+
+  const setLines = (fn: (lines: FormLine[]) => FormLine[]) => {
+    if (!form) return;
+    update({ lines: fn(form.lines) });
+  };
+
+  const pickProduct = (k: number, productId: string) =>
+    setLines((lines) =>
+      lines.map((l, j) => {
+        if (j !== k) return l;
+        const q = lineQty(l) ?? 1;
+        const unit = catalogUnit(productId, q);
+        return { ...l, productId, name: "", kind: "item", unitText: unit === null ? l.unitText : String(unit), auto: unit !== null };
+      }),
+    );
+
+  const setLineQty = (k: number, qtyText: string) =>
+    setLines((lines) =>
+      lines.map((l, j) => {
+        if (j !== k) return l;
+        const next = { ...l, qtyText };
+        const q = lineQty(next);
+        if (!l.productId || q === null || !data) return next;
+        // A quantity offer applies to the new quantity; an automatic price follows the catalog; a typed or historical price stays.
+        const offer = data.quantityOffers[`${l.productId}:${q}`];
+        if (offer !== undefined) return { ...next, unitText: String(round2(offer / q)), auto: true };
+        if (l.auto) {
+          const unit = catalogUnit(l.productId, q);
+          if (unit !== null) return { ...next, unitText: String(unit) };
+        }
+        return next;
+      }),
+    );
+
+  const setLineUnit = (k: number, unitText: string) =>
+    setLines((lines) => lines.map((l, j) => (j === k ? { ...l, unitText, auto: false } : l)));
+
+  const removeLine = (k: number) => {
+    if (!form || form.lines.length <= 1) return;
+    if (k === 0) {
+      // The first other product of the list becomes the main one (a free-text line cannot).
+      const next = form.lines.findIndex((l, j) => j > 0 && l.productId);
+      if (next < 0) {
+        toast.error("لا يمكن حذف المنتج الرئيسي: بقية المنتجات ليست من قائمة المنتجات.");
+        return;
+      }
+      update({ lines: [form.lines[next], ...form.lines.filter((_, j) => j !== 0 && j !== next)] });
+      return;
+    }
+    update({ lines: form.lines.filter((_, j) => j !== k) });
+  };
+
+  const addLine = (productId: string) => {
+    if (!form || !productId) return;
+    const existing = form.lines.findIndex((l) => l.productId === productId);
+    if (existing >= 0) {
+      // Already in the order: one more piece on its line instead of a second line.
+      setLineQty(existing, String((lineQty(form.lines[existing]) ?? 1) + 1));
+      return;
+    }
+    const unit = catalogUnit(productId, 1);
+    update({
+      lines: [
+        ...form.lines,
+        { key: `n${Date.now()}`, productId, name: "", kind: "item", unitText: unit === null ? "" : String(unit), qtyText: "1", auto: unit !== null },
+      ],
+    });
+  };
 
   const setInterior = (interior: boolean) =>
     setForm((cur) => {
@@ -160,8 +312,10 @@ export function OrderEditDialog({
         next.deliveryCost = cost === null ? "" : String(orig.isInterior && oldFee > 0 && cost >= oldFee ? cost - oldFee : cost);
         if (!next.deliveryArea) next.deliveryArea = orig.isInterior ? "" : orig.deliveryArea;
       }
-      const s = suggestTotal(next);
-      if (s !== null && s > 0) next.total = String(s);
+      if (!next.totalManual) {
+        const c = computeTotal(next);
+        if (c !== null && c > 0) next.total = String(c);
+      }
       return next;
     });
 
@@ -178,32 +332,52 @@ export function OrderEditDialog({
     const p: OrderEditPatch = {};
     if (f.customerName.trim() !== o.customerName.trim()) p.customer_name = f.customerName;
     if (f.phone.trim() !== o.phone.trim()) p.phone = f.phone;
-    if (f.productId !== o.productId) p.product_id = f.productId;
-    const q = Number(f.quantity);
-    if (!Number.isInteger(q) || q < 1 || q > 1000) return "الكمية يجب أن تكون رقماً صحيحاً من 1 إلى 1000.";
-    if (q !== o.quantity) p.quantity = q;
-    const items: OrderEditUpsell[] = [];
-    for (const i of f.upsell) {
-      const name = String(i.name_ar ?? "").trim();
-      const unit = Number(i.unitText);
-      const qty = Number(i.qtyText || "1");
-      if (!name && !i.unitText.trim()) continue;
-      if (!name) return "اكتب اسم المنتج الإضافي.";
-      if (!Number.isFinite(unit) || unit < 0) return "سعر المنتج الإضافي غير صالح.";
-      if (!Number.isInteger(qty) || qty < 1) return "كمية المنتج الإضافي غير صالحة.";
-      const { key: _k, unitText: _u, qtyText: _q, ...rest } = i;
-      void _k;
-      void _u;
-      void _q;
-      items.push({ ...rest, name_ar: name, unit_price: unit, quantity: qty });
+    // Lines (140): any change sends every line — main product, quantity and unit price, and the other lines.
+    const main = f.lines[0];
+    if (!main?.productId) return "اختر المنتج.";
+    const ids = new Set<string>();
+    for (const l of f.lines) {
+      if (lineQty(l) === null) return "الكمية يجب أن تكون رقماً صحيحاً من 1 إلى 1000.";
+      if (lineUnit(l) === null) return "سعر المنتج غير صالح.";
+      if (l.productId) {
+        if (ids.has(l.productId)) return "المنتج موجود في الطلب مرة واحدة فقط، غيّر الكمية";
+        ids.add(l.productId);
+      }
     }
-    const same =
-      items.length === o.upsellItems.length &&
-      items.every((x, k) => x.name_ar === o.upsellItems[k]?.name_ar && x.unit_price === Number(o.upsellItems[k]?.unit_price) && x.quantity === Number(o.upsellItems[k]?.quantity ?? 1));
-    if (!same) p.upsell_items = items;
+    const items: OrderEditUpsell[] = f.lines.slice(1).map((l) =>
+      l.productId
+        ? { product_id: l.productId, quantity: lineQty(l)!, unit_price: lineUnit(l)!, kind: l.kind }
+        : { name_ar: l.name, quantity: lineQty(l)!, unit_price: lineUnit(l)!, kind: l.kind },
+    );
+    const q = lineQty(main)!;
+    const unit = round2(lineUnit(main)!);
+    const linesChanged =
+      main.productId !== o.productId ||
+      q !== o.quantity ||
+      unit !== round2(o.unitPrice) ||
+      items.length !== o.upsellItems.length ||
+      items.some((x, k) => {
+        const old = o.upsellItems[k];
+        return (
+          !old ||
+          (x.product_id ?? null) !== (old.product_id ?? null) ||
+          (!x.product_id && x.name_ar !== old.name_ar) ||
+          x.quantity !== Number(old.quantity ?? 1) ||
+          round2(x.unit_price) !== round2(Number(old.unit_price))
+        );
+      });
     const total = n(f.total);
     if (total === null || Number.isNaN(total) || total <= 0) return "السعر الإجمالي يجب أن يكون أكبر من صفر.";
-    if (round2(total) !== round2(o.totalPrice)) p.total_price = round2(total);
+    if (linesChanged) {
+      p.product_id = main.productId;
+      p.quantity = q;
+      p.unit_price = unit;
+      p.upsell_items = items;
+      // The server moves the total by what the lines moved; a different total is sent only when it was typed (or the transport fee moved).
+      const sum = linesSum(f.lines)!;
+      const expected = round2(o.totalPrice - originalLinesSum(o) + sum);
+      if (round2(total) !== expected) p.total_price = round2(total);
+    } else if (round2(total) !== round2(o.totalPrice)) p.total_price = round2(total);
     const station = n(f.stationFee);
     const cost = n(f.deliveryCost);
     if (Number.isNaN(station as number) || (station !== null && station < 0)) return "رسوم المحطة غير صالحة.";
@@ -334,83 +508,112 @@ export function OrderEditDialog({
 
               <section className="space-y-3 border-t border-line pt-4">
                 <h3 className="text-sm font-semibold">المنتج والسعر</h3>
-                <label className={label}>
-                  المنتج
-                  <select className={input} value={form.productId} onChange={(e) => update({ productId: e.target.value }, true)}>
-                    {data.products.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name} — {p.price}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className={label}>
-                  الكمية
-                  <input
-                    className={input}
-                    dir="ltr"
-                    type="number"
-                    min={1}
-                    step={1}
-                    inputMode="numeric"
-                    value={form.quantity}
-                    onChange={(e) => update({ quantity: e.target.value }, true)}
-                  />
-                </label>
                 <div className="space-y-2">
-                  <p className="text-xs font-semibold text-muted">المنتجات الإضافية</p>
-                  {form.upsell.length === 0 ? <p className="text-xs text-muted">لا شيء.</p> : null}
-                  {form.upsell.map((item, k) => (
-                    <div key={item.key} className="grid grid-cols-[1fr_5.5rem_4rem_auto] items-center gap-2">
-                      <input
-                        className={input}
-                        placeholder="الاسم"
-                        value={String(item.name_ar ?? "")}
-                        onChange={(e) => update({ upsell: form.upsell.map((x, j) => (j === k ? { ...x, name_ar: e.target.value } : x)) })}
-                      />
-                      <input
-                        className={input}
-                        dir="ltr"
-                        inputMode="decimal"
-                        placeholder="السعر"
-                        value={item.unitText}
-                        onChange={(e) => update({ upsell: form.upsell.map((x, j) => (j === k ? { ...x, unitText: e.target.value } : x)) }, true)}
-                      />
-                      <input
-                        className={input}
-                        dir="ltr"
-                        inputMode="numeric"
-                        placeholder="الكمية"
-                        value={item.qtyText}
-                        onChange={(e) => update({ upsell: form.upsell.map((x, j) => (j === k ? { ...x, qtyText: e.target.value } : x)) }, true)}
-                      />
-                      <button
-                        type="button"
-                        aria-label="حذف"
-                        className="min-h-[44px] rounded-xl px-2 text-danger"
-                        onClick={() => update({ upsell: form.upsell.filter((_, j) => j !== k) }, true)}
-                      >
-                        ✕
-                      </button>
-                    </div>
-                  ))}
-                  <button
-                    type="button"
-                    className="text-xs font-semibold text-brand"
-                    onClick={() => update({ upsell: [...form.upsell, { key: `n${Date.now()}`, name_ar: "", unit_price: 0, quantity: 1, unitText: "", qtyText: "1" }] })}
+                  {form.lines.map((line, k) => {
+                    const taken = new Set(form.lines.filter((_, j) => j !== k).map((l) => l.productId).filter(Boolean));
+                    const options = data.products.filter((x) => !taken.has(x.id) && (x.pickable || x.id === line.productId));
+                    const q = lineQty(line);
+                    const u = lineUnit(line);
+                    return (
+                      <div key={line.key} className="space-y-2 rounded-xl bg-fill p-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-muted">
+                            {k === 0 ? "المنتج الرئيسي" : line.kind === "upsell" ? "عرض إضافي" : `منتج ${k + 1}`}
+                          </span>
+                          {form.lines.length > 1 ? (
+                            <button
+                              type="button"
+                              aria-label="حذف المنتج"
+                              className="min-h-[36px] rounded-xl px-2 text-xs font-semibold text-danger"
+                              onClick={() => removeLine(k)}
+                            >
+                              حذف ✕
+                            </button>
+                          ) : null}
+                        </div>
+                        {line.productId ? (
+                          <select className={input} value={line.productId} onChange={(e) => pickProduct(k, e.target.value)}>
+                            {options.map((x) => (
+                              <option key={x.id} value={x.id}>
+                                {x.name} — {x.price}
+                                {x.pickable ? "" : " (غير متاح للبيع)"}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <p className="text-sm">
+                            {line.name || "—"} <span className="text-xs text-muted">(سطر قديم بدون منتج من القائمة)</span>
+                          </p>
+                        )}
+                        <div className="grid grid-cols-[1fr_5.5rem] gap-2">
+                          <label className={label}>
+                            سعر القطعة
+                            <input
+                              className={input}
+                              dir="ltr"
+                              inputMode="decimal"
+                              value={line.unitText}
+                              onChange={(e) => setLineUnit(k, e.target.value)}
+                            />
+                          </label>
+                          <label className={label}>
+                            الكمية
+                            <input
+                              className={input}
+                              dir="ltr"
+                              type="number"
+                              min={1}
+                              max={1000}
+                              step={1}
+                              inputMode="numeric"
+                              value={line.qtyText}
+                              onChange={(e) => setLineQty(k, e.target.value)}
+                            />
+                          </label>
+                        </div>
+                        {q !== null && u !== null ? (
+                          <p className="text-xs text-muted" dir="ltr">
+                            {u} × {q} = {round2(u * q)}
+                          </p>
+                        ) : null}
+                      </div>
+                    );
+                  })}
+                  <select
+                    className={input}
+                    value=""
+                    aria-label="إضافة منتج"
+                    onChange={(e) => addLine(e.target.value)}
                   >
-                    + إضافة منتج إضافي
-                  </button>
+                    <option value="">+ إضافة منتج من القائمة</option>
+                    {data.products
+                      .filter((x) => x.pickable && !form.lines.some((l) => l.productId === x.id))
+                      .map((x) => (
+                        <option key={x.id} value={x.id}>
+                          {x.name} — {x.price}
+                        </option>
+                      ))}
+                  </select>
                 </div>
                 <label className={label}>
                   السعر الإجمالي (أوقية)
-                  <input className={input} dir="ltr" inputMode="decimal" value={form.total} onChange={(e) => update({ total: e.target.value })} />
+                  <input
+                    className={input}
+                    dir="ltr"
+                    inputMode="decimal"
+                    value={form.total}
+                    onChange={(e) => update({ total: e.target.value, totalManual: true })}
+                  />
                 </label>
-                {suggestion !== null && n(form.total) !== suggestion ? (
+                {computed !== null && n(form.total) !== computed ? (
                   <p className="text-xs text-muted">
-                    الإجمالي المقترح: {suggestion}
-                    {product && form.isInterior ? " (مع رسوم النقل على الزبون)" : ""}{" "}
-                    <button type="button" className="font-semibold text-brand underline" onClick={() => update({ total: String(suggestion) })}>
+                    الإجمالي حسب المنتجات: {computed}
+                    {product && form.isInterior !== data.values.isInterior ? " (مع تغيّر رسوم النقل على الزبون)" : ""}{" "}
+                    <button
+                      type="button"
+                      className="font-semibold text-brand underline"
+                      onClick={() => update({ total: String(computed), totalManual: false })}
+                    >
                       استخدامه
                     </button>
                   </p>

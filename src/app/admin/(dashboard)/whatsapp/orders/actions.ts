@@ -8,6 +8,7 @@ import { updateOrderStatusWithEffects } from "@/lib/orders/update-status";
 import { createServiceClient } from "@/lib/supabase/service";
 import { NAME_FALLBACK_AR, ORDER_NO_ANSWER_TEMPLATE } from "@/lib/whatsapp/templates";
 import { sendWhatsApp } from "@/lib/whatsapp/wa-send-client";
+import { parseExtraItems } from "@/lib/orders/order-lines";
 
 export type BotOrderActionResult = { ok: true; notice?: string } | { ok: false; error: string };
 
@@ -67,7 +68,7 @@ export async function markBotOrderNoAnswerAction(orderId: string, notifyCustomer
     const supabase = createServiceClient();
     const { data: order, error } = await supabase
       .from("orders")
-      .select("id, status, customer_name, quantity, call_attempts, wa_conversation_id, products(name_ar), wa_conversations(wa_id, wa_user_id)")
+      .select("id, status, customer_name, quantity, upsell_items, call_attempts, wa_conversation_id, products(name_ar), wa_conversations(wa_id, wa_user_id)")
       .eq("id", orderId)
       .is("deleted_at", null)
       .maybeSingle();
@@ -88,7 +89,11 @@ export async function markBotOrderNoAnswerAction(orderId: string, notifyCustomer
     const product = (order as { products?: { name_ar?: string | null } | null }).products;
     const conv = (order as { wa_conversations?: { wa_id?: string | null; wa_user_id?: string | null } | null }).wa_conversations;
     const name = (order.customer_name as string | null)?.trim() || NAME_FALLBACK_AR;
-    const productName = `${product?.name_ar?.trim() || "طلبك"} × ${order.quantity ?? 1}`;
+    // Every product of the order (140); a one-product order reads as before.
+    const productName = [
+      `${product?.name_ar?.trim() || "طلبك"} × ${order.quantity ?? 1}`,
+      ...parseExtraItems(order.upsell_items).map((i) => `${String(i.name_ar ?? "").trim() || "منتج"} × ${Math.max(1, Number(i.quantity ?? 1) || 1)}`),
+    ].join(" + ");
     try {
       const sent = await sendWhatsApp({
         purpose: "order_confirmation",

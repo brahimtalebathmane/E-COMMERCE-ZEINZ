@@ -1,4 +1,5 @@
 import type { AffiliateCommissionType, FulfillmentType, OrderStatus } from "@/types";
+import { splitOrderProfit, type ProfitExtraLine } from "./order-profit-lines";
 
 /**
  * Statuses that count toward realized revenue for the INTERNAL profit calculation.
@@ -48,6 +49,12 @@ export type ProfitOrderInput = {
   affiliate_fixed_commission_at_order?: number | null;
   /** products.affiliate_sell_price snapshot at order creation. Null falls back to the product's current value. */
   affiliate_sell_price_at_order?: number | null;
+  /**
+   * Extra lines of the order (orders.upsell_items, migration 140), trimmed by
+   * toProfitExtraLines. Owned orders only: each line counts for its own product
+   * (pieces, revenue, cost); the main product keeps total_price − those lines.
+   */
+  upsell_items?: ProfitExtraLine[] | null;
 };
 
 /**
@@ -99,13 +106,14 @@ export type ProductProfitRow = {
    * immediately but must never change `cogs` for past orders.
    */
   costPrice: number;
-  /** Count of revenue-generating orders (shipped only, and — for affiliate set_price — cost-finalized only). */
+  /** Pieces sold (shipped only, and — for affiliate set_price — cost-finalized only), extra lines of other orders included. */
   unitsSold: number;
   /**
    * Count of revenue-generating ORDER ROWS (not units — a qty=3 order counts
    * once here, three times in unitsSold). Same qualifying set as unitsSold,
    * incremented in lockstep so CPO/AOV/avg-order-profit (metrics.ts) never
-   * drift from a separately-counted order total.
+   * drift from a separately-counted order total. Counts the MAIN product of
+   * an order only: a product sold as an extra line adds pieces, not orders.
    */
   ordersCount: number;
   /** Owned: sum of selling prices. Affiliate fixed: sum of commission earned. Affiliate set_price: sum of sell price. */
@@ -234,7 +242,11 @@ export type AdSpendDailyRow = { product_id: string; date: string; amount: number
  * server render and the client-side live recalculation.
  *
  * Formula by product type (all gated on isRevenueStatus, i.e. status='shipped'):
- * - owned: revenue − cost×qty − delivery_cost − adSpend (unchanged).
+ * - owned: revenue − cost×qty − delivery_cost − adSpend (unchanged). With
+ *   extra lines (140) each line counts for its own product (splitOrderProfit);
+ *   the order count, delivery cost and the rest of total_price stay on the
+ *   main product, so the grand total is still the sum of total_price. The
+ *   order is in or out as a whole by its main product's cutoff.
  * - affiliate fixed: +commission×qty per order − adSpend. No COGS/delivery.
  * - affiliate set_price: sell_price×qty − cost×qty − affiliate_other_costs − adSpend,
  *   but ONLY once affiliate_costs_finalized=true — otherwise the order is tallied
@@ -266,7 +278,7 @@ export function buildProductProfitRows(params: {
   const { orders, products, adSpendDaily, mruPerUnitByCurrency } = params;
   const byProduct = new Map<string, ProductProfitRow>();
 
-  function ensureRow(productId: string): ProductProfitRow {
+  function ensureRow(productId: string, fallbackName?: string | null): ProductProfitRow {
     let row = byProduct.get(productId);
     if (!row) {
       const meta = products.get(productId);
@@ -275,7 +287,7 @@ export function buildProductProfitRows(params: {
       const cost = meta?.costPrice;
       row = {
         productId,
-        name: meta?.name ?? "—",
+        name: meta?.name ?? (fallbackName || "—"),
         fulfillmentType,
         currency: isAffiliate ? meta?.currency ?? "" : "MRU",
         costPrice: cost != null && Number.isFinite(cost) ? cost : 0,
@@ -319,11 +331,26 @@ export function buildProductProfitRows(params: {
     if (row.fulfillmentType === "owned") {
       const price = Number(order.total_price);
       const delivery = Number(order.delivery_cost);
+      // 140: extra lines go to their own product; the order (count, delivery)
+      // and the rest of total_price stay on the main product.
+      const split = splitOrderProfit({
+        totalPrice: Number.isFinite(price) ? price : 0,
+        mainQuantity: quantity,
+        mainUnitCost: unitCost,
+        extraLines: order.upsell_items,
+        costOf: (pid) => products.get(pid)?.costPrice,
+      });
       row.unitsSold += quantity;
       row.ordersCount += 1;
-      row.grossRevenue += Number.isFinite(price) ? price : 0;
-      row.cogs += unitCost * quantity;
+      row.grossRevenue += split.mainRevenue;
+      row.cogs += split.mainCogs;
       row.deliveryCost += Number.isFinite(delivery) ? delivery : 0;
+      for (const x of split.extras) {
+        const xrow = ensureRow(x.productId, x.name);
+        xrow.unitsSold += x.quantity;
+        xrow.grossRevenue += x.revenue;
+        xrow.cogs += x.cogs;
+      }
       continue;
     }
 

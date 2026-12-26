@@ -6,6 +6,7 @@ import { canEditWholeOrder, PERMISSIONS } from "@/lib/auth/permissions";
 import { createServiceClient } from "@/lib/supabase/service";
 import { agentHeader, detailsText, mayAutoSend, readSettings, type AgentOrder } from "@/lib/automation/logic";
 import { sendWhatsApp } from "@/lib/whatsapp/wa-send-client";
+import { mainUnitPrice, parseExtraItems, type OrderLinesRow } from "@/lib/orders/order-lines";
 import { ADMIN_ORDER_SELECT } from "./queries";
 import type { AdminOrderRow } from "./types";
 
@@ -21,13 +22,27 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type Result<T> = { ok: true; data: T } | { ok: false; error: string };
 
-export type OrderEditUpsell = { name_ar: string; unit_price: number; quantity: number; product_id?: string | null; [k: string]: unknown };
+/**
+ * An extra line of the order (upsell_items, 140). A line with product_id is a
+ * product of the list: the server sets its name and cost. A line without one
+ * is an old free-text line: it is sent back with its name_ar, as it was.
+ */
+export type OrderEditUpsell = {
+  product_id?: string | null;
+  name_ar?: string | null;
+  unit_price: number;
+  quantity: number;
+  kind?: "item" | "upsell";
+  offer_id?: string | null;
+};
 
 export type OrderEditValues = {
   customerName: string;
   phone: string;
   productId: string;
   quantity: number;
+  /** Unit price of the main line. */
+  unitPrice: number;
   upsellItems: OrderEditUpsell[];
   totalPrice: number;
   deliveryArea: string;
@@ -47,7 +62,8 @@ export type OrderEditData = {
   updatedAt: string;
   status: string;
   values: OrderEditValues;
-  products: Array<{ id: string; name: string; price: number; interiorTransportFee: number }>;
+  /** price = discount_price ?? price. pickable: owned and live (the manual-sale list); others are shown only when already in the order. */
+  products: Array<{ id: string; name: string; price: number; interiorTransportFee: number; pickable: boolean }>;
   /** product_quantity_prices: `${productId}:${quantity}` → total. */
   quantityOffers: Record<string, number>;
   agents: Array<{ id: string; name: string; active: boolean }>;
@@ -83,7 +99,7 @@ export async function loadOrderEditAction(orderId: string): Promise<Result<Order
     const [products, agents, companies, group, settled, collected] = await Promise.all([
       supabase
         .from("products")
-        .select("id, name_ar, price, discount_price, interior_transport_fee")
+        .select("id, name_ar, price, discount_price, interior_transport_fee, fulfillment_type, deleted_at")
         .eq("country_id", country)
         .order("name_ar"),
       supabase.from("treasury_parties").select("id, name, is_active").eq("type", "delivery_agent").eq("country_id", country).order("name"),
@@ -106,7 +122,15 @@ export async function loadOrderEditAction(orderId: string): Promise<Result<Order
         .is("collection_voided_at", null),
     ]);
     if (products.error) return { ok: false, error: products.error.message };
-    const productRows = (products.data ?? []) as Array<{ id: string; name_ar: string; price: number; discount_price: number | null; interior_transport_fee: number | null }>;
+    const productRows = (products.data ?? []) as Array<{
+      id: string;
+      name_ar: string;
+      price: number;
+      discount_price: number | null;
+      interior_transport_fee: number | null;
+      fulfillment_type: string | null;
+      deleted_at: string | null;
+    }>;
     const ids = productRows.map((p) => p.id);
     const offers: Record<string, number> = {};
     if (ids.length) {
@@ -117,7 +141,7 @@ export async function loadOrderEditAction(orderId: string): Promise<Result<Order
       }
     }
     const agentId = (row.delivery_agent_id as string | null) ?? null;
-    const upsell = Array.isArray(row.upsell_items) ? (row.upsell_items as OrderEditUpsell[]) : [];
+    const upsell = parseExtraItems(row.upsell_items);
     const interior =
       row.is_interior === true || !!String(row.delivery_wilaya ?? "").trim() || !!String(row.transport_company ?? "").trim();
     return {
@@ -130,7 +154,15 @@ export async function loadOrderEditAction(orderId: string): Promise<Result<Order
           phone: String(row.phone ?? ""),
           productId: String(row.product_id),
           quantity: Number(row.quantity ?? 1),
-          upsellItems: upsell.map((i) => ({ ...i, name_ar: String(i.name_ar ?? ""), unit_price: Number(i.unit_price ?? 0), quantity: Number(i.quantity ?? 1) })),
+          unitPrice: mainUnitPrice(row as OrderLinesRow),
+          upsellItems: upsell.map((i) => ({
+            product_id: i.product_id ? String(i.product_id) : null,
+            name_ar: String(i.name_ar ?? ""),
+            unit_price: Number(i.unit_price ?? 0),
+            quantity: Math.max(1, Number(i.quantity ?? 1) || 1),
+            kind: i.kind === "upsell" || (!i.kind && i.offer_id) ? "upsell" : "item",
+            offer_id: i.offer_id ? String(i.offer_id) : null,
+          })),
           totalPrice: Number(row.total_price),
           deliveryArea: String(row.delivery_area ?? ""),
           deliveryAddress: String(row.delivery_address ?? ""),
@@ -149,6 +181,7 @@ export async function loadOrderEditAction(orderId: string): Promise<Result<Order
           name: p.name_ar,
           price: Number(p.discount_price ?? p.price),
           interiorTransportFee: Number(p.interior_transport_fee ?? 0),
+          pickable: p.fulfillment_type === "owned" && !p.deleted_at,
         })),
         quantityOffers: offers,
         agents: ((agents.data ?? []) as Array<{ id: string; name: string; is_active: boolean }>)
@@ -176,6 +209,9 @@ const ERRORS: Record<string, string> = {
   product_other_country: "المنتج من دولة أخرى. اختر منتجاً من نفس الدولة.",
   invalid_quantity: "الكمية يجب أن تكون رقماً صحيحاً من 1 إلى 1000.",
   invalid_upsell: "المنتجات الإضافية غير صالحة (السعر والكمية).",
+  duplicate_product: "المنتج موجود في الطلب مرة واحدة فقط، غيّر الكمية",
+  item_not_in_list: "كل منتج جديد يجب أن يكون من قائمة المنتجات",
+  product_not_available: "المنتج غير متاح: مؤرشف أو ليس من منتجاتنا. اختر منتجاً من القائمة.",
   invalid_amount: "السعر الإجمالي يجب أن يكون أكبر من صفر.",
   invalid_station_fee: "رسوم المحطة لا تكون سالبة.",
   invalid_delivery_cost: "تكلفة التوصيل لا تكون سالبة.",
@@ -189,6 +225,8 @@ export type OrderEditPatch = Partial<{
   phone: string;
   product_id: string;
   quantity: number;
+  /** 140: the main line's unit price; with it the server moves the total by what the lines moved. */
+  unit_price: number;
   upsell_items: OrderEditUpsell[];
   total_price: number;
   delivery_area: string;
@@ -205,7 +243,7 @@ export type OrderEditPatch = Partial<{
 }>;
 
 const KEYS: Array<keyof OrderEditPatch> = [
-  "customer_name", "phone", "product_id", "quantity", "upsell_items", "total_price", "delivery_area", "delivery_address",
+  "customer_name", "phone", "product_id", "quantity", "unit_price", "upsell_items", "total_price", "delivery_area", "delivery_address",
   "is_interior", "delivery_wilaya", "delivery_moughataa", "transport_company", "station_fee", "delivery_cost",
   "delivery_agent_id", "customer_language", "note",
 ];
@@ -229,6 +267,10 @@ function cleanPatch(input: OrderEditPatch): OrderEditPatch | string {
         if (typeof v !== "number" || !Number.isInteger(v) || v < 1 || v > 1000) return ERRORS.invalid_quantity;
         out[k] = v;
         break;
+      case "unit_price":
+        if (typeof v !== "number" || !Number.isFinite(v) || v < 0) return "سعر المنتج غير صالح.";
+        out[k] = Math.round(v * 100) / 100;
+        break;
       case "total_price":
         if (typeof v !== "number" || !Number.isFinite(v) || v <= 0) return ERRORS.invalid_amount;
         out[k] = Math.round(v * 100) / 100;
@@ -248,14 +290,29 @@ function cleanPatch(input: OrderEditPatch): OrderEditPatch | string {
         break;
       case "upsell_items": {
         if (!Array.isArray(v) || v.length > 20) return ERRORS.invalid_upsell;
-        const items = [];
+        // Only what the editor chooses goes to the server: it sets the name and the cost (order_clean_items).
+        const items: OrderEditUpsell[] = [];
+        const seen = new Set<string>();
         for (const raw of v as OrderEditUpsell[]) {
-          const unit = Number(raw?.unit_price);
-          const qty = Number(raw?.quantity ?? 1);
-          const name = String(raw?.name_ar ?? "").trim().slice(0, 120);
-          if (!name || !Number.isFinite(unit) || unit < 0 || !Number.isInteger(qty) || qty < 1) return ERRORS.invalid_upsell;
-          items.push({ ...raw, name_ar: name, unit_price: unit, quantity: qty });
+          if (!raw || typeof raw !== "object") return ERRORS.invalid_upsell;
+          const unit = Number(raw.unit_price);
+          const qty = Number(raw.quantity ?? 1);
+          if (!Number.isFinite(unit) || unit < 0 || !Number.isInteger(qty) || qty < 1 || qty > 1000) return ERRORS.invalid_upsell;
+          const kind = raw.kind === "upsell" ? "upsell" : "item";
+          const productId = typeof raw.product_id === "string" ? raw.product_id.trim().toLowerCase() : "";
+          if (productId) {
+            if (!UUID.test(productId)) return "المنتج غير صالح.";
+            if (seen.has(productId)) return ERRORS.duplicate_product;
+            seen.add(productId);
+            items.push({ product_id: productId, quantity: qty, unit_price: Math.round(unit * 100) / 100, kind });
+          } else {
+            // An old free-text line: the server keeps it only if the order already had it (same name).
+            const name = String(raw.name_ar ?? "");
+            if (!name.trim()) return ERRORS.item_not_in_list;
+            items.push({ name_ar: name, quantity: qty, unit_price: Math.round(unit * 100) / 100, kind });
+          }
         }
+        if (typeof input.product_id === "string" && seen.has(input.product_id.toLowerCase())) return ERRORS.duplicate_product;
         out[k] = items;
         break;
       }

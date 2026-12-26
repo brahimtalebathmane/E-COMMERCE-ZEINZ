@@ -3,6 +3,7 @@
  * only. Typed structurally so Node tests can use a fake.
  */
 import { readSettings, type AgentOrder, type AutomationSettings, type OrderBrief, type PaymentAccount } from "./logic.ts";
+import type { OrderLine } from "./lines.ts";
 
 type DbError = { message: string } | null;
 export type AutomationDb = { rpc(fn: string, args?: Record<string, unknown>): PromiseLike<{ data: unknown; error: DbError }> };
@@ -53,9 +54,21 @@ export type AgentOpenOrder = {
   delivery_area: string | null;
   delivery_state: string | null;
   postponed_until: string | null;
+  /** 140: every line, the order's total and the main quantity. */
+  items?: OrderLine[] | null;
+  total_price?: number | null;
+  quantity?: number | null;
 };
 
-export type CustomerOrder = { id: string; status: string; short_code: string | null; product_name: string; delivery_state: string | null };
+export type CustomerOrder = {
+  id: string;
+  status: string;
+  short_code: string | null;
+  product_name: string;
+  delivery_state: string | null;
+  /** 140: every line of the order. */
+  items?: OrderLine[] | null;
+};
 
 export type PostponedDue = {
   id: string;
@@ -116,6 +129,8 @@ export interface AutomationStore {
   usageVideo?(productId: string, conversationId: string): Promise<UsageVideo | null>;
   usageVideoOrder?(orderId: string): Promise<(UsageVideo & { order_sent: boolean }) | null>;
   usageVideoMark?(orderId: string): Promise<boolean>;
+  /** 140: the usage video of every product of the order that has one (main first); throws on a read error. */
+  usageVideosOrder?(orderId: string): Promise<Array<UsageVideo & { order_sent: boolean }>>;
   messageStatus?(wamid: string): Promise<string | null>;
   postponedDueClaim?(limit: number): Promise<PostponedDue[]>;
   // 108: staff re-offer, withdrawal, auto re-offer on «بدء العمل»
@@ -255,7 +270,12 @@ export function createAutomationStore(db: AutomationDb): AutomationStore {
       });
     },
     async agentOpenOrders(agentId) {
-      return (await call<AgentOpenOrder[]>(db, "automation_agent_open_orders", { p_agent: agentId })) ?? [];
+      const r = (await call<AgentOpenOrder[]>(db, "automation_agent_open_orders", { p_agent: agentId })) ?? [];
+      return r.map((x) => ({
+        ...x,
+        ...(x.total_price !== undefined && x.total_price !== null ? { total_price: num(x.total_price) } : {}),
+        ...(x.quantity !== undefined && x.quantity !== null ? { quantity: num(x.quantity) || 1 } : {}),
+      }));
     },
     async dispatchableAgents() {
       return (await call<Agent[]>(db, "automation_dispatchable_agents")) ?? [];
@@ -321,6 +341,10 @@ export function createAutomationStore(db: AutomationDb): AutomationStore {
     async usageVideoOrder(orderId) {
       const r = await call<UsageVideo & { order_sent: boolean }>(db, "automation_usage_video_order", { p_order: orderId });
       return r?.url ? r : null;
+    },
+    async usageVideosOrder(orderId) {
+      const r = await call<Array<UsageVideo & { order_sent: boolean }>>(db, "automation_usage_videos_order", { p_order: orderId });
+      return (Array.isArray(r) ? r : []).filter((v) => !!v?.url);
     },
     async usageVideoMark(orderId) {
       return (await call<boolean>(db, "automation_usage_video_mark", { p_order: orderId })) === true;

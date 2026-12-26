@@ -22,6 +22,7 @@ const DELETED_ORDER_SELECT = `
   total_price,
   currency,
   status,
+  upsell_items,
   products!inner (
     name_ar,
     country_id
@@ -39,7 +40,8 @@ const ORPHAN_ORDER_SELECT = `
   phone,
   total_price,
   currency,
-  status
+  status,
+  upsell_items
 ` as const;
 
 type Props = {

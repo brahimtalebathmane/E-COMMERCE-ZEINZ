@@ -14,6 +14,8 @@ type PortalOrder = {
   short_code: string | null;
   product: string | null;
   quantity: number;
+  /** 140: every product of the order (order_lines), main first. */
+  items?: Array<{ name_ar?: string | null; quantity?: number | string | null; line_no?: number }> | null;
   total: number;
   customer: string | null;
   phone: string | null;
@@ -40,6 +42,12 @@ const STATE: Record<string, string> = {
 };
 
 const money = (n: number | null | undefined) => `${Math.round(Number(n ?? 0)).toLocaleString("en-US")} أوقية`;
+/** Every product of the order with its quantity (falls back to the main product on an older payload). */
+function productLines(o: PortalOrder): string[] {
+  const items = Array.isArray(o.items) ? o.items : [];
+  if (items.length === 0) return [`${o.product ?? "منتج"} × ${o.quantity}`];
+  return items.map((i) => `${String(i.name_ar ?? "").trim() || "منتج"} × ${Math.max(1, Number(i.quantity ?? 1) || 1)}`);
+}
 const tel = (p: string | null) => (p ? p.replace(/[^\d+]/g, "") : "");
 
 export default async function AgentPortalPage({ params }: { params: Promise<{ token: string }> }) {
@@ -101,11 +109,28 @@ export default async function AgentPortalPage({ params }: { params: Promise<{ to
               <p className="mt-2 text-[16px] font-semibold">
                 {o.customer ?? "زبون"}
               </p>
-              <p className="mt-0.5 text-[14px] text-muted">
-                {o.product ?? "منتج"} × {o.quantity}
-                {o.area ? ` · ${o.area}` : ""}
-                {o.interior ? " · داخل البلاد" : ""}
-              </p>
+              {productLines(o).length > 1 ? (
+                <>
+                  {productLines(o).map((line, n) => (
+                    <p key={n} className="mt-0.5 text-[14px] text-muted">
+                      {n === 0 ? "📦 " : "➕ "}
+                      {line}
+                    </p>
+                  ))}
+                  {o.area || o.interior ? (
+                    <p className="mt-0.5 text-[14px] text-muted">
+                      {o.area ?? ""}
+                      {o.interior ? `${o.area ? " · " : ""}داخل البلاد` : ""}
+                    </p>
+                  ) : null}
+                </>
+              ) : (
+                <p className="mt-0.5 text-[14px] text-muted">
+                  {o.product ?? "منتج"} × {o.quantity}
+                  {o.area ? ` · ${o.area}` : ""}
+                  {o.interior ? " · داخل البلاد" : ""}
+                </p>
+              )}
               {o.address ? <p className="mt-1 text-[13px] text-muted">{o.address}</p> : null}
               {o.postponed_until ? (
                 <p className="mt-1.5 inline-block rounded-full bg-[var(--hue-amber-bg)] px-2.5 py-0.5 text-[12px] font-medium text-[var(--hue-amber-fg)]">

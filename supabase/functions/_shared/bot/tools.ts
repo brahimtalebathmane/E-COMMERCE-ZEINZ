@@ -9,6 +9,8 @@ import type { AppClient, BotConversation, BotOrderRef, BotPendingUpsell, BotProd
 
 export const MAX_IMAGES_PER_RUN = 3;
 export const MAX_ORDER_QUANTITY = 20;
+/** Products in one order (140). */
+export const MAX_ORDER_LINES = 10;
 /** One order per product and conversation within this window (v6: a second area message is not a second order). */
 export const ORDER_DEDUP_MS = 48 * 60 * 60 * 1000;
 /** customer_name when the customer did not give one (the shop rules use it as a placeholder too). */
@@ -38,11 +40,26 @@ export const TOOLS: Anthropic.Tool[] = [
   {
     name: "create_order",
     description:
-      'Create the order as soon as the customer confirms it: they sent their area (district, city or wilaya) after seeing the price, or said yes to "هل نؤكد طلبك؟". Do not ask for a name, an address or a summary first.',
+      'Create the order as soon as the customer confirms it: they sent their area (district, city or wilaya) after seeing the price, or said yes to "هل نؤكد طلبك؟". Do not ask for a name, an address or a summary first. Put EVERY product the customer clearly asked for in this one order (items: one entry per product with its quantity), never one order per product. Asking about a product or its price is not asking for it. If the customer already has a pending or confirmed order in this conversation, do not call this: use add_to_order.',
     input_schema: {
       type: "object",
       properties: {
-        product_id: { type: "string", description: "The product id from the catalog." },
+        items: {
+          type: "array",
+          minItems: 1,
+          maxItems: MAX_ORDER_LINES,
+          description: "Every product of the order with its quantity (one entry per product).",
+          items: {
+            type: "object",
+            properties: {
+              product_id: { type: "string", description: "The product id from the catalog." },
+              quantity: { type: "integer", minimum: 1, maximum: MAX_ORDER_QUANTITY },
+            },
+            required: ["product_id", "quantity"],
+            additionalProperties: false,
+          },
+        },
+        product_id: { type: "string", description: "Only for a one-product order sent without items: the product id from the catalog." },
         quantity: { type: "integer", minimum: 1, maximum: MAX_ORDER_QUANTITY },
         area: { type: "string", description: "Delivery area as the customer wrote it (district, city or wilaya)." },
         summary_confirmed: { type: "boolean", description: "true when the customer confirmed as described above." },
@@ -51,7 +68,34 @@ export const TOOLS: Anthropic.Tool[] = [
         note: { type: "string", description: "Anything the delivery person should know: a delivery time the customer asked for, a landmark." },
         phone: { type: "string", description: "Only if the customer gave a number for the call (8 digits)." },
       },
-      required: ["product_id", "quantity", "area", "summary_confirmed"],
+      required: ["area", "summary_confirmed"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "add_to_order",
+    description:
+      "The customer CLEARLY asks to add another product, or more pieces of a product, while they have a pending or confirmed order in this conversation: adds it to that same order (never a second order). Asking about a product, its price or a photo is NOT a request: then just answer. Never add a product the customer did not clearly ask for. If their latest order was delivered or cancelled, this tool refuses: use create_order once they confirm.",
+    input_schema: {
+      type: "object",
+      properties: {
+        items: {
+          type: "array",
+          minItems: 1,
+          maxItems: MAX_ORDER_LINES,
+          description: "The products to add with the number of pieces to add (one entry per product).",
+          items: {
+            type: "object",
+            properties: {
+              product_id: { type: "string", description: "The product id from the catalog." },
+              quantity: { type: "integer", minimum: 1, maximum: MAX_ORDER_QUANTITY },
+            },
+            required: ["product_id", "quantity"],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ["items"],
       additionalProperties: false,
     },
   },
@@ -134,6 +178,8 @@ export type ToolEffects = {
   orderTotal: number | null;
   /** The product of the order created in this run (upsell trigger, 091). */
   orderProductId: string | null;
+  /** 140: add_to_order added products to this chat's open order (the shop then sends the updated summary). */
+  itemsAdded: { orderId: string; status: string; total: number } | null;
   /** accept_upsell / decline_upsell answered the pending offer (091). */
   upsellAnswer: "accepted" | "declined" | null;
   optedOut: boolean;
@@ -168,6 +214,8 @@ export type ToolContext = {
   extraTools?: Array<{ name: string; run: (input: Record<string, unknown>) => Promise<{ ok: boolean; result: string }> }>;
   /** 117: after an accepted add-on, tell the agent holding the order (new quantity / total). */
   addOnAccepted?: (orderId: string) => Promise<string>;
+  /** add_to_order's idempotency: the same run (or its retry) adds a product once. The newest customer message id. */
+  requestKeyBase?: string;
 };
 
 /** Section 5 (customer_cancel_enabled): the customer wants to cancel an order not yet delivered. */
@@ -189,6 +237,17 @@ export const VIDEO_TOOL: Anthropic.Tool = {
 type Outcome = { ok: boolean; result: string };
 
 const ALREADY_ORDERED = "Already ordered in this conversation. Do not create it again. If the customer wants a change, call handoff_to_human.";
+const NO_OPEN_ORDER =
+  "No open order in this conversation (the latest one is delivered or cancelled): this is a new order. Once the customer confirms (area or yes), call create_order with every product they asked for.";
+
+function openOrderHint(o: BotOrderRef): string {
+  return `The customer already has an open order (${o.id.slice(0, 8).toUpperCase()}, ${o.status}): do not create a second one. If they clearly asked for another product or more pieces, call add_to_order; otherwise answer them.`;
+}
+
+/** True when the product is on any line of the order (main product or upsell_items). */
+export function orderHasProduct(o: Pick<BotOrderRef, "product_id" | "upsell_items">, productId: string): boolean {
+  return o.product_id === productId || (o.upsell_items ?? []).some((i) => !!i && i.product_id === productId);
+}
 
 export class ToolRunner {
   readonly effects: ToolEffects = {
@@ -199,6 +258,7 @@ export class ToolRunner {
     orderId: null,
     orderTotal: null,
     orderProductId: null,
+    itemsAdded: null,
     upsellAnswer: null,
     optedOut: false,
     area: null,
@@ -245,6 +305,8 @@ export class ToolRunner {
         return this.recordArea(input);
       case "create_order":
         return this.createOrder(input);
+      case "add_to_order":
+        return this.addToOrder(input);
       case "handoff_to_human":
         return this.handoff(input);
       case "notify_team":
@@ -296,24 +358,55 @@ export class ToolRunner {
   private recentlyOrdered(productId: string): boolean {
     const now = this.ctx.now?.() ?? Date.now();
     return (this.ctx.orders ?? []).some(
-      (o) => o.product_id === productId && o.status !== "cancelled" && now - Date.parse(o.created_at) < ORDER_DEDUP_MS,
+      (o) => o.status !== "cancelled" && now - Date.parse(o.created_at) < ORDER_DEDUP_MS && orderHasProduct(o, productId),
     );
+  }
+
+  /** The chat's latest order when it is still open (pending / confirmed); a delivered or cancelled one means a new order. */
+  private openOrder(): BotOrderRef | null {
+    const latest = [...(this.ctx.orders ?? [])].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0];
+    return latest && (latest.status === "pending" || latest.status === "confirmed") ? latest : null;
+  }
+
+  /** items [{product_id, quantity}] (or the older product_id + quantity): catalog products, one line each, quantities summed. */
+  private orderItems(input: Record<string, unknown>): Array<{ product: BotProduct; quantity: number }> | string {
+    const raw: Array<Record<string, unknown>> = Array.isArray(input.items)
+      ? (input.items as unknown[]).filter((i): i is Record<string, unknown> => !!i && typeof i === "object")
+      : input.product_id !== undefined
+        ? [{ product_id: input.product_id, quantity: input.quantity }]
+        : [];
+    if (!raw.length) return "Give items: every product the customer asked for with its quantity.";
+    if (raw.length > MAX_ORDER_LINES) return `At most ${MAX_ORDER_LINES} products in one order; more is a wholesale request (hand off).`;
+    const out: Array<{ product: BotProduct; quantity: number }> = [];
+    for (const i of raw) {
+      const p = this.product(i.product_id);
+      if (!p) return "No product with this id in the catalog.";
+      const quantity = typeof i.quantity === "number" ? i.quantity : Number(i.quantity ?? 1);
+      if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_ORDER_QUANTITY) {
+        return `Quantity must be a whole number from 1 to ${MAX_ORDER_QUANTITY}; more is a wholesale request (hand off).`;
+      }
+      const same = out.find((x) => x.product.id === p.id);
+      if (same) same.quantity += quantity;
+      else out.push({ product: p, quantity });
+    }
+    if (out.some((x) => x.quantity > MAX_ORDER_QUANTITY)) {
+      return `Quantity must be a whole number from 1 to ${MAX_ORDER_QUANTITY}; more is a wholesale request (hand off).`;
+    }
+    return out;
   }
 
   private async createOrder(input: Record<string, unknown>): Promise<Outcome> {
     if (input.summary_confirmed !== true) {
       return { ok: false, result: "Not created: the customer has not confirmed yet. Follow the shop rules." };
     }
-    if (this.effects.orderId) return { ok: false, result: "An order was already created in this reply." };
-    const p = this.product(input.product_id);
-    if (!p) return { ok: false, result: "No product with this id in the catalog." };
-    const quantity = typeof input.quantity === "number" ? input.quantity : Number(input.quantity);
-    if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_ORDER_QUANTITY) {
-      return { ok: false, result: `Quantity must be a whole number from 1 to ${MAX_ORDER_QUANTITY}; more is a wholesale request (hand off).` };
-    }
+    if (this.effects.orderId) return { ok: false, result: "An order was already created in this reply. To add a product to it, call add_to_order." };
+    const items = this.orderItems(input);
+    if (typeof items === "string") return { ok: false, result: items };
     const area = cleanText(input.area, 200);
     if (!area || area.length < 2) return { ok: false, result: "Give the area as the customer wrote it." };
-    if (this.recentlyOrdered(p.id)) return { ok: false, result: ALREADY_ORDERED };
+    if (items.every((i) => this.recentlyOrdered(i.product.id))) return { ok: false, result: ALREADY_ORDERED };
+    const open = this.openOrder();
+    if (open) return { ok: false, result: openOrderHint(open) };
 
     // The name the customer gave, else the WhatsApp profile name (for the team only), else the placeholder.
     const given = cleanText(input.customer_name, 100);
@@ -325,28 +418,57 @@ export class ToolRunner {
     const phone =
       normalizeMauritanianPhone(input.phone) ?? normalizeMauritanianPhone(this.ctx.conversation.wa_id ?? null);
     if (!phone) return { ok: false, result: "No valid Mauritanian phone: ask the customer for their phone number (8 digits)." };
+    const main = items[0].product;
 
     if (this.ctx.dryRun) {
-      const total = Math.round(p.price * quantity * 100) / 100;
+      const total = Math.round(items.reduce((s, i) => s + i.product.price * i.quantity, 0) * 100) / 100;
       this.effects.orderId = "TEST";
       this.effects.orderTotal = total;
-      this.effects.orderProductId = p.id;
+      this.effects.orderProductId = main.id;
       this.effects.sideEffects = true;
-      return { ok: true, result: JSON.stringify({ created: true, test: true, total, currency: p.currency, delivery: "free" }) };
+      return {
+        ok: true,
+        result: JSON.stringify({
+          created: true,
+          test: true,
+          ...(items.length > 1 ? { lines: items.map((i) => ({ product: i.product.name_ar, quantity: i.quantity, unit_price: i.product.price })) } : {}),
+          total,
+          currency: main.currency,
+          delivery: "free",
+        }),
+      };
     }
 
-    const r = await this.ctx.app.createOrder({ conversationId: this.ctx.conversation.id, productId: p.id, quantity, customerName, area, address, phone });
+    const r = await this.ctx.app.createOrder({
+      conversationId: this.ctx.conversation.id,
+      // One product: the same body as before (an older app reads productId / quantity only).
+      productId: main.id,
+      quantity: items[0].quantity,
+      ...(items.length > 1 ? { items: items.map((i) => ({ productId: i.product.id, quantity: i.quantity })) } : {}),
+      customerName,
+      area,
+      address,
+      phone,
+    });
     if (!r.ok) {
       this.ctx.log("bot: create_order refused", { conversationId: this.ctx.conversation.id, error: r.error });
+      if (r.error === "open_order") {
+        return { ok: false, result: "The customer already has an open order in this conversation: call add_to_order for the new products (not create_order)." };
+      }
       return { ok: false, result: `The order could not be created (${r.error}). Tell the customer a team member will follow up, and call handoff_to_human.` };
     }
     if (r.duplicate) return { ok: false, result: ALREADY_ORDERED };
+    if (items.length > 1 && !r.lines) {
+      // An app without several products per order kept only the first one: the team adds the others.
+      const rest = items.slice(1).map((i) => `${i.product.name_ar} × ${i.quantity}`).join("، ");
+      this.effects.notices.push(`أضف إلى الطلب ${r.orderId.slice(0, 8).toUpperCase()}: ${rest}`);
+    }
     this.effects.orderId = r.orderId;
     this.effects.orderTotal = r.total;
-    this.effects.orderProductId = p.id;
+    this.effects.orderProductId = main.id;
     this.effects.sideEffects = true;
     await this.ctx.store.updateConversation(this.ctx.conversation.id, {
-      product_id: p.id,
+      product_id: main.id,
       ...(this.ctx.conversation.area ? {} : { area }),
     });
     return {
@@ -355,6 +477,9 @@ export class ToolRunner {
         created: true,
         order_ref: r.orderId.slice(0, 8).toUpperCase(),
         unit_price: r.unitPrice,
+        ...(r.lines && r.lines.length > 1
+          ? { lines: r.lines.map((l) => ({ product: l.name, quantity: l.quantity, unit_price: l.unitPrice, line_total: l.lineTotal })) }
+          : {}),
         total: r.total,
         currency: r.currency,
         delivery: "free",
@@ -369,6 +494,75 @@ export class ToolRunner {
                 "Interior order: not paid on delivery. End your reply with payment_notice word for word, in the chat language (ar or fr), and repeat it in every later message about this order. Never say «الدفع عند الاستلام» for it.",
             }
           : {}),
+      }),
+    };
+  }
+
+  /**
+   * 140: products the customer clearly asked for, added to the chat's open
+   * order (the one created in this reply, else the latest pending / confirmed
+   * one). One request key per run and product: a retried run never adds twice.
+   */
+  private async addToOrder(input: Record<string, unknown>): Promise<Outcome> {
+    const items = this.orderItems(input);
+    if (typeof items === "string") return { ok: false, result: items };
+    const created = this.effects.orderId;
+    const open = created ? null : this.openOrder();
+    const orderId = created ?? open?.id ?? null;
+    if (!orderId) return { ok: false, result: NO_OPEN_ORDER };
+
+    if (this.ctx.dryRun) {
+      const added = Math.round(items.reduce((s, i) => s + i.product.price * i.quantity, 0) * 100) / 100;
+      this.effects.orderTotal = (this.effects.orderTotal ?? 0) + added;
+      this.effects.itemsAdded = { orderId, status: created ? "pending" : (open?.status ?? "pending"), total: this.effects.orderTotal };
+      this.effects.sideEffects = true;
+      return { ok: true, result: JSON.stringify({ added: items.map((i) => ({ product: i.product.name_ar, quantity: i.quantity })), test: true, delivery: "free" }) };
+    }
+    if (!this.ctx.app.addItem) {
+      return { ok: false, result: "Adding to an order is not available. Tell the customer a team member will add it, and call notify_team." };
+    }
+    const base = this.ctx.requestKeyBase ?? `${this.ctx.conversation.id}:${this.ctx.now?.() ?? Date.now()}`;
+    let last: Extract<Awaited<ReturnType<NonNullable<AppClient["addItem"]>>>, { ok: true }> | null = null;
+    const added: Array<{ product: string; quantity: number; unit_price: number; now_on_the_order: number }> = [];
+    for (const i of items) {
+      const r = await this.ctx.app.addItem({
+        orderId,
+        conversationId: this.ctx.conversation.id,
+        productId: i.product.id,
+        quantity: i.quantity,
+        requestKey: `bot:${base}:${i.product.id}`,
+      });
+      if (!r.ok) {
+        this.ctx.log("bot: add_to_order refused", { conversationId: this.ctx.conversation.id, orderId, error: r.error });
+        if (!last) {
+          if (r.error === "order_not_open" || r.error === "order_not_found") return { ok: false, result: NO_OPEN_ORDER };
+          return { ok: false, result: `It could not be added (${r.error}). Tell the customer a team member will add it, and call notify_team.` };
+        }
+        // Some products went in: say which; the team adds the rest.
+        this.effects.notices.push(`تعذرت إضافة ${i.product.name_ar} × ${i.quantity} إلى الطلب (${r.error})`);
+        continue;
+      }
+      last = r;
+      added.push({ product: r.added.name, quantity: r.added.quantity, unit_price: r.added.unitPrice, now_on_the_order: r.added.lineQuantity });
+    }
+    if (!last) return { ok: false, result: NO_OPEN_ORDER };
+    this.effects.itemsAdded = { orderId: last.orderId, status: last.status, total: last.total };
+    if (!created) this.effects.orderTotal = last.total;
+    this.effects.sideEffects = true;
+    return {
+      ok: true,
+      result: JSON.stringify({
+        added,
+        order_ref: last.orderId.slice(0, 8).toUpperCase(),
+        order_status: last.status,
+        lines: last.lines.map((l) => ({ product: l.name, quantity: l.quantity, unit_price: l.unitPrice, line_total: l.lineTotal })),
+        new_total: last.total,
+        currency: last.currency,
+        delivery: "free",
+        instruction:
+          last.status === "confirmed"
+            ? "Added to the same confirmed order (it stays confirmed). Confirm in one short message with the new total; the shop sends the updated summary."
+            : "Added to the same order. Confirm in one short message with the new total; the shop sends the updated summary with the confirmation button.",
       }),
     };
   }
@@ -411,7 +605,7 @@ export class ToolRunner {
   private noReply(input: Record<string, unknown>): Outcome {
     const fx = this.effects;
     const busy =
-      fx.images.length > 0 || !!fx.area || !!fx.orderId || !!fx.upsellAnswer || fx.optedOut ||
+      fx.images.length > 0 || !!fx.area || !!fx.orderId || !!fx.itemsAdded || !!fx.upsellAnswer || fx.optedOut ||
       this.calls.some((c) => !["no_reply", "no_reply_refused", "notify_team"].includes(c.name));
     const refusal = busy
       ? "you already used another tool in this reply, so the customer must get a message"

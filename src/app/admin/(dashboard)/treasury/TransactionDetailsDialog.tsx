@@ -165,6 +165,12 @@ function Details({ d, isOwner, onOpen }: { d: TransactionDetails; isOwner: boole
             {o.items.map((i, n) => (
               <span key={n} className="block">
                 {i.name} × <span dir="ltr">{i.quantity}</span>
+                {i.line_total != null ? (
+                  <>
+                    {" — "}
+                    <span dir="ltr">{formatMoney(Number(i.line_total), o.currency)}</span>
+                  </>
+                ) : null}
               </span>
             ))}
           </Row>

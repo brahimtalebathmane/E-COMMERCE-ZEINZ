@@ -4,6 +4,7 @@
  * confirmation reminders, message texts. Runtime-neutral (Deno + Node tests).
  */
 import { langOf, t, TEXTS, type Lang } from "./texts.ts";
+import { linesLabel, linesOf, linesText, type OrderLine, type UpsellItemLike } from "./lines.ts";
 
 export { langOf, type Lang } from "./texts.ts";
 
@@ -804,7 +805,9 @@ export type OrderBrief = {
   product_name: string;
   deleted: boolean;
   meta_purchase_sent?: boolean;
-  upsell_items?: Array<{ name_ar?: string; quantity?: number; unit_price?: number }>;
+  upsell_items?: Array<{ product_id?: string | null; name_ar?: string; quantity?: number; unit_price?: number }>;
+  /** 140: every line of the order (public.order_lines), main first. */
+  items?: OrderLine[] | null;
   /** Short order code shown to the customer, agents and the panel (102); null on older orders. */
   short_code?: string | null;
   /** 110: the product name for French chats (rule «ملاحظات بيع المنتجات» line «الاسم بالفرنسية:», else products.name_fr). */
@@ -828,15 +831,29 @@ export type OrderBrief = {
  * language. The customer pays the product price only: delivery is free
  * everywhere and the interior station fee is a cost of ours (never shown here).
  */
-export function confirmSummaryText(o: OrderBrief, nowMs: number, reminder: 0 | 1 | 2 = 0, lang: Lang = langOf(o.conversation?.language)): string {
+export function confirmSummaryText(
+  o: OrderBrief,
+  nowMs: number,
+  reminder: 0 | 1 | 2 = 0,
+  lang: Lang = langOf(o.conversation?.language),
+  opts: { update?: boolean; buttons?: boolean } = {},
+): string {
   const x = t(lang);
   const lines: string[] = [];
-  if (reminder === 1) lines.push(x.reminder1);
+  if (opts.update) lines.push(x.summaryUpdated);
+  else if (reminder === 1) lines.push(x.reminder1);
   else if (reminder === 2) lines.push(x.reminder2);
   else lines.push(x.summaryHeading);
   const code = o.short_code ? ` (#${o.short_code})` : "";
-  lines.push(`📦 ${productNameFor(o, lang)}${o.quantity > 1 ? ` × ${o.quantity}` : ""}${code}`);
-  for (const i of o.upsell_items ?? []) if (i.name_ar) lines.push(`➕ ${i.name_ar}${(i.quantity ?? 1) > 1 ? ` × ${i.quantity}` : ""}`);
+  const items = orderLinesOf(o);
+  if (items.length > 1) {
+    // 140: every product with its quantity and price, then the total.
+    const rows = linesText(items, lang, { prices: true, alwaysQuantity: true });
+    rows[0] += code;
+    lines.push(...rows);
+  } else {
+    lines.push(`📦 ${productNameFor(o, lang)}${o.quantity > 1 ? ` × ${o.quantity}` : ""}${code}`);
+  }
   lines.push(`💰 *${fmtAmount(Number(o.total_price))} ${x.currency}*`);
   if (isInteriorOrder(o)) {
     lines.push(...interiorLines(o, lang));
@@ -845,8 +862,40 @@ export function confirmSummaryText(o: OrderBrief, nowMs: number, reminder: 0 | 1
     if (o.delivery_area) lines.push(`📍 ${localizeArea(o.delivery_area, lang)}`);
     lines.push(`🚚 ${x.deliveryFree(deliveryTimeText(nowMs, false, lang))}`);
   }
-  lines.push("", x.pressConfirm);
+  // A confirmed order's update has no buttons: it stays confirmed.
+  lines.push("", opts.buttons === false ? x.updateConfirmed : x.pressConfirm);
   return lines.join("\n");
+}
+
+type LinedOrder = {
+  product_id?: string | null;
+  product_name: string;
+  product_name_fr?: string | null;
+  quantity?: number | null;
+  unit_price?: number | null;
+  total_price?: number | null;
+  upsell_items?: UpsellItemLike[] | null;
+  items?: OrderLine[] | null;
+};
+
+/** 140: the lines of an order brief (the database's `items`, else rebuilt from the old fields). */
+export function orderLinesOf(o: LinedOrder): OrderLine[] {
+  return linesOf({ ...o, quantity: Number(o.quantity ?? 1) || 1, product_name_fr: o.product_name_fr ?? null });
+}
+
+/** "المنتج" for a one-product order (as before), "المنتج +2" for an order of three products. */
+export function productLabel(o: LinedOrder, lang: Lang = "ar"): string {
+  const items = orderLinesOf(o);
+  return items.length > 1 ? linesLabel(items, lang) : lang === "ar" ? o.product_name : productNameFor(o, lang);
+}
+
+/**
+ * Agents (Arabic): one line per product with its quantity (and price) for an
+ * order of several products; nothing for a one-product order (its text stays as before).
+ */
+export function agentLinesBlock(o: LinedOrder, prices = true): string[] {
+  const items = orderLinesOf(o);
+  return items.length > 1 ? linesText(items, "ar", { prices, alwaysQuantity: true }) : [];
 }
 
 /** An interior order: flagged, or its address names a wilaya / transport company (110). */
@@ -1015,7 +1064,9 @@ export type AgentOrder = {
   note: string | null;
   call_attempts: number;
   postponed_until: string | null;
-  upsell_items?: Array<{ name_ar?: string; quantity?: number }>;
+  upsell_items?: Array<{ product_id?: string | null; name_ar?: string; quantity?: number; unit_price?: number }>;
+  /** 140: every line of the order (public.order_lines), main first. */
+  items?: OrderLine[] | null;
   short_code?: string | null;
   wa_conversation_id?: string | null;
   /** 109: ar / fr (null on old rows = ar). */
@@ -1027,15 +1078,22 @@ export type AgentOrder = {
   conversation?: { wa_id: string | null; wa_user_id: string | null; opted_out: boolean; language?: string | null } | null;
 };
 
-/** The offer sent to every available agent: product and destination only, never the customer's number. */
+/**
+ * The offer sent to every available agent: product and destination only, never the customer's number.
+ * 140: an order of several products lists each with its quantity and the amount to collect.
+ */
 export function offerText(
-  o: Pick<AgentOrder, "id" | "short_code" | "product_name" | "quantity" | "delivery_area" | "is_interior" | "delivery_wilaya" | "delivery_moughataa" | "transport_company">,
+  o: Pick<AgentOrder, "id" | "short_code" | "product_name" | "quantity" | "delivery_area" | "is_interior" | "delivery_wilaya" | "delivery_moughataa" | "transport_company"> &
+    Partial<Pick<AgentOrder, "total_price" | "upsell_items" | "items">>,
 ): string {
   const interior = isInteriorOrder(o);
+  const many = agentLinesBlock(o, false);
   return [
     agentHeader(o, false),
     "*طلب جديد للتوصيل* 📦",
-    `المنتج: ${o.product_name}${o.quantity > 1 ? ` × ${o.quantity}` : ""}`,
+    ...(many.length
+      ? ["المنتجات:", ...many, ...(o.total_price !== undefined ? [`💰 المبلغ: ${fmtAmount(Number(o.total_price))} أوقية`] : [])]
+      : [`المنتج: ${o.product_name}${o.quantity > 1 ? ` × ${o.quantity}` : ""}`]),
     `الوجهة: ${localizeArea(withoutInteriorPrefix(o.delivery_area), "ar") || "غير محددة"}${interior ? " (داخل البلاد — تسليم للمحطة)" : ""}`,
     ...(interior ? interiorLines({ ...o, delivery_area: null }) : []),
   ].join("\n");
@@ -1045,6 +1103,7 @@ export function offerText(
 export function detailsText(o: AgentOrder, heading = "*تفاصيل الطلب* ✅"): string {
   const fee = Number(o.station_fee ?? 0);
   const interior = isInteriorOrder(o);
+  const many = agentLinesBlock(o);
   const lines = [
     agentHeader(o),
     heading,
@@ -1054,9 +1113,13 @@ export function detailsText(o: AgentOrder, heading = "*تفاصيل الطلب* 
     ...(interior
       ? []
       : [`📍 ${localizeArea(o.delivery_area, "ar") || "—"}${o.delivery_address && o.delivery_address !== o.delivery_area ? ` — ${o.delivery_address}` : ""}`]),
-    `📦 ${o.product_name} × ${o.quantity}`,
   ];
-  for (const i of o.upsell_items ?? []) if (i.name_ar) lines.push(`➕ ${i.name_ar} × ${i.quantity ?? 1}`);
+  // 140: every product with its quantity and price; a one-product order (and old free-text extras) as before.
+  if (many.length) lines.push(...many);
+  else {
+    lines.push(`📦 ${o.product_name} × ${o.quantity}`);
+    for (const i of o.upsell_items ?? []) if (i.name_ar) lines.push(`➕ ${i.name_ar} × ${i.quantity ?? 1}`);
+  }
   lines.push(`💰 ${fmtAmount(Number(o.total_price))} أوقية`);
   if (interior) {
     lines.push(...interiorLines({ ...o, delivery_area: null }));
@@ -1163,11 +1226,13 @@ export function paymentChoices(orderId: string, accounts: PaymentAccount[], page
 
 /** "#A17، {المنتج}، {الاسم}، {المنطقة}": the first line of every agent message about an order (offers: no name). */
 export function agentHeader(
-  o: { id: string; short_code?: string | null; product_name: string; customer_name?: string | null; delivery_area?: string | null },
+  o: { id: string; short_code?: string | null; product_name: string; customer_name?: string | null; delivery_area?: string | null } &
+    Partial<Pick<LinedOrder, "items" | "upsell_items" | "quantity" | "unit_price" | "total_price">>,
   withName = true,
 ): string {
   const code = o.short_code ? `#${o.short_code}` : `#${o.id.slice(0, 6).toUpperCase()}`;
-  const parts = [code, o.product_name];
+  // 140: "المنتج +2" for an order of several products.
+  const parts = [code, productLabel(o)];
   if (withName) parts.push(o.customer_name?.trim() || "—");
   parts.push(withoutInteriorPrefix(o.delivery_area) || "—");
   return parts.join("، ");

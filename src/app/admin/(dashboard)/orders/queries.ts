@@ -30,6 +30,7 @@ export const ADMIN_ORDER_SELECT = `
   affiliate_costs_finalized,
   unit_price,
   unit_cost_price,
+  upsell_items,
   affiliate_commission_type_at_order,
   affiliate_fixed_commission_at_order,
   affiliate_sell_price_at_order,
@@ -79,6 +80,8 @@ export type RealtimeOrderPayload = {
   delivery_cost?: number | null;
   note?: string | null;
   quantity?: number;
+  unit_price?: number | null;
+  upsell_items?: unknown;
   deleted_at?: string | null;
   feedback_status?: string | null;
 };
@@ -102,6 +105,8 @@ export function mergeOrderPayload(
     delivery_cost: payload.delivery_cost ?? existing.delivery_cost,
     note: payload.note ?? existing.note,
     quantity: payload.quantity ?? existing.quantity,
+    unit_price: payload.unit_price !== undefined ? payload.unit_price : existing.unit_price,
+    upsell_items: payload.upsell_items !== undefined ? payload.upsell_items : existing.upsell_items,
     feedback_status: payload.feedback_status ?? existing.feedback_status,
   };
 }

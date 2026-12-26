@@ -63,7 +63,7 @@ export type BotOrderRef = {
   status: string;
   created_at: string;
   total_price?: number;
-  upsell_items?: Array<{ product_id: string; name_ar?: string; quantity: number; unit_price: number }>;
+  upsell_items?: Array<{ product_id?: string | null; name_ar?: string | null; quantity?: number | null; unit_price?: number | null; kind?: string | null }> | null;
 };
 
 /** An active "العروض التكميلية" offer (wa_upsell_offers_active, 091). */
@@ -240,6 +240,11 @@ export interface ModelClient {
 
 export type CreateOrderInput = {
   conversationId: string;
+  /**
+   * 140: every product of an order of several products, main first (absent for one
+   * product: the same body as before). productId / quantity are always the first one.
+   */
+  items?: Array<{ productId: string; quantity: number }>;
   productId: string;
   quantity: number;
   customerName: string;
@@ -248,13 +253,46 @@ export type CreateOrderInput = {
   phone: string;
 };
 
+/** One product line of an order as the app returns it (140). */
+export type OrderLineResult = { productId: string; name: string; quantity: number; unitPrice: number; lineTotal: number };
+
 export type CreateOrderResult =
-  | { ok: true; orderId: string; unitPrice: number; total: number; currency: string; duplicate?: boolean; stationFee?: number; interior?: boolean; wilaya?: string | null }
-  | { ok: false; error: string };
+  | {
+      ok: true;
+      orderId: string;
+      unitPrice: number;
+      total: number;
+      currency: string;
+      duplicate?: boolean;
+      stationFee?: number;
+      interior?: boolean;
+      wilaya?: string | null;
+      lines?: OrderLineResult[];
+    }
+  | { ok: false; error: string; orderId?: string };
+
+export type AddItemInput = { orderId: string; conversationId: string; productId: string; quantity: number; requestKey: string };
+
+export type AddItemResult =
+  | {
+      ok: true;
+      orderId: string;
+      status: string;
+      total: number;
+      currency: string;
+      duplicate?: boolean;
+      deliveryAgentId: string | null;
+      deliveryState: string | null;
+      added: { productId: string; name: string; quantity: number; unitPrice: number; lineQuantity: number; merged: boolean };
+      lines: OrderLineResult[];
+    }
+  | { ok: false; error: string; status?: string };
 
 /** The Next.js side (/api/internal/wa-bot): orders, Meta events, admin push. */
 export interface AppClient {
   createOrder(input: CreateOrderInput): Promise<CreateOrderResult>;
+  /** 140: another product (or more pieces) on the chat's open order (order_add_item, idempotent per requestKey). */
+  addItem?(input: AddItemInput): Promise<AddItemResult>;
   leadSubmitted(conversationId: string): Promise<{ state: string; reason?: string }>;
   /** kind "handoff": the chat went to a person; "notice": the team should know, the bot keeps going. */
   notifyHandoff(input: { conversationId: string; customerName: string | null; reason: string; kind?: "handoff" | "notice" | "voice" }): Promise<void>;

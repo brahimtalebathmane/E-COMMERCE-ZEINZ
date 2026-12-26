@@ -46,6 +46,7 @@ import { canResendToAgents, ResendToAgentsButton } from "./ResendToAgentsButton"
 import { DeliveryQueues } from "./DeliveryQueues";
 import { canCollect, CollectButton, CollectionDialog } from "./CollectionDialog";
 import { EMPTY_QUEUES, type DeliveryQueues as Queues } from "@/lib/orders/delivery-queues";
+import { extraLinesCount } from "@/lib/orders/order-lines";
 import {
   AdminActionMenu,
   AdminBadge,
@@ -1308,6 +1309,7 @@ export function OrdersAdminView({
                           <p className="mt-0.5 truncate text-[13px] text-muted">
                             {o.products?.name_ar ?? "—"}
                             {o.quantity > 1 ? <span dir="ltr">{` ×${o.quantity}`}</span> : null}
+                            {extraLinesCount(o.upsell_items) > 0 ? <span dir="ltr">{` +${extraLinesCount(o.upsell_items)}`}</span> : null}
                             {o.short_code ? <span className="font-mono" dir="ltr">{` · #${o.short_code}`}</span> : null}
                           </p>
                         </div>
@@ -1414,6 +1416,7 @@ export function OrdersAdminView({
                         <p className="mt-0.5 truncate text-[13px] text-muted">
                           {o.products?.name_ar ?? "—"}
                           {o.quantity > 1 ? <span dir="ltr">{` ×${o.quantity}`}</span> : null}
+                          {extraLinesCount(o.upsell_items) > 0 ? <span dir="ltr">{` +${extraLinesCount(o.upsell_items)}`}</span> : null}
                           {o.short_code ? <span className="font-mono" dir="ltr">{` · #${o.short_code}`}</span> : null}
                         </p>
                         <div className="mt-1.5 flex items-center gap-2">

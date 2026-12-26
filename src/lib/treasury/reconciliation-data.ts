@@ -11,6 +11,8 @@ import {
   type ProductMeta,
   type ProfitOrderInput,
 } from "@/lib/analytics/profit";
+import { toProfitExtraLines } from "@/lib/analytics/order-profit-lines";
+import { linesLabel } from "@/lib/orders/order-lines";
 import { getTreasuryGoLive, loadAgentHoldings, loadParties, loadUnsettledOrders } from "@/lib/treasury/data";
 import {
   bucketCash,
@@ -187,11 +189,12 @@ export async function loadReconciliation(
           delivery_cost: number | null;
           quantity: number | null;
           unit_cost_price: number | null;
+          upsell_items: unknown;
         }>(
           () =>
             service
               .from("orders")
-              .select("id, product_id, total_price, status, ordered_at, delivery_cost, quantity, unit_cost_price")
+              .select("id, product_id, total_price, status, ordered_at, delivery_cost, quantity, unit_cost_price, upsell_items")
               .in("product_id", productIds)
               .is("deleted_at", null)
               .gte("ordered_at", fromIso)
@@ -235,6 +238,8 @@ export async function loadReconciliation(
       delivery_cost: o.delivery_cost == null ? null : Number(o.delivery_cost),
       quantity: o.quantity == null ? 1 : Number(o.quantity),
       unit_cost_price: o.unit_cost_price == null ? null : Number(o.unit_cost_price),
+      // 140: the other products of the order, same split as the profits page.
+      upsell_items: toProfitExtraLines(o.upsell_items),
     }));
   const adSpendDaily = adSpendRes.rows.map((r) => ({
     product_id: String(r.product_id),
@@ -302,7 +307,7 @@ export async function loadReconciliation(
     id: o.id,
     orderedAt: o.ordered_at,
     totalPrice: o.total_price,
-    productName: nameOf(o.product_id),
+    productName: linesLabel(nameOf(o.product_id), o.upsell_items?.length ?? 0),
   });
   // Linked = a whole campaign OR at least one ad set.
   const linked = new Set(
@@ -313,6 +318,12 @@ export async function loadReconciliation(
   for (const o of revenueOrders) {
     if (o.unit_cost_price == null && products.get(o.product_id)?.costPrice == null) {
       missingCostProducts.add(nameOf(o.product_id));
+    }
+    // Extra lines without a cost snapshot fall back to the product's cost too.
+    for (const x of o.upsell_items ?? []) {
+      if (x.product_id && x.unit_cost == null && products.get(x.product_id)?.costPrice == null) {
+        missingCostProducts.add(products.get(x.product_id)?.name ?? x.name_ar ?? "—");
+      }
     }
   }
   const partyName = new Map(parties.map((p) => [p.id, p.name]));
@@ -342,7 +353,10 @@ export async function loadReconciliation(
       saleMismatches: saleMismatches(
         saleEntries,
         new Map(revenueOrders.filter((o) => settledIds.has(o.id)).map((o) => [o.id, o.total_price])),
-      ).map((m) => ({ ...m, productName: nameOf(revenueOrders.find((o) => o.id === m.orderId)?.product_id ?? "") })),
+      ).map((m) => {
+        const o = revenueOrders.find((r) => r.id === m.orderId);
+        return { ...m, productName: linesLabel(nameOf(o?.product_id ?? ""), o?.upsell_items?.length ?? 0) };
+      }),
     },
   };
 }
