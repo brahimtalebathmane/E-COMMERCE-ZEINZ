@@ -29,7 +29,9 @@ import { listApprovedTemplates, type WaTemplateInfo } from "@/lib/whatsapp/wa-se
 import { effectiveDailyCap, tierLimit } from "@/lib/whatsapp/marketing-limits";
 import {
   loadMarketingSettings,
+  ORDER_AUDIENCE_STATUSES,
   resolveAudience,
+  resolveOrdersAudience,
   searchAllCustomers,
   shippedPhonesForProducts,
   type AudienceType,
@@ -250,6 +252,48 @@ export async function previewAudienceAction(
   }
 }
 
+/** 144: by_orders audience filters (products × current order statuses), cleaned. */
+function cleanOrdersAudience(raw: { productIds?: unknown; statuses?: unknown } | null | undefined): { product_ids: string[]; statuses: string[] } {
+  const ids = Array.isArray(raw?.productIds) ? raw.productIds.filter((x): x is string => typeof x === "string" && UUID.test(x)) : [];
+  const allowed: readonly string[] = ORDER_AUDIENCE_STATUSES;
+  const statuses = Array.isArray(raw?.statuses) ? raw.statuses.filter((x): x is string => typeof x === "string" && allowed.includes(x)) : [];
+  return { product_ids: [...new Set(ids)].slice(0, 50), statuses: [...new Set(statuses)] };
+}
+
+/** 144: the recipients of an automatic-audience campaign (by_orders, or the older all_confirmed / by_product). */
+async function resolveCampaignAudience(campaign: {
+  audience_type: string;
+  product_id: string | null;
+  exclude_shipped_product_ids: unknown;
+  country_id: string | null;
+  audience_filters?: unknown;
+}): Promise<RecipientRow[]> {
+  const f = (campaign.audience_filters ?? {}) as { kind?: unknown; product_ids?: unknown; statuses?: unknown };
+  const exclude = (campaign.exclude_shipped_product_ids ?? []) as string[];
+  if (f.kind === "orders") {
+    const o = cleanOrdersAudience({ productIds: f.product_ids, statuses: f.statuses });
+    return resolveOrdersAudience(o.product_ids, o.statuses, exclude, campaign.country_id);
+  }
+  return resolveAudience(campaign.audience_type as "all_confirmed" | "by_product", campaign.product_id, exclude, campaign.country_id);
+}
+
+/** 144: live count for the by_orders audience (products × current order statuses). */
+export async function previewOrdersAudienceAction(
+  productIds: string[],
+  statuses: string[],
+  excludeShippedProductIds: string[] = [],
+): Promise<PreviewAudienceResult> {
+  try {
+    await assertPermission(PERMISSIONS.marketing_messages);
+    const { selectedCountryId } = await getCountryScope();
+    const o = cleanOrdersAudience({ productIds, statuses });
+    const recipients = await resolveOrdersAudience(o.product_ids, o.statuses, excludeShippedProductIds, selectedCountryId);
+    return { ok: true, recipients };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : "Failed to load audience." };
+  }
+}
+
 /** Manual-mode customer search (name or phone substring); already-shipped customers for the excluded products never appear in results. Scoped to the currently selected country. */
 export async function searchCustomersAction(
   term: string,
@@ -304,6 +348,8 @@ export async function createCampaignAction(input: {
   /** 142: free-text offer (the template is picked here from the number of paragraphs). */
   offer?: { kind: OfferKind; productId: string; price: number | string; textAr: string; textFr?: string | null } | null;
   audienceFilters?: ContactsAudienceFilters | null;
+  /** 144: by_orders — products (none = any) × current order statuses (none = any). */
+  ordersAudience?: { productIds: string[]; statuses: string[] } | null;
   audienceType: AudienceType;
   productId?: string | null;
   excludeShippedProductIds?: string[];
@@ -404,7 +450,7 @@ export async function createCampaignAction(input: {
     if (input.audienceType === "by_product" && !input.productId) {
       return { ok: false, error: "اختر منتجاً." };
     }
-    if (!["all_confirmed", "by_product", "manual", "all_contacts"].includes(input.audienceType)) {
+    if (!["all_confirmed", "by_product", "manual", "all_contacts", "by_orders"].includes(input.audienceType)) {
       return { ok: false, error: "نوع جمهور غير معروف." };
     }
     if (input.audienceType === "manual" && !(input.manualRecipients && input.manualRecipients.length > 0)) {
@@ -412,6 +458,7 @@ export async function createCampaignAction(input: {
     }
 
     const excludeShippedProductIds = input.excludeShippedProductIds ?? [];
+    const ordersAudience = cleanOrdersAudience(input.ordersAudience);
 
     // Manual mode locks its recipient list in at creation time, so the
     // exclusion filter has to be applied here too, not just at Send.
@@ -452,9 +499,23 @@ export async function createCampaignAction(input: {
         template_language_fr: promo?.frTemplate ? promo.frTemplate.language : null,
         template_params_fr: promo?.frTemplate ? promo.paramsFr : null,
         template_text_fr: promo?.frTemplate ? templateText(promo.frTemplate) : null,
-        audience_type: input.audienceType === "all_contacts" ? "manual" : input.audienceType,
-        audience_filters: input.audienceType === "all_contacts" ? { kind: "all_contacts", ...cleanAudienceFilters(input.audienceFilters) } : {},
-        product_id: input.audienceType === "by_product" ? input.productId : null,
+        // 141: all_contacts = manual + kind; 144: by_orders = by_product (products) / all_confirmed (any product) + kind orders.
+        audience_type:
+          input.audienceType === "all_contacts"
+            ? "manual"
+            : input.audienceType === "by_orders"
+              ? ordersAudience.product_ids.length
+                ? "by_product"
+                : "all_confirmed"
+              : input.audienceType,
+        audience_filters:
+          input.audienceType === "all_contacts"
+            ? { kind: "all_contacts", ...cleanAudienceFilters(input.audienceFilters) }
+            : input.audienceType === "by_orders"
+              ? { kind: "orders", ...ordersAudience }
+              : {},
+        product_id:
+          input.audienceType === "by_product" ? input.productId : input.audienceType === "by_orders" ? ordersAudience.product_ids[0] ?? null : null,
         exclude_shipped_product_ids: input.audienceType === "all_contacts" ? [] : excludeShippedProductIds,
         status: "draft",
         total_recipients: input.audienceType === "manual" ? manualRecipients.length : 0,
@@ -551,14 +612,7 @@ export async function campaignSendPreviewAction(campaignId: string): Promise<{ o
       const { count } = await supabase.from("marketing_campaign_recipients").select("id", { count: "exact", head: true }).eq("campaign_id", campaignId);
       recipients = count ?? 0;
     } else {
-      recipients = (
-        await resolveAudience(
-          campaign.audience_type as "all_confirmed" | "by_product",
-          campaign.product_id,
-          (campaign.exclude_shipped_product_ids ?? []) as string[],
-          campaign.country_id,
-        )
-      ).length;
+      recipients = (await resolveCampaignAudience(campaign)).length;
     }
     const settings = await loadMarketingSettings();
     const cap = effectiveDailyCap(settings);
@@ -658,12 +712,7 @@ export async function sendCampaignAction(campaignId: string): Promise<SendCampai
       recipientCount = count ?? 0;
       if (recipientCount === 0) return { ok: false, error: "لا يوجد مستلمون لهذه الحملة." };
     } else {
-      const recipients = await resolveAudience(
-        campaign.audience_type as "all_confirmed" | "by_product",
-        campaign.product_id,
-        (campaign.exclude_shipped_product_ids ?? []) as string[],
-        campaign.country_id,
-      );
+      const recipients = await resolveCampaignAudience(campaign);
       if (recipients.length === 0) return { ok: false, error: "لا يوجد عملاء مطابقون لهذا الاختيار." };
 
       const rows = recipients.map((r) => ({

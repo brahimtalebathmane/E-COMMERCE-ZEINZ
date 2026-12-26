@@ -47,6 +47,7 @@ import {
   listMarketingTemplatesAction,
   pauseCampaignAction,
   previewAudienceAction,
+  previewOrdersAudienceAction,
   previewContactsAudienceAction,
   promoProductInfoAction,
   resumeCampaignAction,
@@ -134,8 +135,13 @@ const AUDIENCE_LABEL: Record<AudienceType, string> = {
   all_contacts: "كل من تواصل معنا عبر واتساب",
   all_confirmed: a.marketing.audienceAllConfirmed,
   by_product: a.marketing.audienceByProduct,
+  by_orders: "حسب الطلبات",
   manual: a.marketing.audienceManual,
 };
+
+/** 144: order statuses the by_orders audience offers (the order's current status). */
+const ORDER_STATUS_OPTIONS = ["pending", "confirmed", "shipped", "cancelled", "internal_return", "requires_human_intervention"] as const;
+type OrderStatusOption = (typeof ORDER_STATUS_OPTIONS)[number];
 
 const DATE_FORMATTER = new Intl.DateTimeFormat("ar", { dateStyle: "medium", timeStyle: "short" });
 const NUM = new Intl.NumberFormat("ar");
@@ -460,6 +466,9 @@ export function MarketingView({ data, prefill = null }: { data: MarketingData; p
 
   const [productId, setProductId] = useState<string>("");
   const [excludeProductIds, setExcludeProductIds] = useState<string[]>([]);
+  // 144: by_orders — products × current order statuses (none = any)
+  const [orderProductIds, setOrderProductIds] = useState<string[]>([]);
+  const [orderStatuses, setOrderStatuses] = useState<OrderStatusOption[]>(["confirmed"]);
 
   const [previewRecipients, setPreviewRecipients] = useState<RecipientRow[] | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
@@ -536,7 +545,10 @@ export function MarketingView({ data, prefill = null }: { data: MarketingData; p
     }
     let cancelled = false;
     setPreviewLoading(true);
-    previewAudienceAction(audienceType, audienceType === "by_product" ? productId : null, excludeProductIds)
+    (audienceType === "by_orders"
+      ? previewOrdersAudienceAction(orderProductIds, orderStatuses, excludeProductIds)
+      : previewAudienceAction(audienceType, audienceType === "by_product" ? productId : null, excludeProductIds)
+    )
       .then((res) => {
         if (cancelled) return;
         if (res.ok) setPreviewRecipients(res.recipients);
@@ -551,7 +563,7 @@ export function MarketingView({ data, prefill = null }: { data: MarketingData; p
     return () => {
       cancelled = true;
     };
-  }, [audienceType, productId, excludeProductIds]);
+  }, [audienceType, productId, excludeProductIds, orderProductIds, orderStatuses]);
 
   async function onManualSearch() {
     setManualSearching(true);
@@ -639,6 +651,7 @@ export function MarketingView({ data, prefill = null }: { data: MarketingData; p
         audienceFilters: audienceType === "all_contacts" ? contactsFilters : null,
         audienceType,
         productId: audienceType === "by_product" ? productId : null,
+        ordersAudience: audienceType === "by_orders" ? { productIds: orderProductIds, statuses: orderStatuses } : null,
         excludeShippedProductIds: excludeProductIds,
         manualRecipients: audienceType === "manual" ? manualSelected : undefined,
       });
@@ -678,6 +691,8 @@ export function MarketingView({ data, prefill = null }: { data: MarketingData; p
       setOfferTextFr("");
       setOfferPrice("");
       setPrevCampaignId("");
+      setOrderProductIds([]);
+      setOrderStatuses(["confirmed"]);
       setManualSelected([]);
       setManualSearchResults([]);
       setProductId("");
@@ -996,7 +1011,7 @@ export function MarketingView({ data, prefill = null }: { data: MarketingData; p
         <div className="space-y-3">
           <span className="text-xs font-semibold text-ink">{a.marketing.audienceType}</span>
           <div className="flex flex-wrap gap-2">
-            {(["all_contacts", "all_confirmed", "by_product", "manual"] as AudienceType[]).map((type) => (
+            {(["all_contacts", "by_orders", "manual"] as AudienceType[]).map((type) => (
               <button key={type} type="button" onClick={() => setAudienceType(type)} className="admin-chip" data-active={audienceType === type ? "true" : undefined}>
                 {AUDIENCE_LABEL[type]}
               </button>
@@ -1064,6 +1079,53 @@ export function MarketingView({ data, prefill = null }: { data: MarketingData; p
                     : ""}
                 </p>
               ) : null}
+            </div>
+          ) : null}
+
+          {audienceType === "by_orders" ? (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="rounded-xl bg-fill p-3">
+                <p className="text-xs font-semibold text-ink">طلبوا أحد هذه المنتجات</p>
+                <p className="mt-0.5 text-xs text-muted">دون اختيار = أي منتج. يُحسب المنتج الرئيسي والمنتجات الإضافية في الطلب.</p>
+                <ul className="mt-2 max-h-48 space-y-1 overflow-y-auto">
+                  {data.products.map((p) => (
+                    <li key={p.id}>
+                      <label className="flex items-center gap-2 py-1 text-sm">
+                        <input
+                          type="checkbox"
+                          checked={orderProductIds.includes(p.id)}
+                          onChange={() =>
+                            setOrderProductIds((prev) => (prev.includes(p.id) ? prev.filter((x) => x !== p.id) : [...prev, p.id]))
+                          }
+                          className="h-4 w-4 shrink-0 rounded accent-[var(--accent)]"
+                        />
+                        <span className="truncate">{p.nameAr}</span>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <div className="rounded-xl bg-fill p-3">
+                <p className="text-xs font-semibold text-ink">وحالة طلبهم الآن</p>
+                <p className="mt-0.5 text-xs text-muted">دون اختيار = أي حالة، حتى غير المؤكد. يكفي أن يكون له طلب واحد بهذه الحالة لأحد المنتجات المختارة.</p>
+                <ul className="mt-2 space-y-1">
+                  {ORDER_STATUS_OPTIONS.map((st) => (
+                    <li key={st}>
+                      <label className="flex items-center gap-2 py-1 text-sm">
+                        <input
+                          type="checkbox"
+                          checked={orderStatuses.includes(st)}
+                          onChange={() =>
+                            setOrderStatuses((prev) => (prev.includes(st) ? prev.filter((x) => x !== st) : [...prev, st]))
+                          }
+                          className="h-4 w-4 shrink-0 rounded accent-[var(--accent)]"
+                        />
+                        <span>{a.orderStatus[st]}</span>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             </div>
           ) : null}
 

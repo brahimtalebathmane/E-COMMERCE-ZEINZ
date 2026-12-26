@@ -3,7 +3,11 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { fetchAllRows } from "@/lib/supabase/fetch-all";
 
 export type CampaignStatus = "draft" | "sending" | "paused" | "completed" | "failed";
-export type AudienceType = "all_confirmed" | "by_product" | "manual" | "all_contacts";
+export type AudienceType = "all_confirmed" | "by_product" | "manual" | "all_contacts" | "by_orders";
+
+/** 144: order statuses a by_orders audience can pick (orders.status, current status). */
+export const ORDER_AUDIENCE_STATUSES = ["pending", "confirmed", "shipped", "cancelled", "internal_return", "requires_human_intervention"] as const;
+export type OrderAudienceStatus = (typeof ORDER_AUDIENCE_STATUSES)[number];
 
 export type CampaignRow = {
   id: string;
@@ -144,7 +148,12 @@ export async function loadMarketingData(
         messageText: c.message_text,
         imageUrl: c.image_url,
         // 141: all_contacts is stored as audience_type manual + audience_filters.kind (no CHECK change).
-        audienceType: ((c.audience_filters as { kind?: unknown } | null)?.kind === "all_contacts" ? "all_contacts" : c.audience_type) as AudienceType,
+        // 144: by_orders is stored as all_confirmed / by_product + audience_filters.kind = orders.
+        audienceType: (((c.audience_filters as { kind?: unknown } | null)?.kind === "all_contacts"
+          ? "all_contacts"
+          : (c.audience_filters as { kind?: unknown } | null)?.kind === "orders"
+            ? "by_orders"
+            : c.audience_type) as AudienceType),
         productId: c.product_id,
         excludeShippedProductIds: (c.exclude_shipped_product_ids ?? []) as string[],
         // 141: a paused campaign is status failed with a paused_reason (manual / quality).
@@ -250,6 +259,34 @@ export async function resolveAudience(
     phone: row.phone,
     customerName: row.customer_name,
   }));
+  const excluded = await shippedPhonesForProducts(excludeShippedProductIds);
+  return excludeByPhone(recipients, excluded);
+}
+
+/**
+ * 144: customers by their orders — any of the products (none = any product)
+ * with an order whose current status is one of the statuses (none = any), in
+ * the campaign's country; the already-shipped exclusion applies after.
+ */
+export async function resolveOrdersAudience(
+  productIds: string[],
+  statuses: string[],
+  excludeShippedProductIds: string[] = [],
+  countryId?: string | null,
+): Promise<RecipientRow[]> {
+  const service = createServiceClient();
+  const { rows, error, truncated } = await fetchAllRows<{ phone: string; customer_name: string | null }>(
+    () =>
+      service.rpc("marketing_audience_orders", {
+        p_product_ids: productIds.length ? productIds : null,
+        p_statuses: statuses.length ? statuses : null,
+        p_country_id: countryId ?? null,
+      }) as never,
+    "phone",
+  );
+  if (error) throw new Error(error);
+  if (truncated) throw new Error("Audience is too large to load completely.");
+  const recipients = rows.map((row) => ({ phone: row.phone, customerName: row.customer_name }));
   const excluded = await shippedPhonesForProducts(excludeShippedProductIds);
   return excludeByPhone(recipients, excluded);
 }
