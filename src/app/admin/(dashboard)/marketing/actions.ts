@@ -44,7 +44,14 @@ export type ContactsAudienceFilters = {
   product_id?: string;
   language?: "ar" | "fr" | "";
   last_days?: number | null;
+  /** 143: the answer to an earlier campaign (the second step of a sequence). */
+  prev_campaign_id?: string;
+  prev_response?: PrevResponse | "";
 };
+
+/** 143: what a number did after an earlier campaign's message was sent to it. */
+export type PrevResponse = "received" | "no_reply" | "tapped_no_order" | "ordered" | "declined";
+const PREV_RESPONSES: readonly string[] = ["received", "no_reply", "tapped_no_order", "ordered", "declined"];
 
 /** 141: all_contacts campaigns are stored as audience_type manual with audience_filters.kind = all_contacts. */
 function isAllContacts(c: { audience_filters?: unknown }): boolean {
@@ -57,6 +64,10 @@ function cleanAudienceFilters(raw: ContactsAudienceFilters | null | undefined): 
   if (typeof raw?.product_id === "string" && UUID.test(raw.product_id)) f.product_id = raw.product_id;
   if (raw?.language === "ar" || raw?.language === "fr") f.language = raw.language;
   if ([7, 30, 90].includes(Number(raw?.last_days))) f.last_days = Number(raw?.last_days);
+  if (typeof raw?.prev_campaign_id === "string" && UUID.test(raw.prev_campaign_id)) {
+    f.prev_campaign_id = raw.prev_campaign_id;
+    f.prev_response = PREV_RESPONSES.includes(String(raw.prev_response)) ? raw.prev_response : "received";
+  }
   return f;
 }
 

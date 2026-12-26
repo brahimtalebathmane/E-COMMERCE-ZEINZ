@@ -36,7 +36,7 @@ import {
 import type { WaTemplateInfo } from "@/lib/whatsapp/wa-send-client";
 import { effectiveDailyCap } from "@/lib/whatsapp/marketing-limits";
 import type { AudienceType, CampaignRow, CampaignStatus, MarketingData, RecipientRow } from "./data";
-import type { ContactsAudienceCounts, PromoProductInfo, RecipientListRow, RecipientStatus, SendPreview } from "./actions";
+import type { ContactsAudienceCounts, PrevResponse, PromoProductInfo, RecipientListRow, RecipientStatus, SendPreview } from "./actions";
 import {
   campaignSendPreviewAction,
   createCampaignAction,
@@ -61,6 +61,21 @@ export type MarketingPrefill = {
   language: "ar" | "fr" | "";
   lastDays: number | null;
 };
+
+/** 143: the answer to an earlier campaign, as the audience filter offers it. */
+const PREV_RESPONSE_LABEL: Record<PrevResponse, string> = {
+  no_reply: "لم يرد عليها",
+  tapped_no_order: "ضغط «اطلب الآن» ولم يطلب",
+  declined: "ضغط «لست مهتمًا»",
+  ordered: "طلب بعدها",
+  received: "وصلته (أي رد)",
+};
+
+/** 143: a campaign named in a list (template, product, date). */
+function campaignLabel(c: CampaignRow): string {
+  const day = new Date(c.createdAt).toLocaleDateString("ar-MR", { day: "numeric", month: "short", timeZone: "UTC" });
+  return `${c.templateName ?? "حملة"}${c.promoNameAr ? ` · ${c.promoNameAr}` : ""} · ${day} (${NUM.format(c.sentCount)} أُرسلت)`;
+}
 
 const RECIPIENT_STATUS: Record<RecipientStatus, { hue: StatusHue; label: string }> = {
   pending: { hue: "slate", label: a.marketing.recipientStatusPending },
@@ -438,6 +453,9 @@ export function MarketingView({ data, prefill = null }: { data: MarketingData; p
   const [contactsDays, setContactsDays] = useState<number | null>(prefill?.lastDays ?? null);
   const [contactsProduct, setContactsProduct] = useState(prefill?.productId ?? "");
   const [contactsLanguage, setContactsLanguage] = useState<"ar" | "fr" | "">(prefill?.language ?? "");
+  // 143: the answer to an earlier campaign
+  const [prevCampaignId, setPrevCampaignId] = useState("");
+  const [prevResponse, setPrevResponse] = useState<PrevResponse>("no_reply");
   const [contactsCounts, setContactsCounts] = useState<ContactsAudienceCounts | null>(null);
 
   const [productId, setProductId] = useState<string>("");
@@ -469,8 +487,14 @@ export function MarketingView({ data, prefill = null }: { data: MarketingData; p
   }, []);
 
   const contactsFilters = useMemo(
-    () => ({ ordered: contactsOrdered, last_days: contactsDays, product_id: contactsProduct, language: contactsLanguage }),
-    [contactsOrdered, contactsDays, contactsProduct, contactsLanguage],
+    () => ({
+      ordered: contactsOrdered,
+      last_days: contactsDays,
+      product_id: contactsProduct,
+      language: contactsLanguage,
+      ...(prevCampaignId ? { prev_campaign_id: prevCampaignId, prev_response: prevResponse } : {}),
+    }),
+    [contactsOrdered, contactsDays, contactsProduct, contactsLanguage, prevCampaignId, prevResponse],
   );
 
   useEffect(() => {
@@ -653,6 +677,7 @@ export function MarketingView({ data, prefill = null }: { data: MarketingData; p
       setOfferTextAr("");
       setOfferTextFr("");
       setOfferPrice("");
+      setPrevCampaignId("");
       setManualSelected([]);
       setManualSearchResults([]);
       setProductId("");
@@ -694,6 +719,8 @@ export function MarketingView({ data, prefill = null }: { data: MarketingData; p
   const effectiveCap = effectiveDailyCap(data.settings);
   const qualityBad = data.settings.numberQuality === "YELLOW" || data.settings.numberQuality === "RED";
   const promoProducts = data.products.filter((p) => p.botEnabled);
+  // 143: campaigns that reached someone, newest first (data.campaigns is already newest first).
+  const followUpCampaigns = data.campaigns.filter((c) => c.channel === "template" && c.sentCount > 0);
 
   const previewTemplate = previewLang === "fr" && frTemplate ? frTemplate : selectedTemplate;
   const previewParams = previewLang === "fr" && frParams ? frParams : effectiveParams;
@@ -1004,6 +1031,30 @@ export function MarketingView({ data, prefill = null }: { data: MarketingData; p
                   <option value="fr">الفرنسية</option>
                 </AdminSelect>
               </div>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <AdminSelect value={prevCampaignId} onChange={(e) => setPrevCampaignId(e.target.value)}>
+                  <option value="">دون شرط على حملة سابقة</option>
+                  {followUpCampaigns.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {campaignLabel(c)}
+                    </option>
+                  ))}
+                </AdminSelect>
+                {prevCampaignId ? (
+                  <AdminSelect value={prevResponse} onChange={(e) => setPrevResponse(e.target.value as PrevResponse)}>
+                    {(Object.keys(PREV_RESPONSE_LABEL) as PrevResponse[]).map((k) => (
+                      <option key={k} value={k}>
+                        {PREV_RESPONSE_LABEL[k]}
+                      </option>
+                    ))}
+                  </AdminSelect>
+                ) : null}
+              </div>
+              {prevCampaignId ? (
+                <p className="text-xs text-muted">
+                  الرد يُحسب من لحظة وصول الرسالة إلى كل رقم. ويبقى حد الرسالة الواحدة كل 7 أيام: من وصلته الحملة السابقة قبل أقل من 7 أيام تتأجل رسالته ولا تُحذف.
+                </p>
+              ) : null}
               {contactsCounts ? (
                 <p className="text-xs text-muted">
                   مطابقون: {NUM.format(contactsCounts.matched)} · مستبعدون: أوقفوا العروض {NUM.format(contactsCounts.opted_out)}، أرقام الفريق{" "}
@@ -1154,6 +1205,12 @@ export function MarketingView({ data, prefill = null }: { data: MarketingData; p
                 onPause={() => void runCampaignAction(c.id, pauseCampaignAction)}
                 onResume={() => void runCampaignAction(c.id, resumeCampaignAction)}
                 onDelete={() => void runCampaignAction(c.id, deleteDraftCampaignAction)}
+                onFollowUp={() => {
+                  setAudienceType("all_contacts");
+                  setPrevCampaignId(c.id);
+                  setPrevResponse("no_reply");
+                  window.scrollTo({ top: 0, behavior: "smooth" });
+                }}
               />
             ))}
           </ul>
@@ -1186,6 +1243,7 @@ function CampaignItem({
   onPause,
   onResume,
   onDelete,
+  onFollowUp,
 }: {
   c: CampaignRow;
   cap: number;
@@ -1195,6 +1253,7 @@ function CampaignItem({
   onPause: () => void;
   onResume: () => void;
   onDelete: () => void;
+  onFollowUp: () => void;
 }) {
   const done = c.sentCount + c.failedCount + c.skippedCount;
   const left = Math.max(0, c.totalRecipients - done);
@@ -1268,6 +1327,11 @@ function CampaignItem({
         {(c.status === "paused" || c.status === "failed") && c.channel === "template" ? (
           <AdminButton variant="sm-ghost" disabled={busy} onClick={onResume}>
             {busy ? a.marketing.resuming : "استئناف"}
+          </AdminButton>
+        ) : null}
+        {c.channel === "template" && c.sentCount > 0 ? (
+          <AdminButton variant="sm-ghost" onClick={onFollowUp}>
+            حملة متابعة
           </AdminButton>
         ) : null}
       </div>
