@@ -236,6 +236,8 @@ export const VIDEO_TOOL: Anthropic.Tool = {
 
 type Outcome = { ok: boolean; result: string };
 
+/** «transport company:», «compagnie (de transport):», «transporteur:» written for «شركة النقل:» in a French chat. */
+const INTERIOR_LABEL_OTHER_LANG = /\b(?:transport\s+company|compagnie(?:\s+de\s+transport)?|transporteur)\s*:/i;
 const ALREADY_ORDERED = "Already ordered in this conversation. Do not create it again. If the customer wants a change, call handoff_to_human.";
 const NO_OPEN_ORDER =
   "No open order in this conversation (the latest one is delivered or cancelled): this is a new order. Once the customer confirms (area or yes), call create_order with every product they asked for.";
@@ -414,7 +416,10 @@ export class ToolRunner {
     const customerName =
       given && given.length >= 2 && given !== DEFAULT_CUSTOMER_NAME ? given : profile && profile.length >= 2 ? profile : DEFAULT_CUSTOMER_NAME;
     const note = cleanText(input.note, 200);
-    const address = [cleanText(input.address, 300) ?? area, note].filter(Boolean).join(" — ").slice(0, 300);
+    // The interior marker «شركة النقل:» must stay in Arabic (the orders triggers parse it); a French
+    // chat may translate it («transport company: Sonef», A652, 2026-12-26).
+    const givenAddress = cleanText(input.address, 300)?.replace(INTERIOR_LABEL_OTHER_LANG, "شركة النقل:");
+    const address = [givenAddress ?? area, note].filter(Boolean).join(" — ").slice(0, 300);
     const phone =
       normalizeMauritanianPhone(input.phone) ?? normalizeMauritanianPhone(this.ctx.conversation.wa_id ?? null);
     if (!phone) return { ok: false, result: "No valid Mauritanian phone: ask the customer for their phone number (8 digits)." };

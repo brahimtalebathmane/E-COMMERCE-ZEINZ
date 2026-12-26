@@ -767,7 +767,10 @@ with c(num, file, kind, obj, detail, extra) as (values
   ('146','146_wa_campaign_image_video.sql','function','marketing_promo_video_view',null,null),
   ('146','146_wa_campaign_image_video.sql','function','marketing_claim_recipients_v3',null,null),
   ('146','146_wa_campaign_image_video.sql','anon_no_exec','public.marketing_promo_video_view(uuid, text, text)',null,null),
-  ('146','146_wa_campaign_image_video.sql','anon_no_exec','public.marketing_claim_recipients_v3(integer, integer)',null,null)
+  ('146','146_wa_campaign_image_video.sql','anon_no_exec','public.marketing_claim_recipients_v3(integer, integer)',null,null),
+  -- 147
+  ('147','147_automation_confirm_due_pending_only.sql','fn_body','automation_confirm_due',null,'%o.status = ''pending''%'),
+  ('147','147_automation_confirm_due_pending_only.sql','anon_no_exec','public.automation_confirm_due(integer)',null,null)
 ),
 notes(file, note) as (values
   ('004_product_whatsapp_e164.sql', 'Was deleted from the repo; restored from git 2026-10-06.'),
