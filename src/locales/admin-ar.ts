@@ -1563,6 +1563,7 @@ export const adminAr = {
     colOnHand: "في المخزن",
     colReserved: "محجوز",
     colAvailable: "متاح",
+    colMovement: "الحركة (30 يومًا)",
     colThreshold: "الحد الأدنى",
     colHistory: "السجل",
     viewHistory: "عرض الحركات",

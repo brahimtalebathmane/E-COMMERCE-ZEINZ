@@ -17,6 +17,7 @@ import { isValidOrderDateKey, resolveOrderedAtIso } from "@/lib/orders/ordered-a
 import { isCtwaClickAttributable } from "@/lib/meta/ctwa-window";
 import { resolveWhatsAppSaleMetaSignals } from "@/lib/whatsapp/sale-meta-signals";
 import { loadAvailableByProduct } from "@/lib/inventory/data";
+import { compareByMovement, loadProductMovement } from "@/lib/products/movement";
 import type { OrderStatus } from "@/types";
 
 /** Soft-delete: hides the order from admin UI while preserving audit data. */
@@ -398,9 +399,16 @@ export async function listActiveProductsForManualSaleAction(): Promise<ManualSal
 
   if (error) throw new Error(error.message);
 
-  const availableByProduct = await loadAvailableByProduct(supabase, scope.countryId);
+  const [availableByProduct, movement] = await Promise.all([
+    loadAvailableByProduct(supabase, scope.countryId),
+    // 148: most ordered (last 30 days, every line) first, then by name.
+    loadProductMovement(supabase, scope.countryId),
+  ]);
+  const sorted = [...(data ?? [])].sort((x, y) =>
+    compareByMovement({ id: String(x.id), name: String(x.name_ar ?? "") }, { id: String(y.id), name: String(y.name_ar ?? "") }, movement),
+  );
 
-  return (data ?? []).map((p) => ({
+  return sorted.map((p) => ({
     id: p.id,
     name: p.name_ar,
     price: Number(p.price),

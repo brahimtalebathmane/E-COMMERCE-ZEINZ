@@ -7,6 +7,7 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { agentHeader, detailsText, mayAutoSend, readSettings, type AgentOrder } from "@/lib/automation/logic";
 import { sendWhatsApp } from "@/lib/whatsapp/wa-send-client";
 import { mainUnitPrice, parseExtraItems, type OrderLinesRow } from "@/lib/orders/order-lines";
+import { compareByMovement, loadProductMovement } from "@/lib/products/movement";
 import { ADMIN_ORDER_SELECT } from "./queries";
 import type { AdminOrderRow } from "./types";
 
@@ -96,7 +97,7 @@ export async function loadOrderEditAction(orderId: string): Promise<Result<Order
     if (error || !o) return { ok: false, error: error?.message ?? "الطلب غير موجود." };
     const row = o as Record<string, unknown>;
     const country = row.country_id as string;
-    const [products, agents, companies, group, settled, collected] = await Promise.all([
+    const [products, agents, companies, group, settled, collected, movement] = await Promise.all([
       supabase
         .from("products")
         .select("id, name_ar, price, discount_price, interior_transport_fee, fulfillment_type, deleted_at")
@@ -120,6 +121,8 @@ export async function loadOrderEditAction(orderId: string): Promise<Result<Order
         .is("reverses_id", null)
         .is("deleted_at", null)
         .is("collection_voided_at", null),
+      // 148: most ordered (last 30 days, every line) first in the product pickers.
+      loadProductMovement(supabase, country),
     ]);
     if (products.error) return { ok: false, error: products.error.message };
     const productRows = (products.data ?? []) as Array<{
@@ -131,6 +134,9 @@ export async function loadOrderEditAction(orderId: string): Promise<Result<Order
       fulfillment_type: string | null;
       deleted_at: string | null;
     }>;
+    productRows.sort((x, y) =>
+      compareByMovement({ id: String(x.id), name: String(x.name_ar ?? "") }, { id: String(y.id), name: String(y.name_ar ?? "") }, movement),
+    );
     const ids = productRows.map((p) => p.id);
     const offers: Record<string, number> = {};
     if (ids.length) {

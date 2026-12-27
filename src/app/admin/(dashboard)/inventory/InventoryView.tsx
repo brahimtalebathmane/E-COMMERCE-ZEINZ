@@ -22,7 +22,7 @@ import {
 import type { PurchaseRow, StockRow } from "@/lib/inventory/data";
 
 type Filter = "all" | "low" | "negative";
-type SortKey = "name" | "onHand" | "reserved" | "available";
+type SortKey = "movement" | "name" | "onHand" | "reserved" | "available";
 
 function availableClass(level: StockRow["level"]): string {
   if (level === "negative") return "font-bold text-danger";
@@ -47,7 +47,7 @@ export function InventoryView({
   const lowCount = rows.filter((r) => r.level === "low").length;
   const negativeCount = rows.filter((r) => r.level === "negative").length;
 
-  const [sort, setSort] = useState<{ key: SortKey; dir: "asc" | "desc" }>({ key: "name", dir: "asc" });
+  const [sort, setSort] = useState<{ key: SortKey; dir: "asc" | "desc" }>({ key: "movement", dir: "desc" });
   const visible = useMemo(() => {
     const list =
       filter === "low"
@@ -56,8 +56,11 @@ export function InventoryView({
           ? rows.filter((r) => r.level === "negative")
           : rows;
     const sign = sort.dir === "asc" ? 1 : -1;
+    // 148: default = most movement first; equal values keep the name order.
     return [...list].sort((x, y) =>
-      sort.key === "name" ? sign * x.name.localeCompare(y.name, "ar") : sign * ((x[sort.key] ?? 0) - (y[sort.key] ?? 0)),
+      sort.key === "name"
+        ? sign * x.name.localeCompare(y.name, "ar")
+        : sign * ((x[sort.key] ?? 0) - (y[sort.key] ?? 0)) || x.name.localeCompare(y.name, "ar"),
     );
   }, [rows, filter, sort]);
   const sortBy = (key: SortKey) =>
@@ -145,6 +148,8 @@ export function InventoryView({
                     {a.inventory.colOnHand} <span className="font-mono tabular-nums" dir="ltr">{row.onHand}</span>
                     {" · "}
                     {a.inventory.colReserved} <span className="font-mono tabular-nums" dir="ltr">{row.reserved}</span>
+                    {" · "}
+                    {a.inventory.colMovement} <span className="font-mono tabular-nums" dir="ltr">{row.movement}</span>
                     {row.threshold != null ? (
                       <>
                         {" · "}
@@ -175,6 +180,7 @@ export function InventoryView({
                   <AdminSortTh align="end" dir={dirOf("onHand")} onSort={() => sortBy("onHand")}>{a.inventory.colOnHand}</AdminSortTh>
                   <AdminSortTh align="end" dir={dirOf("reserved")} onSort={() => sortBy("reserved")}>{a.inventory.colReserved}</AdminSortTh>
                   <AdminSortTh align="end" dir={dirOf("available")} onSort={() => sortBy("available")}>{a.inventory.colAvailable}</AdminSortTh>
+                  <AdminSortTh align="end" dir={dirOf("movement")} onSort={() => sortBy("movement")}>{a.inventory.colMovement}</AdminSortTh>
                   <AdminTh align="end">{a.inventory.colThreshold}</AdminTh>
                   <AdminTh align="end">{a.inventory.colHistory}</AdminTh>
                 </tr>
@@ -200,6 +206,9 @@ export function InventoryView({
                     </AdminTd>
                     <AdminTd align="end" mono>
                       <span className={availableClass(row.level)}>{row.available}</span>
+                    </AdminTd>
+                    <AdminTd align="end" mono>
+                      {row.movement}
                     </AdminTd>
                     <AdminTd align="end" mono>
                       {row.threshold ?? "—"}

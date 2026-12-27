@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import { stockLevel, type StockLevel } from "@/lib/inventory/calculations";
 import { parseExtraItems } from "@/lib/orders/order-lines";
+import { compareByMovement, loadProductMovement } from "@/lib/products/movement";
 
 /**
  * Inventory reads. Callers pass the service-role client AFTER checking the
@@ -24,6 +25,8 @@ export type StockRow = {
   reserved: number;
   available: number;
   level: StockLevel;
+  /** 148: pieces ordered in the last 30 days, every line of an order (cancelled / deleted left out). */
+  movement: number;
 };
 
 export type MovementRow = {
@@ -92,7 +95,10 @@ export async function loadStockRows(service: SupabaseClient, countryId: string):
     "product_id",
   );
   if (error) throw new Error(error);
-  const extraReserved = await loadExtraLinesReserved(service, countryId);
+  const [extraReserved, movement] = await Promise.all([
+    loadExtraLinesReserved(service, countryId),
+    loadProductMovement(service, countryId),
+  ]);
   return rows
     .map((r) => {
       const extra = extraReserved.get(String(r.product_id)) ?? 0;
@@ -108,10 +114,12 @@ export async function loadStockRows(service: SupabaseClient, countryId: string):
         reserved: (Number(r.reserved) || 0) + extra,
         available,
         level: stockLevel(available, threshold),
+        movement: movement.get(String(r.product_id)) ?? 0,
       };
     })
     .filter((r) => !r.archived || r.onHand !== 0 || r.reserved !== 0)
-    .sort((a, b) => a.name.localeCompare(b.name, "ar"));
+    // 148: most movement first (also the order of the restock and opening forms), then by name.
+    .sort((a, b) => compareByMovement({ id: a.productId, name: a.name }, { id: b.productId, name: b.name }, movement));
 }
 
 /**
