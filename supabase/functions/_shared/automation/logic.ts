@@ -500,7 +500,7 @@ const INTERIOR_FALLBACK: Record<string, string[]> = {
   "إينشيري": ["أكجوجت", "بنشاب", "Akjoujt"],
   "تكانت": ["تجكجة", "المجرية", "تيشيت", "Tidjikja"],
   "تيرس زمور": ["ازويرات", "أفديرك", "بير أم اكرين", "Zouerate", "Zouerat"],
-  "الترارزة": ["روصو", "بوتلميت", "كرمسين", "المذرذرة", "واد الناقة", "اركيز", "تكند", "Rosso", "Boutilimit"],
+  "الترارزة": ["روصو", "بوتلميت", "كرمسين", "المذرذرة", "واد الناقة", "اركيز", "تكند", "تيكان", "Rosso", "Boutilimit"],
 };
 
 export type InteriorPlaces = Map<string, string>;
@@ -598,7 +598,7 @@ const TOWN_FR: Record<string, string> = {
   "تجكجة": "Tidjikja", "المجرية": "Moudjeria", "تيشيت": "Tichit",
   "ازويرات": "Zouérate", "أفديرك": "F'Dérik", "بير أم اكرين": "Bir Moghrein",
   "روصو": "Rosso", "بوتلميت": "Boutilimit", "كرمسين": "Keur Macène", "المذرذرة": "Méderdra",
-  "واد الناقة": "Ouad Naga", "اركيز": "R'Kiz", "تكند": "Tékane",
+  "واد الناقة": "Ouad Naga", "اركيز": "R'Kiz", "تكند": "Tiguent", "تيكان": "Tékane",
 };
 
 /**
