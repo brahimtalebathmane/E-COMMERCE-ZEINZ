@@ -36,6 +36,22 @@ import { buildFacts, buildHistory, buildSystem, detectLanguage, imagesToShow, is
 import { cleanReply, replyProblem } from "./reply-check.ts";
 import { adProductId, isProductNameOnly, normalizeForMatch, productMentioned, productMessageNames } from "./rules-text.ts";
 import { CANCEL_TOOL, TOOLS, ToolRunner, VIDEO_TOOL, type ToolEffects } from "./tools.ts";
+import {
+  conversationQuantity,
+  createLocationOrder,
+  isFar,
+  LOCATION_TEXTS,
+  locationProductId,
+  locationStore,
+  newestLocation,
+  NOUAKCHOTT_AREA,
+  openOrderFor,
+  productInCustomerMessages,
+  resolveLocation,
+  saysNouakchott,
+  usablePending,
+  whereButtons,
+} from "./location.ts";
 import { PAYMENT_TOOL, sendPaymentNumber } from "./payment-number.ts";
 import type {
   AppClient,
@@ -51,6 +67,8 @@ import type {
   BotStore,
   BotUpsellOffer,
   ModelClient,
+  PendingLocation,
+  SharedLocation,
   ToolCallRecord,
 } from "./types.ts";
 
@@ -124,6 +142,12 @@ export type EngineAutomation = {
   orderUpdated?: (orderId: string, fallbackText?: string) => Promise<{ ok: boolean; messageId: string | null; reason?: string; error?: string }>;
   /** 140: add_to_order changed an order an agent accepted: ONE message with every product and the new amount. */
   itemsAdded?: (orderId: string) => Promise<string>;
+  /**
+   * 150: a new location on an open order — pending: the summary again (usage video, summary
+   * with the buttons; key = the location message); confirmed: the agent holding it is told.
+   */
+  locationResend?: (orderId: string, key: string) => Promise<{ ok: boolean; messageId: string | null; reason?: string; error?: string }>;
+  locationToAgent?: (orderId: string) => Promise<string>;
 };
 
 export type NegotiationHooks = {
@@ -902,6 +926,122 @@ async function lockedRun(
   const rules = autoHere ? applyRulePatches(ctx.rules, switchRulePatches(auto)) : ctx.rules;
   let cancelAsked = false;
 
+  // 150: a location (or a Google Maps link) records the order in code, without the model.
+  const locStore = locationStore(deps.store);
+  const locHooks = auto.confirm_buttons_enabled && autoHere && deps.automation ? deps.automation : null;
+  /** A kept location the model's create_order gets (the product was asked, or the phone is not local). */
+  let keptForModel: PendingLocation | null = null;
+  if (locStore && locHooks && !input.resendFailed) {
+    const nowIso = () => new Date(deps.now()).toISOString();
+    const done = async (
+      outcome: "replied" | "failed" | "no_reply",
+      sent: { messageIds: string[]; error: string | null },
+      reason: string,
+      patch: Parameters<BotStore["updateConversation"]>[1] = {},
+    ): Promise<RunResult> => {
+      stopTyping();
+      const failed = outcome === "failed";
+      await finish(
+        runRecord({ ...base, outcome, error: sent.error, ...(outcome === "no_reply" ? { skip_reason: reason } : {}) }),
+        sent.messageIds,
+        failed ? { ...patch, needs_attention: true, attention_reason: SEND_FAILED_REASON } : patch,
+      );
+      deps.log("bot: location turn", { conversationId: convId, outcome, reason });
+      return { outcome, runId, reason };
+    };
+    const summaryResult = (c: { ok: boolean; messageId: string | null; reason?: string; error?: string }) => ({
+      messageIds: c.messageId ? [c.messageId] : [],
+      error: c.ok ? null : (c.error ?? c.reason ?? "send_failed"),
+    });
+    const locationRun = async (): Promise<RunResult | null> => {
+      const found = newestLocation(pending);
+      const kept = usablePending(await locStore.pendingLocation(convId).catch(() => null), deps.now());
+      let loc: SharedLocation;
+      let messageId: string;
+      let fromKept = false;
+      if (found) {
+        messageId = found.message.id;
+        // The same WhatsApp message is handled once (a webhook delivered twice, a retried run).
+        if (!(await locStore.claimLocation(messageId, convId, "received"))) {
+          return done("no_reply", { messageIds: [], error: null }, "location_already_handled");
+        }
+        loc = await resolveLocation(found.location);
+        if (isFar(loc)) {
+          // More than 40 km from Nouakchott: nothing recorded; «inside Nouakchott or the interior?».
+          await locStore.setPendingLocation(convId, { ...loc, message_id: messageId, far: true, at: nowIso() });
+          const sent = await send({ images: [], text: LOCATION_TEXTS[language].askWhere, buttons: whereButtons(language) });
+          return done(sent.error ? "failed" : "replied", sent, "location_far");
+        }
+      } else if (kept) {
+        if (kept.far && !pending.some((m) => m.direction === "in" && saysNouakchott(m.text))) return null;
+        loc = kept;
+        messageId = kept.message_id;
+        fromKept = true;
+      } else {
+        return null;
+      }
+
+      // The product: the customer's answer to «which product?» first, then the chat's context.
+      const lastShown = await locStore.lastShownProduct(convId).catch(() => null);
+      const productId =
+        (fromKept && !kept?.far ? productInCustomerMessages(pending, ctx.rules, ctx.products, 5) : null) ?? locationProductId(ctx, lastShown);
+      const keep = () => locStore.setPendingLocation(convId, { ...loc, message_id: messageId, far: false, at: (fromKept && kept?.at) || nowIso() });
+      // The language of the chat before the summary goes (sendOrderConfirmation reads it from the database).
+      if (language !== conv.language) await deps.store.updateConversation(convId, { language }).catch(() => undefined);
+
+      const open = openOrderFor(ctx.orders ?? [], productId, deps.now());
+      const updateOpen = async (orderId: string, status: string): Promise<RunResult> => {
+        await locStore.setOrderLocation(orderId, loc);
+        await locStore.setPendingLocation(convId, null).catch(() => undefined);
+        if (status === "pending") {
+          const resend = locHooks.locationResend ?? ((id: string) => locHooks.confirmOrder(id));
+          const c = await resend(orderId, messageId.slice(0, 8)).catch((e) => ({ ok: false, messageId: null, reason: errorText(e), error: errorText(e) }));
+          return done(c.ok ? "replied" : "failed", summaryResult(c), "location_updated_pending");
+        }
+        const agent = locHooks.locationToAgent ? await locHooks.locationToAgent(orderId).catch((e) => `failed: ${errorText(e)}`) : "off";
+        deps.log("bot: location sent to the agent", { conversationId: convId, orderId, agent });
+        const sent = await send({ images: [], text: LOCATION_TEXTS[language].updated });
+        return done(sent.error ? "failed" : "replied", sent, "location_updated_confirmed");
+      };
+      if (open) return updateOpen(open.id, open.status);
+
+      if (!productId) {
+        // Product unknown: keep the location, ask the product only.
+        if (fromKept) return null; // asked already: the model answers (it knows the location is kept)
+        await keep();
+        const sent = await send({ images: [], text: LOCATION_TEXTS[language].askProduct });
+        return done(sent.error ? "failed" : "replied", sent, "location_ask_product");
+      }
+
+      const created = await createLocationOrder({ ctx, productId, quantity: conversationQuantity(ctx.messages), location: loc, app: deps.app }).catch(
+        (e) => ({ ok: false as const, error: errorText(e) }),
+      );
+      if (!created.ok) {
+        if (created.error === "open_order" && "orderId" in created && created.orderId) return updateOpen(created.orderId, "pending");
+        // Not a Mauritanian number, or the app refused: the model takes it from here, the location kept for its order.
+        deps.log("bot: location order not created, the model answers", { conversationId: convId, error: created.error });
+        await keep().catch(() => undefined);
+        return null;
+      }
+      await locStore.setOrderLocation(created.orderId, loc);
+      await locStore.setPendingLocation(convId, null).catch(() => undefined);
+      const c = created.duplicate && locHooks.locationResend
+        ? await locHooks.locationResend(created.orderId, messageId.slice(0, 8)).catch((e) => ({ ok: false, messageId: null, reason: errorText(e), error: errorText(e) }))
+        : await locHooks.confirmOrder(created.orderId).catch((e) => ({ ok: false, messageId: null, reason: errorText(e), error: errorText(e) }));
+      return done(c.ok ? "replied" : "failed", summaryResult(c), created.duplicate ? "location_order_again" : "location_order", {
+        product_id: productId,
+        ...(conv.area?.trim() ? {} : { area: NOUAKCHOTT_AREA }),
+      });
+    };
+    const handled = await locationRun().catch((e) => {
+      deps.log("bot: location turn failed, the model answers", { conversationId: convId, error: errorText(e) });
+      return null;
+    });
+    if (handled) return handled;
+    const kept = usablePending(await locStore.pendingLocation(convId).catch(() => null), deps.now());
+    keptForModel = kept && !kept.far ? kept : null;
+  }
+
   const imageUrls = new Map<string, string>();
   if (deps.store.mediaUrl) {
     const mediaUrl = deps.store.mediaUrl.bind(deps.store);
@@ -915,6 +1055,11 @@ async function lockedRun(
   const history = withHistoryBreakpoint(buildHistory(ctx.messages, imageUrls));
   const extras = factsExtras(ctx, sentCount, conversationProduct(conv, ctx.rules, ctx.products));
   extras.automationNotes = automationNotes(auto, autoHere, negotiation !== null, cancelHooks !== null, videoHooks !== null);
+  if (keptForModel) {
+    extras.automationNotes.push(
+      `The customer already sent their delivery location (Nouakchott${keptForModel.name ? `, ${keptForModel.name}` : ""}); the shop keeps it for the order. Never ask for their area, district, city or location again, nor «Nouakchott or the interior?». Once the product is known, call create_order with area «${NOUAKCHOTT_AREA}» (the location is added to the order and the summary by the shop).`,
+    );
+  }
   const messages: Anthropic.MessageParam[] = [...history, { role: "system", content: buildFacts(conv, language, deps.now(), extras) }];
   // Section 6 (2026-12-04): send_transport_list attaches the wilaya's companies as a list to the reply.
   let transportList: InteractiveSpec | null = null;
@@ -1033,6 +1178,11 @@ async function lockedRun(
   timings.model_ms = modelMs;
   background.push(...tools.background);
   const fx = tools.effects;
+  // 150: the order the model created gets the location the customer sent before (product asked, or phone).
+  if (keptForModel && locStore && fx.orderId && fx.orderId !== "TEST") {
+    await locStore.setOrderLocation(fx.orderId, keptForModel).catch((e) => deps.log("bot: location not added to the order", { conversationId: convId, error: errorText(e) }));
+    await locStore.setPendingLocation(convId, null).catch(() => undefined);
+  }
   const toolCalls: ToolCallRecord[] = tools.calls;
   if (firstContact) await addForgottenPhoto(tools, result.reply, ctx.rules, ctx.products);
   // 140: products added to an open order (not the one created in this reply, whose first summary covers them).

@@ -4,7 +4,7 @@
  */
 import { MEDIA_BUCKET } from "../inbox.ts";
 import type { FollowupBatch, FollowupStore } from "./followups.ts";
-import type { BotContext, BotDryContext, BotLatest, BotRunRecord, BotStore, ConversationPatch } from "./types.ts";
+import type { BotContext, BotDryContext, BotLatest, BotRunRecord, BotStore, ConversationPatch, PendingLocation, SharedLocation } from "./types.ts";
 
 type DbError = { message: string; code?: string } | null;
 type DbResult<T = unknown> = PromiseLike<{ data: T | null; error: DbError }>;
@@ -240,6 +240,46 @@ export function createBotStore(db: BotDb, now: () => number = Date.now): BotStor
               }
             }
             return out.sort((a, b) => Date.parse(a.failedAt) - Date.parse(b.failedAt));
+          },
+          async claimLocation(messageId: string, conversationId: string, outcome: string) {
+            const { error } = await db.from!("wa_location_claims").insert({ message_id: messageId, conversation_id: conversationId, outcome });
+            if (!error) return true;
+            if ((error as { code?: string }).code === "23505") return false;
+            throw new Error(`wa_location_claims: ${error.message}`);
+          },
+          async pendingLocation(conversationId: string) {
+            const { data, error } = await db.from!("wa_conversations").select("pending_location").eq("id", conversationId).maybeSingle();
+            if (error) throw new Error(`pending_location: ${error.message}`);
+            const p = (data as { pending_location?: unknown } | null)?.pending_location;
+            return p && typeof p === "object" && typeof (p as { url?: unknown }).url === "string" ? (p as PendingLocation) : null;
+          },
+          async setPendingLocation(conversationId: string, location: PendingLocation | null) {
+            const { error } = await db.from!("wa_conversations").update({ pending_location: location }).eq("id", conversationId);
+            if (error) throw new Error(`pending_location update: ${error.message}`);
+          },
+          async setOrderLocation(orderId: string, location: SharedLocation) {
+            const patch = {
+              location_lat: location.lat,
+              location_lng: location.lng,
+              location_name: location.name,
+              location_url: location.url,
+            };
+            const { error } = await db.from!("orders").update(patch).eq("id", orderId);
+            if (error) throw new Error(`orders location: ${error.message}`);
+            // An order recorded with no place yet («لم يحدد»): the location says Nouakchott.
+            await db.from!("orders").update({ delivery_area: "نواكشوط" }).eq("id", orderId).in("delivery_area", ["لم يحدد", ""]);
+          },
+          async lastShownProduct(conversationId: string) {
+            const { data, error } = await db.from!("wa_messages")
+              .select("product_id:raw->>product_id, sent_at")
+              .eq("conversation_id", conversationId)
+              .eq("direction", "out")
+              .not("raw->>product_id", "is", null)
+              .order("sent_at", { ascending: false })
+              .limit(1);
+            if (error) throw new Error(`wa_messages product: ${error.message}`);
+            const id = (data as Array<{ product_id: string | null }> | null)?.[0]?.product_id ?? null;
+            return id && /^[0-9a-f-]{36}$/i.test(id) ? id : null;
           },
           async unconfirmedOrder(conversationId: string, sinceIso: string) {
             const [o] = await rows<{ id: string; status: string; confirm_state: string | null }>(

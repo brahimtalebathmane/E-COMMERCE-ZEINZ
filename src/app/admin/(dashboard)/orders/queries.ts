@@ -38,6 +38,8 @@ export const ADMIN_ORDER_SELECT = `
   delivery_agent_id,
   customer_language,
   feedback_status,
+  location_url,
+  location_name,
   treasury_parties!orders_delivery_agent_id_fkey ( name ),
   wa_conversations!orders_wa_conversation_id_fkey ( wa_id ),
   products (
@@ -84,6 +86,8 @@ export type RealtimeOrderPayload = {
   upsell_items?: unknown;
   deleted_at?: string | null;
   feedback_status?: string | null;
+  location_url?: string | null;
+  location_name?: string | null;
 };
 
 /** Merge scalar fields from a Realtime payload into an existing admin row. */
@@ -108,6 +112,8 @@ export function mergeOrderPayload(
     unit_price: payload.unit_price !== undefined ? payload.unit_price : existing.unit_price,
     upsell_items: payload.upsell_items !== undefined ? payload.upsell_items : existing.upsell_items,
     feedback_status: payload.feedback_status ?? existing.feedback_status,
+    location_url: payload.location_url !== undefined ? payload.location_url : existing.location_url,
+    location_name: payload.location_name !== undefined ? payload.location_name : existing.location_name,
   };
 }
 

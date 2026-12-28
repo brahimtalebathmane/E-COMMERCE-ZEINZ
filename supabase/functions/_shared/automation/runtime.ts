@@ -82,6 +82,10 @@ export function createAutomationRuntime(deps: RuntimeDeps): AutomationRuntime {
         const r = await sendOrderConfirmation(orderId, await settings(), customer, { fallbackText });
         return r.ok ? { ok: true, messageId: "messageId" in r ? r.messageId : null } : { ok: false, messageId: null, reason: r.reason, error: "error" in r ? r.error : undefined };
       },
+      async locationResend(orderId, key) {
+        const r = await sendOrderConfirmation(orderId, await settings(), customer, { locationKey: key });
+        return r.ok ? { ok: true, messageId: "messageId" in r ? r.messageId : null } : { ok: false, messageId: null, reason: r.reason, error: "error" in r ? r.error : undefined };
+      },
       async orderUpdated(orderId, fallbackText) {
         const r = await sendOrderUpdated(orderId, await settings(), customer, { fallbackText });
         return r.ok ? { ok: true, messageId: "messageId" in r ? r.messageId : null } : { ok: false, messageId: null, reason: r.reason, error: "error" in r ? r.error : undefined };

@@ -211,6 +211,8 @@ export type Payload =
   | { kind: "say"; what: "yes" | "question" }
   | { kind: "area"; index: number }
   | { kind: "area_out" }
+  /** 150: «داخل نواكشوط» under «Nouakchott or the interior?» (a far location): the bot runs on it. */
+  | { kind: "loc_nkc" }
   | { kind: "agent_on" }
   | { kind: "agent_off" }
   | { kind: "agent"; orderId: string; action: AgentAction }
@@ -257,6 +259,8 @@ export function encodePayload(p: Payload): string {
       return `za:area:${p.index}`;
     case "area_out":
       return "za:area:out";
+    case "loc_nkc":
+      return "za:loc:nkc";
     case "agent_on":
       return "za:ag:on";
     case "agent_off":
@@ -305,6 +309,7 @@ export function parsePayload(raw: string | null | undefined): Payload | null {
     const n = Number(a);
     return Number.isInteger(n) && n >= 1 && n <= NOUAKCHOTT_DISTRICTS.length ? { kind: "area", index: n } : null;
   }
+  if (kind === "loc" && parts.length === 3 && a === "nkc") return { kind: "loc_nkc" };
   if (kind === "fb" && UUID.test(a ?? "") && (b === "ok" || b === "problem") && parts.length === 4) return { kind: "feedback", orderId: a, satisfied: b === "ok" };
   if (kind === "cx" && UUID.test(a ?? "") && (b === "yes" || b === "no") && parts.length === 4) return { kind: "cancel", orderId: a, confirm: b === "yes" };
   if (kind === "promo" && UUID.test(a ?? "") && (b === "yes" || b === "no" || b === "video") && parts.length === 4) return { kind: "promo", recipientId: a, answer: b };
@@ -347,7 +352,7 @@ export function customerRoute(raw: string | null | undefined): "bot" | "button" 
   if (raw === STOP_PROMO_PAYLOAD) return "button";
   const p = parsePayload(raw);
   if (!p) return null;
-  if (p.kind === "say" || p.kind === "area") return "bot";
+  if (p.kind === "say" || p.kind === "area" || p.kind === "loc_nkc") return "bot";
   if (p.kind === "confirm" || p.kind === "upsell" || p.kind === "area_out" || p.kind === "cancel" || p.kind === "feedback" || p.kind === "promo" || p.kind === "promo_reason") return "button";
   return null; // agent payloads from a customer number: ignored by the handler, the bot runs
 }
@@ -838,6 +843,11 @@ export type OrderBrief = {
   delivery_wilaya?: string | null;
   delivery_moughataa?: string | null;
   transport_company?: string | null;
+  /** 150: the customer's WhatsApp location (or Google Maps link). */
+  location_lat?: number | null;
+  location_lng?: number | null;
+  location_name?: string | null;
+  location_url?: string | null;
   conversation: {
     id: string;
     wa_id: string | null;
@@ -861,6 +871,8 @@ export function confirmSummaryText(
   opts: { update?: boolean; buttons?: boolean } = {},
 ): string {
   const x = t(lang);
+  // 150: an order from the customer's location: the location summary (Brahim's wording).
+  if (o.location_url?.trim() && !isInteriorOrder(o)) return locationSummaryText(o, reminder, lang, opts);
   const lines: string[] = [];
   if (opts.update) lines.push(x.summaryUpdated);
   else if (reminder === 1) lines.push(x.reminder1);
@@ -887,6 +899,47 @@ export function confirmSummaryText(
   // A confirmed order's update has no buttons: it stays confirmed.
   lines.push("", opts.buttons === false ? x.updateConfirmed : x.pressConfirm);
   return lines.join("\n");
+}
+
+/**
+ * 150: the summary of an order whose location the customer sent:
+ *   ملخص طلبك 🧾 / المنتج / الكمية / السعر الإجمالي / التوصيل: مجاني /
+ *   📍 موقع التوصيل: نواكشوط {name} / {link} / هل تؤكد الطلب؟
+ * (French in a French chat). A reminder or an update keeps its first line; a
+ * confirmed order's update ends with «still confirmed» (no buttons).
+ */
+export function locationSummaryText(
+  o: OrderBrief,
+  reminder: 0 | 1 | 2 = 0,
+  lang: Lang = langOf(o.conversation?.language),
+  opts: { update?: boolean; buttons?: boolean } = {},
+): string {
+  const x = t(lang);
+  const items = orderLinesOf(o);
+  const product = items.length > 1
+    ? items.map((i) => `${lang === "fr" && i.name_fr?.trim() ? i.name_fr.trim() : (i.name_ar ?? "")}${i.quantity > 1 ? ` × ${i.quantity}` : ""}`).join(lang === "fr" ? ", " : "، ")
+    : productNameFor(o, lang);
+  const quantity = items.length > 1 ? piecesOfLines(items) : o.quantity;
+  const lines: string[] = [];
+  if (opts.update) lines.push(x.locSummaryUpdated);
+  else if (reminder === 1) lines.push(x.reminder1);
+  else if (reminder === 2) lines.push(x.reminder2);
+  if (!opts.update) lines.push(x.locSummaryHeading);
+  lines.push(
+    `${x.locProduct}: ${product}`,
+    `${x.locQuantity}: ${quantity}`,
+    `${x.locTotal}: ${fmtAmount(Number(o.total_price))} ${x.currency}`,
+    `${x.locDelivery}: ${x.locFree}`,
+    `📍 ${x.locPlace}: ${x.locCity}${o.location_name?.trim() ? ` ${o.location_name.trim()}` : ""}`,
+    (o.location_url ?? "").trim(),
+    "",
+    opts.buttons === false ? x.updateConfirmed : x.locConfirmQuestion,
+  );
+  return lines.join("\n");
+}
+
+function piecesOfLines(items: OrderLine[]): number {
+  return items.reduce((n, i) => n + (Number(i.quantity) || 1), 0);
 }
 
 type LinedOrder = {
@@ -972,9 +1025,10 @@ export function endsWithConfirmQuestion(text: string): boolean {
  * text has no such line (the follow-up goes as plain text).
  */
 export function areaListBody(text: string): string | null {
-  const re = /\*?لتأكيد طلبك،?\s*أرسل اسم مقاطعتك\*?/u;
+  // 150: the line may also offer the location («… أو موقعك 📍»).
+  const re = /\*?لتأكيد طلبك،?\s*أرسل اسم مقاطعتك(?:\s*أو\s*(?:أرسل\s*)?موقعك)?\s*(?:📍)?\*?/u;
   if (re.test(text)) return text.replace(re, TEXTS.ar.areaListLine);
-  const fr = /\*?Pour confirmer,?\s*envoyez votre quartier\*?/iu;
+  const fr = /\*?Pour confirmer,?\s*envoyez votre quartier(?:\s*ou\s*votre\s*position)?\s*(?:📍)?\*?/iu;
   if (fr.test(text)) return text.replace(fr, TEXTS.fr.areaListLine);
   return null;
 }
@@ -1097,8 +1151,18 @@ export type AgentOrder = {
   delivery_wilaya?: string | null;
   delivery_moughataa?: string | null;
   transport_company?: string | null;
+  /** 150: the customer's location link (WhatsApp location or Google Maps link). */
+  location_url?: string | null;
+  location_name?: string | null;
   conversation?: { wa_id: string | null; wa_user_id: string | null; opted_out: boolean; language?: string | null } | null;
 };
+
+/** 150: «🗺️ الموقع: …» for the agents (nothing when the customer sent no location). */
+export function agentLocationLine(o: { location_url?: string | null; location_name?: string | null }): string[] {
+  const url = o.location_url?.trim();
+  if (!url) return [];
+  return [`🗺️ الموقع${o.location_name?.trim() ? ` (${o.location_name.trim()})` : ""}: ${url}`];
+}
 
 /**
  * The offer sent to every available agent: product and destination only, never the customer's number.
@@ -1106,7 +1170,7 @@ export type AgentOrder = {
  */
 export function offerText(
   o: Pick<AgentOrder, "id" | "short_code" | "product_name" | "quantity" | "delivery_area" | "is_interior" | "delivery_wilaya" | "delivery_moughataa" | "transport_company"> &
-    Partial<Pick<AgentOrder, "total_price" | "upsell_items" | "items">>,
+    Partial<Pick<AgentOrder, "total_price" | "upsell_items" | "items" | "location_url" | "location_name">>,
 ): string {
   const interior = isInteriorOrder(o);
   const many = agentLinesBlock(o, false);
@@ -1118,6 +1182,7 @@ export function offerText(
       : [`المنتج: ${o.product_name}${o.quantity > 1 ? ` × ${o.quantity}` : ""}`]),
     `الوجهة: ${localizeArea(withoutInteriorPrefix(o.delivery_area), "ar") || "غير محددة"}${interior ? " (داخل البلاد — تسليم للمحطة)" : ""}`,
     ...(interior ? interiorLines({ ...o, delivery_area: null }) : []),
+    ...(interior ? [] : agentLocationLine(o)),
   ].join("\n");
 }
 
@@ -1134,7 +1199,8 @@ export function detailsText(o: AgentOrder, heading = "*تفاصيل الطلب* 
     // Interior orders: wilaya / moughataa / company lines below replace the raw area and address.
     ...(interior
       ? []
-      : [`📍 ${localizeArea(o.delivery_area, "ar") || "—"}${o.delivery_address && o.delivery_address !== o.delivery_area ? ` — ${o.delivery_address}` : ""}`]),
+      : [`📍 ${localizeArea(o.delivery_area, "ar") || "—"}${o.delivery_address && o.delivery_address !== o.delivery_area && !o.location_url ? ` — ${o.delivery_address}` : ""}`]),
+    ...(interior ? [] : agentLocationLine(o)),
   ];
   // 140: every product with its quantity and price; a one-product order (and old free-text extras) as before.
   if (many.length) lines.push(...many);

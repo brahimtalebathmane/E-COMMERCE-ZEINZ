@@ -67,6 +67,19 @@ export type CustomerTexts = {
   cancelTeam: string;
   /** Section 12: the usage video's caption. */
   usageVideo: string;
+  /** 150: the summary of an order from the customer's location (logic.ts locationSummaryText). */
+  locSummaryHeading: string;
+  locSummaryUpdated: string;
+  locProduct: string;
+  locQuantity: string;
+  locTotal: string;
+  locDelivery: string;
+  locFree: string;
+  locPlace: string;
+  locCity: string;
+  locConfirmQuestion: string;
+  /** 150: «تعديل الطلب» on a Nouakchott order: a new location or the address in writing. */
+  editLocation: string;
   /** Section 3: negotiation sentences the tool hands the model word for word. */
   negAskLocation: string;
   /** Nouakchott discount (brief 2026-12-04): the station fee, 100, off; price = the new price with its currency. */
@@ -130,7 +143,7 @@ export const TEXTS: Record<Lang, CustomerTexts> = {
     areaOut: "اكتب من فضلك اسم مقاطعتك أو مدينتك 📍",
     areaListButton: "اختر مقاطعتك",
     areaListSection: "المقاطعات",
-    areaListLine: "*لتأكيد طلبك، اختر مقاطعتك من القائمة* 👇",
+    areaListLine: "*لتأكيد طلبك، اختر مقاطعتك من القائمة 👇 أو أرسل موقعك 📍*",
     outsideNouakchott: "خارج نواكشوط",
     districts: DISTRICTS_AR,
     agentCalling: "المندوب يحاول الاتصال بك، رد عليه من فضلك 📞",
@@ -141,6 +154,18 @@ export const TEXTS: Record<Lang, CustomerTexts> = {
     cancelDelivered: "طلبك سُلّم بالفعل، سيتواصل معك فريقنا 🌷",
     cancelTeam: "حسناً 👍 سيتواصل معك أحد أعضاء فريقنا بخصوص طلبك.",
     usageVideo: "طريقة الاستخدام",
+    locSummaryHeading: "ملخص طلبك 🧾",
+    locSummaryUpdated: "ملخص طلبك بعد التعديل 🧾",
+    locProduct: "المنتج",
+    locQuantity: "الكمية",
+    locTotal: "السعر الإجمالي",
+    locDelivery: "التوصيل",
+    locFree: "مجاني",
+    locPlace: "موقع التوصيل",
+    locCity: "نواكشوط",
+    locConfirmQuestion: "هل تؤكد الطلب؟",
+    editLocation:
+      "حسناً 👍 لتغيير موقع التوصيل، أرسل موقعك الجديد 📍 مباشرة أو اكتب عنوانك.\nولأي تعديل آخر، اكتبه هنا وسيتواصل معك فريقنا.",
     negAskLocation: "أين أنت؟ في نواكشوط أم في الداخل؟ حتى أعرف هل أستطيع أن أخفض لك السعر",
     negDiscount: (d, p) => `بما أنك في نواكشوط، سنخصم لك رسوم محطة النقل ${d}، فيصبح السعر ${p}`,
     negInteriorFinal: (p) => `التوصيل إليك مجاني، ونحن من يدفع رسوم محطة النقل عنك، لذلك ${p} هو السعر النهائي 🙏`,
@@ -200,7 +225,7 @@ export const TEXTS: Record<Lang, CustomerTexts> = {
     areaOut: "Écrivez le nom de votre moughataa ou de votre ville 📍",
     areaListButton: "Votre quartier",
     areaListSection: "Quartiers",
-    areaListLine: "*Pour confirmer, choisissez votre quartier dans la liste* 👇",
+    areaListLine: "*Pour confirmer, choisissez votre quartier dans la liste 👇 ou envoyez votre position 📍*",
     outsideNouakchott: "Hors Nouakchott",
     districts: DISTRICTS_FR,
     agentCalling: "Le livreur essaie de vous appeler, merci de lui répondre 📞",
@@ -211,6 +236,18 @@ export const TEXTS: Record<Lang, CustomerTexts> = {
     cancelDelivered: "Votre commande a déjà été livrée, notre équipe vous contacte 🌷",
     cancelTeam: "D'accord 👍 Un membre de notre équipe vous contacte au sujet de votre commande.",
     usageVideo: "Mode d'emploi",
+    locSummaryHeading: "Récapitulatif de votre commande 🧾",
+    locSummaryUpdated: "Votre commande après modification 🧾",
+    locProduct: "Produit",
+    locQuantity: "Quantité",
+    locTotal: "Prix total",
+    locDelivery: "Livraison",
+    locFree: "gratuite",
+    locPlace: "Lieu de livraison",
+    locCity: "Nouakchott",
+    locConfirmQuestion: "Confirmez-vous la commande ?",
+    editLocation:
+      "D'accord 👍 Pour changer le lieu de livraison, envoyez directement votre nouvelle position 📍 ou écrivez votre adresse.\nPour toute autre modification, écrivez-la ici, notre équipe vous contacte.",
     negAskLocation: "Où êtes-vous ? À Nouakchott ou à l'intérieur du pays ? Pour savoir si je peux vous baisser le prix",
     negDiscount: (d, p) => `Comme vous êtes à Nouakchott, nous vous retirons les frais de la gare de transport, ${d}, le prix devient donc ${p}`,
     negInteriorFinal: (p) => `La livraison chez vous est gratuite et c'est nous qui payons les frais de la gare de transport, donc ${p} est le prix final 🙏`,

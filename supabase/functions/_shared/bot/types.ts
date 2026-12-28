@@ -199,8 +199,32 @@ export type BotRunRecord = {
   timings?: Record<string, number>;
 };
 
+/** 150: a location the customer sent (WhatsApp location, or a Google Maps link). */
+export type SharedLocation = {
+  /** null: a Maps link without coordinates (url is the link itself). */
+  lat: number | null;
+  lng: number | null;
+  name: string | null;
+  /** https://maps.google.com/?q=LAT,LNG, or the customer's link when it gives no coordinates. */
+  url: string;
+  source: "location" | "link";
+  link?: string;
+};
+
+/** 150: wa_conversations.pending_location — kept while we ask the product, or Nouakchott / interior. */
+export type PendingLocation = SharedLocation & { message_id: string; far: boolean; at: string };
+
 export interface BotStore {
   latest(conversationId: string): Promise<BotLatest | null>;
+  /** 150: records that this customer message was handled as a location (false: already handled). */
+  claimLocation?(messageId: string, conversationId: string, outcome: string): Promise<boolean>;
+  /** 150: wa_conversations.pending_location. */
+  pendingLocation?(conversationId: string): Promise<PendingLocation | null>;
+  setPendingLocation?(conversationId: string, location: PendingLocation | null): Promise<void>;
+  /** 150: the order's location (and, when its area was unknown, the area Nouakchott). */
+  setOrderLocation?(orderId: string, location: SharedLocation): Promise<void>;
+  /** 150: the product of our newest message that names one (wa_messages.raw.product_id: photo, offer…). */
+  lastShownProduct?(conversationId: string): Promise<string | null>;
   context(conversationId: string, history: number): Promise<BotContext | null>;
   dryContext(): Promise<BotDryContext>;
   tryLock(conversationId: string, token: string, leaseSeconds: number): Promise<boolean>;

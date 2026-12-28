@@ -80,7 +80,7 @@ export const PROMO_TEXTS = {
     orderButton: "اطلب الآن",
     // 149
     orderArea: (product: string, price: string | null) =>
-      `اختيار ممتاز 👍 *${product}*${price ? ` بسعر العرض *${price} أوقية*` : ""}، والتوصيل مجاني.\n*لتأكيد طلبك، أرسل اسم مقاطعتك*`,
+      `اختيار ممتاز 👍 *${product}*${price ? ` بسعر العرض *${price} أوقية*` : ""}، والتوصيل مجاني.\n*لتأكيد طلبك، أرسل اسم مقاطعتك أو موقعك 📍*`,
     reasonQuestion: "شكرًا لردك 🙏 ما السبب؟",
     reasonButton: "اختر السبب",
     reasonSection: "السبب",
@@ -101,7 +101,7 @@ export const PROMO_TEXTS = {
     orderButton: "Commander",
     // 149
     orderArea: (product: string, price: string | null) =>
-      `Excellent choix 👍 *${product}*${price ? ` au prix de l'offre *${price} MRU*` : ""}, livraison gratuite.\n*Pour confirmer, envoyez votre quartier*`,
+      `Excellent choix 👍 *${product}*${price ? ` au prix de l'offre *${price} MRU*` : ""}, livraison gratuite.\n*Pour confirmer, envoyez votre quartier ou votre position 📍*`,
     reasonQuestion: "Merci pour votre réponse 🙏 Quelle est la raison ?",
     reasonButton: "Choisir",
     reasonSection: "Raison",

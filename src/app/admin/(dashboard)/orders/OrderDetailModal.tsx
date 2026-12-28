@@ -490,6 +490,16 @@ function OrderDetailSections({
               </a>
             </div>
           ) : null}
+          {order.location_url && /^https:\/\//.test(order.location_url) ? (
+            <a
+              href={order.location_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="admin-btn-secondary mt-2 flex !min-h-[42px] w-full items-center justify-center !text-brand"
+            >
+              📍 فتح الموقع{order.location_name?.trim() ? ` (${order.location_name.trim()})` : ""}
+            </a>
+          ) : null}
         </div>
       </section>
 

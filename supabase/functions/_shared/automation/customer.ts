@@ -17,6 +17,7 @@ import {
   planConfirm,
   productLabel,
   withInteriorNotice,
+  isInteriorOrder,
   type AutomationSettings,
   type OrderBrief,
 } from "./logic.ts";
@@ -65,7 +66,7 @@ export async function sendOrderConfirmation(
   orderId: string,
   settings: AutomationSettings,
   deps: CustomerDeps,
-  opts: { reminder?: 0 | 1 | 2; fallbackText?: string; update?: boolean } = {},
+  opts: { reminder?: 0 | 1 | 2; fallbackText?: string; update?: boolean; locationKey?: string } = {},
 ): Promise<AutoResult | { ok: false; reason: string }> {
   const reminder = opts.update ? 0 : (opts.reminder ?? 0);
   const update = opts.update === true;
@@ -104,8 +105,13 @@ export async function sendOrderConfirmation(
       },
       // The first message replaces the bot's own confirmation text, which goes instead if the buttons fail.
       fallbackText: opts.fallbackText,
-      purpose: update ? "confirm_buttons_update" : reminder ? `confirm_reminder_${reminder}` : "confirm_buttons",
-      externalId: update ? `confirm-${orderId}-0-${updateKey(o)}` : `confirm-${orderId}-${reminder}`,
+      purpose: update ? "confirm_buttons_update" : reminder ? `confirm_reminder_${reminder}` : opts.locationKey ? "confirm_buttons_location" : "confirm_buttons",
+      // 150: a new location on a pending order sends the summary again (a new key per location message).
+      externalId: update
+        ? `confirm-${orderId}-0-${updateKey(o)}`
+        : opts.locationKey && reminder === 0
+          ? `confirm-${orderId}-0-loc-${opts.locationKey}`
+          : `confirm-${orderId}-${reminder}`,
       extraRaw: { order_id: orderId },
     },
     settings,
@@ -113,6 +119,8 @@ export async function sendOrderConfirmation(
   );
   if (!r.ok) return r;
   if (reminder === 0) await deps.store.setConfirmState(orderId, null, "awaiting");
+  // 150: the summary sent again for a new location: the order waits for «تأكيد الطلب» again (also after «تعديل الطلب»).
+  if (reminder === 0 && opts.locationKey) await deps.store.setConfirmState(orderId, ["edit_requested", "reminded_1", "reminded_2", "call_list"], "awaiting");
   return r;
 }
 
@@ -308,7 +316,8 @@ export async function handleCustomerButton(input: ButtonInput, settings: Automat
     await deps.app
       .notifyHandoff({ conversationId: input.conversationId, customerName: null, reason: "الزبون ضغط «تعديل الطلب»", kind: "notice" })
       .catch((e) => deps.log("automation: edit push failed", { orderId: o.id, error: e instanceof Error ? e.message : String(e) }));
-    await reply(about(TEXTS.edit), "confirm_answer");
+    // 150: a Nouakchott order: the customer may send a new location or write the address.
+    await reply(isInteriorOrder(o) ? about(TEXTS.edit) : TEXTS.editLocation, "confirm_answer");
     return "edit_requested";
   }
 

@@ -61,6 +61,9 @@ export type AdminOrderRow = {
   customer_language?: string | null;
   /** 118: the customer's answer under the invoice (satisfied / problem). */
   feedback_status?: string | null;
+  /** 150: the customer's WhatsApp location (https://maps.google.com/?q=…) or the Maps link they sent. */
+  location_url?: string | null;
+  location_name?: string | null;
   treasury_parties?: { name: string } | null;
   /** The WhatsApp conversation the order came from (null without one or without view_whatsapp_conversations). */
   wa_conversations?: { wa_id: string | null } | null;

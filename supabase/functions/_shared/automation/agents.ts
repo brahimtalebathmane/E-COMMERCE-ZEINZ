@@ -22,6 +22,7 @@ import type { AppClient } from "../bot/types.ts";
 import type { TemplateMessage } from "../provider/types.ts";
 import {
   agentHeader,
+  agentLocationLine,
   agentLanguages,
   agentLinesBlock,
   agentMayAct,
@@ -1079,6 +1080,19 @@ export async function notifyAddOnAccepted(
   }
   lines.push(`💰 ${fmtAmount(Number(o.total_price))} أوقية`);
   const r = await say(agent, lines.join("\n"), settings, deps, { purpose: "agent_price_update" }, o.id);
+  return r.ok ? "sent" : r.reason;
+}
+
+/** 150: the customer sent a new location for an order an agent holds: one message with the link. */
+export async function notifyLocationUpdated(orderId: string, settings: AutomationSettings, deps: AgentDeps): Promise<string> {
+  if (!settings.agents_dispatch_enabled) return "off";
+  const o = await deps.store.agentOrder?.(orderId);
+  if (!o?.delivery_agent_id || !["accepted", "no_answer", "postponed"].includes(o.delivery_state ?? "")) return "no_agent";
+  const agent = await agentById(o.delivery_agent_id, deps);
+  if (!agent) return "no_agent";
+  const where = agentLocationLine(o);
+  if (!where.length) return "no_location";
+  const r = await say(agent, [agentHeader(o), "📍 *الزبون حدّث موقع التوصيل*", ...where].join("\n"), settings, deps, { purpose: "agent_location_update" }, o.id);
   return r.ok ? "sent" : r.reason;
 }
 

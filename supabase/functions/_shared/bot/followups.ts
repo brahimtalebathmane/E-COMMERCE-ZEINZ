@@ -88,16 +88,16 @@ type Label = "first" | "morning" | "last" | "confirm" | "confirmLast";
 /** The texts of the owner's brief; [label] in the shop rules overrides one. */
 export const FOLLOWUP_TEXTS: Record<BotLanguage, Record<Label, { label: string; text: string }>> = {
   ar: {
-    first: { label: "تذكير 1", text: "ما زال بإمكانك طلب *{المنتج}*\n🚚 توصيل مجاني ودفع عند الاستلام\n*لتأكيد طلبك، أرسل اسم مقاطعتك*" },
-    morning: { label: "تذكير الصباح", text: "{التحية}، التوصيل اليوم مجاني\n*لتأكيد طلبك، أرسل اسم مقاطعتك*" },
-    last: { label: "تذكير أخير", text: "تذكير أخير بخصوص *{المنتج}*\n*لتأكيد طلبك، أرسل اسم مقاطعتك*" },
+    first: { label: "تذكير 1", text: "ما زال بإمكانك طلب *{المنتج}*\n🚚 توصيل مجاني ودفع عند الاستلام\n*لتأكيد طلبك، أرسل اسم مقاطعتك أو موقعك 📍*" },
+    morning: { label: "تذكير الصباح", text: "{التحية}، التوصيل اليوم مجاني\n*لتأكيد طلبك، أرسل اسم مقاطعتك أو موقعك 📍*" },
+    last: { label: "تذكير أخير", text: "تذكير أخير بخصوص *{المنتج}*\n*لتأكيد طلبك، أرسل اسم مقاطعتك أو موقعك 📍*" },
     confirm: { label: "تذكير التأكيد", text: '*هل نؤكد طلبك؟*\nاكتب "نعم" فقط' },
     confirmLast: { label: "تذكير التأكيد الأخير", text: 'تذكير أخير: *هل نؤكد طلبك؟*\nاكتب "نعم" فقط' },
   },
   fr: {
-    first: { label: "rappel 1", text: "Vous pouvez toujours commander *{produit}*\n🚚 Livraison gratuite, paiement à la livraison\n*Pour confirmer, envoyez votre quartier*" },
-    morning: { label: "rappel matin", text: "{salutation}, la livraison est gratuite aujourd'hui\n*Pour confirmer, envoyez votre quartier*" },
-    last: { label: "dernier rappel", text: "Dernier rappel pour *{produit}*\n*Pour confirmer, envoyez votre quartier*" },
+    first: { label: "rappel 1", text: "Vous pouvez toujours commander *{produit}*\n🚚 Livraison gratuite, paiement à la livraison\n*Pour confirmer, envoyez votre quartier ou votre position 📍*" },
+    morning: { label: "rappel matin", text: "{salutation}, la livraison est gratuite aujourd'hui\n*Pour confirmer, envoyez votre quartier ou votre position 📍*" },
+    last: { label: "dernier rappel", text: "Dernier rappel pour *{produit}*\n*Pour confirmer, envoyez votre quartier ou votre position 📍*" },
     confirm: { label: "rappel confirmation", text: '*On confirme votre commande ?*\nRépondez simplement "oui"' },
     confirmLast: { label: "dernier rappel confirmation", text: 'Dernier rappel : *on confirme votre commande ?*\nRépondez simplement "oui"' },
   },
