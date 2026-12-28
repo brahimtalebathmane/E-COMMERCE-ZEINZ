@@ -9,6 +9,7 @@ import { adminAr as a } from "@/locales/admin-ar";
 import { useAdminAssistant } from "./AdminAssistantContext";
 import { useAdminAccess } from "./AdminPermissionsContext";
 import { useAdminCountryScope } from "./AdminCountryContext";
+import { NetworkStatus } from "./NetworkStatus";
 import { setAdminCountryAction } from "@/lib/auth/country-scope-actions";
 import { hasLocalOperations } from "@/lib/local-operations";
 import {
@@ -33,12 +34,15 @@ import {
   OrdersIcon,
   ProductsIcon,
   SaleIcon,
+  SearchIcon,
   StaffIcon,
   StoreIcon,
 } from "./AdminIcons";
 
 // Loaded on first open only: the form (and its actions) never weighs on pages
 // where nobody records a sale.
+const GlobalSearch = dynamic(() => import("./GlobalSearch").then((m) => m.GlobalSearch), { ssr: false });
+
 const WhatsAppSaleForm = dynamic(
   () => import("@/app/admin/(dashboard)/orders/WhatsAppSaleForm").then((m) => m.WhatsAppSaleForm),
   { ssr: false },
@@ -189,6 +193,9 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const { open: assistantOpen, openAssistant } = useAdminAssistant();
   const [moreOpen, setMoreOpen] = useState(false);
   const [saleOpen, setSaleOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  // Mounted on first open only, then kept (its code is loaded once).
+  const [searchLoaded, setSearchLoaded] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [switchingCountry, setSwitchingCountry] = useState(false);
   // Phone bar: the brand at the top of a page, the section name once the
@@ -285,6 +292,34 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     };
   }, [moreOpen]);
 
+  // Global search: Ctrl/⌘+K anywhere, "/" outside a text field.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const k = e.key.toLowerCase();
+      const t = e.target as HTMLElement | null;
+      const typing = !!t && (t.isContentEditable || /^(input|textarea|select)$/i.test(t.tagName));
+      if ((k === "k" && (e.ctrlKey || e.metaKey)) || (k === "/" && !typing && !e.ctrlKey && !e.metaKey && !e.altKey)) {
+        e.preventDefault();
+        setSearchLoaded(true);
+        setSearchOpen(true);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const openSearch = () => {
+    setMoreOpen(false);
+    setSearchLoaded(true);
+    setSearchOpen(true);
+  };
+
+  const searchPages = useMemo(() => {
+    const out = navItems.map((n) => ({ href: n.href, label: n.label }));
+    if (access.isOwner) out.push({ href: "/admin/countries", label: a.nav.countries });
+    return out;
+  }, [navItems, access.isOwner]);
+
   async function onLogout() {
     if (loggingOut) return;
     setLoggingOut(true);
@@ -331,6 +366,15 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       </Link>
 
       <nav className="min-h-0 flex-1 space-y-5 overflow-y-auto px-3 py-4">
+        <button
+          type="button"
+          onClick={openSearch}
+          className="flex min-h-[40px] w-full items-center gap-2 rounded-xl bg-fill px-3 text-start text-[14px] text-muted transition hover:bg-fill-strong"
+        >
+          <SearchIcon size={17} className="shrink-0" />
+          <span className="min-w-0 flex-1 truncate">بحث في النظام</span>
+          <kbd className="rounded-md border border-line px-1.5 text-[11px]" dir="ltr">Ctrl K</kbd>
+        </button>
         <div className="space-y-0.5">
           <p className="admin-eyebrow px-3 pb-1.5">{a.shell.sectionMain}</p>
           {navItems.map((item) => {
@@ -611,6 +655,14 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
             <ChevronIcon size={14} className="shrink-0 text-muted opacity-60 rtl:-scale-x-100" />
             <span className="truncate font-semibold">{activeItem?.label ?? a.nav.title}</span>
           </p>
+          <button
+            type="button"
+            onClick={openSearch}
+            aria-label="بحث في النظام"
+            className="inline-flex h-11 w-11 shrink-0 touch-manipulation items-center justify-center rounded-full text-ink transition active:bg-fill lg:hidden"
+          >
+            <SearchIcon size={21} />
+          </button>
           {countries.length > 1 ? (
             <label className="relative inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-full bg-fill ps-2.5 pe-2 text-[13px] font-semibold lg:min-h-[38px] lg:text-[14px]">
               <GlobeIcon size={15} className="shrink-0 text-muted" />
@@ -680,6 +732,16 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           </button>
         </div>
       </nav>
+
+      <NetworkStatus />
+      {searchLoaded ? (
+        <GlobalSearch
+          open={searchOpen}
+          onClose={() => setSearchOpen(false)}
+          pages={searchPages}
+          onRecordSale={canRecordSale ? () => setSaleOpen(true) : undefined}
+        />
+      ) : null}
 
       {canRecordSale && saleOpen ? <WhatsAppSaleForm open={saleOpen} onClose={() => setSaleOpen(false)} /> : null}
     </div>

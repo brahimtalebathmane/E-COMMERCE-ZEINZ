@@ -31,6 +31,12 @@ jobs:
         run: npx tsc --noEmit -p tsconfig.json
       - name: Type-check Edge Functions
         run: npx tsc -p supabase/functions/tsconfig.json
+      # Strategy 2026-12-28, phase 3: the production build runs on every push, so a
+      # build or CSS error shows here and not only in the Netlify deploy.
+      - name: Build
+        run: npx next build
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
       - name: Unit tests
         run: npm test
       - name: Migration checks (PGlite)
