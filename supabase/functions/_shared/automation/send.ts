@@ -26,6 +26,11 @@ export type AutoMessage = {
   document?: { url: string; filename: string } | null;
   /** Sent instead when the interactive message fails (default: the text). */
   fallbackText?: string;
+  /**
+   * 149: tried with `fallbackText` as its body when `interactive` is refused
+   * (before the plain text), e.g. the reasons list → the old message with its button.
+   */
+  fallbackInteractive?: InteractiveSpec | null;
   /** Used only when WhatsApp says the 24 h window is closed. */
   template?: TemplateMessage | null;
   /** The window is known to be closed: send the template at once (no text attempt). */
@@ -73,6 +78,18 @@ export async function autoSend(m: AutoMessage, settings: AutomationSettings, dep
     if (!r.ok && !r.windowClosed) {
       deps.log("automation: interactive refused, sending plain text", { purpose: m.purpose, error: r.errorMessage });
       r = null;
+    }
+  }
+  if (!r && m.fallbackInteractive && deps.provider.sendInteractive) {
+    const body = m.fallbackText ?? m.text;
+    if (validInteractive(m.fallbackInteractive, body)) {
+      r = await deps.provider.sendInteractive(m.to, { ...m.fallbackInteractive, body } as InteractiveMessage, { externalId: m.externalId ? `${m.externalId}-b` : undefined });
+      via = "interactive";
+      text = body;
+      if (!r.ok && !r.windowClosed) {
+        deps.log("automation: fallback interactive refused, sending plain text", { purpose: m.purpose, error: r.errorMessage });
+        r = null;
+      }
     }
   }
   if (!r) {

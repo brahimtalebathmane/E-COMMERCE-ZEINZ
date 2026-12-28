@@ -40,6 +40,32 @@ export type CampaignRow = {
   followupVideoUrl: string | null;
   videoViews: number;
   videoViewers: number;
+  /** 149: what the people who got it did (marketing_campaign_results); null = not read. */
+  results: CampaignResults | null;
+};
+
+/** 149: a campaign's results (sent recipients only). */
+export type CampaignResults = {
+  sent: number;
+  orderTaps: number;
+  ordered: number;
+  delivered: number;
+  declinedTaps: number;
+  reasons: { price: number; later: number; question: number; stop: number };
+};
+
+/** 149: «ضغط اطلب ولم يكمل» (marketing_promo_followup_list). */
+export type PromoFollowupRow = {
+  recipientId: string;
+  campaignId: string;
+  campaignTemplate: string | null;
+  campaignCreatedAt: string | null;
+  phone: string;
+  customerName: string | null;
+  conversationId: string | null;
+  productName: string | null;
+  promoPrice: number | null;
+  tappedAt: string;
 };
 
 /** 141: marketing_settings as the page needs it. */
@@ -51,6 +77,8 @@ export type MarketingSettings = {
   sendStartHour: number;
   sendEndHour: number;
   minDaysBetween: number;
+  /** 149: no offer for the same product to a number that got one in the last N days. */
+  sameProductDays: number;
   numberQuality: string | null;
   numberMessagingLimit: string | null;
   numberCheckedAt: string | null;
@@ -69,6 +97,8 @@ export type MarketingData = {
   products: ProductOption[];
   settings: MarketingSettings;
   isOwner: boolean;
+  /** 149: «ضغط اطلب ولم يكمل» */
+  followups: PromoFollowupRow[];
 };
 
 export { effectiveDailyCap, tierLimit } from "@/lib/whatsapp/marketing-limits";
@@ -81,6 +111,7 @@ const SETTINGS_DEFAULT: Omit<MarketingSettings, "sentToday"> = {
   sendStartHour: 9,
   sendEndHour: 21,
   minDaysBetween: 7,
+  sameProductDays: 30,
   numberQuality: null,
   numberMessagingLimit: null,
   numberCheckedAt: null,
@@ -108,6 +139,7 @@ export async function loadMarketingSettings(): Promise<MarketingSettings> {
     sendStartHour: num(r.send_start_hour, 9),
     sendEndHour: num(r.send_end_hour, 21),
     minDaysBetween: num(r.min_days_between, 7),
+    sameProductDays: num(r.same_product_days, 30),
     numberQuality: typeof r.number_quality === "string" ? r.number_quality : null,
     numberMessagingLimit: typeof r.number_messaging_limit === "string" ? r.number_messaging_limit : null,
     numberCheckedAt: typeof r.number_checked_at === "string" ? r.number_checked_at : null,
@@ -129,7 +161,7 @@ export async function loadMarketingData(
   countryId: string,
   isOwner = false,
 ): Promise<LoadMarketingResult> {
-  const [campaignsRes, productsRes, settings, teamNumbers] = await Promise.all([
+  const [campaignsRes, productsRes, settings, teamNumbers, followups] = await Promise.all([
     cookieClient
       .from("marketing_campaigns")
       .select(
@@ -145,9 +177,13 @@ export async function loadMarketingData(
       .order("name_ar"),
     loadMarketingSettings(),
     loadTeamNumbers(),
+    loadPromoFollowups(countryId),
   ]);
 
   if (campaignsRes.error) return { ok: false, error: campaignsRes.error.message };
+  const results = await loadCampaignResults(
+    (campaignsRes.data ?? []).filter((c) => c.channel === "template" && Number(c.sent_count ?? 0) > 0).map((c) => String(c.id)),
+  );
   if (productsRes.error) return { ok: false, error: productsRes.error.message };
 
   return {
@@ -188,6 +224,7 @@ export async function loadMarketingData(
         followupVideoUrl: c.followup_video_url ?? null,
         videoViews: Number(c.video_views_count ?? 0),
         videoViewers: Number(c.video_viewers_count ?? 0),
+        results: results.get(String(c.id)) ?? null,
       })),
       products: (productsRes.data ?? []).map((p) => {
         const price = Number(p.discount_price ?? p.price);
@@ -202,8 +239,47 @@ export async function loadMarketingData(
       settings,
       isOwner,
       teamNumbers,
+      followups,
     },
   };
+}
+
+/** 149: per campaign, sent / «اطلب الآن» / orders / delivered / «لست مهتمًا» / reasons. Empty on a read error. */
+export async function loadCampaignResults(campaignIds: string[]): Promise<Map<string, CampaignResults>> {
+  const out = new Map<string, CampaignResults>();
+  if (campaignIds.length === 0) return out;
+  const { data, error } = await createServiceClient().rpc("marketing_campaign_results", { p_campaigns: campaignIds });
+  if (error || !Array.isArray(data)) return out;
+  const n = (v: unknown) => Number(v ?? 0) || 0;
+  for (const r of data as Array<Record<string, unknown>>) {
+    out.set(String(r.campaign_id), {
+      sent: n(r.sent),
+      orderTaps: n(r.order_taps),
+      ordered: n(r.ordered),
+      delivered: n(r.delivered),
+      declinedTaps: n(r.declined_taps),
+      reasons: { price: n(r.reason_price), later: n(r.reason_later), question: n(r.reason_question), stop: n(r.reason_stop) },
+    });
+  }
+  return out;
+}
+
+/** 149: who tapped «اطلب الآن» 21 h ago or more and has no order for the product since (service role). */
+export async function loadPromoFollowups(countryId: string | null): Promise<PromoFollowupRow[]> {
+  const { data, error } = await createServiceClient().rpc("marketing_promo_followup_list", { p_country: countryId, p_hours: 21 });
+  if (error || !Array.isArray(data)) return [];
+  return (data as Array<Record<string, unknown>>).map((r) => ({
+    recipientId: String(r.recipient_id),
+    campaignId: String(r.campaign_id),
+    campaignTemplate: typeof r.campaign_template === "string" ? r.campaign_template : null,
+    campaignCreatedAt: typeof r.campaign_created_at === "string" ? r.campaign_created_at : null,
+    phone: String(r.phone ?? ""),
+    customerName: typeof r.customer_name === "string" ? r.customer_name : null,
+    conversationId: typeof r.conversation_id === "string" ? r.conversation_id : null,
+    productName: typeof r.product_name === "string" ? r.product_name : null,
+    promoPrice: r.promo_price === null || r.promo_price === undefined ? null : Number(r.promo_price),
+    tappedAt: String(r.tapped_at),
+  }));
 }
 
 /** 145: the team's own numbers (marketing_team_numbers); empty when the read fails. */

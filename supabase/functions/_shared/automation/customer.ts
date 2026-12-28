@@ -26,7 +26,7 @@ import type { AutomationStore } from "./store.ts";
 import { notifyAddOnAccepted, notifyAgentCancelled } from "./agents.ts";
 import { usageVideoBeforeSummary } from "./video.ts";
 import { piecesOf } from "./lines.ts";
-import { handlePromoTap, handleStopPromo, type PromoOutcome } from "./promo.ts";
+import { handlePromoReason, handlePromoTap, handleStopPromo, type PromoOutcome } from "./promo.ts";
 import { STOP_PROMO_PAYLOAD } from "./logic.ts";
 
 export type CustomerDeps = SendDeps & {
@@ -240,6 +240,7 @@ export async function handleCustomerButton(input: ButtonInput, settings: Automat
   if (input.payload === STOP_PROMO_PAYLOAD) return handleStopPromo(input, settings, deps);
   const p = parsePayload(input.payload);
   if (p?.kind === "promo") return handlePromoTap(input, p.recipientId, p.answer, settings, deps);
+  if (p?.kind === "promo_reason") return handlePromoReason(input, p.recipientId, p.reason, settings, deps);
   const to = { phone: input.waId, userId: null };
   const lang: Lang = langOf(await deps.store.conversationLanguage?.(input.conversationId).catch(() => null));
   const TEXTS = t(lang);

@@ -48,7 +48,8 @@ export const ROUTE_PERMISSIONS: Record<string, PermissionKey | PermissionKey[] |
   "/admin/orders": PERMISSIONS.view_orders,
   "/admin/analytics": PERMISSIONS.view_analytics,
   "/admin/meta": PERMISSIONS.view_meta_monitoring,
-  "/admin/marketing": PERMISSIONS.marketing_messages,
+  // 149: order staff see the page for «ضغط اطلب ولم يكمل» only (campaign actions still need marketing_messages).
+  "/admin/marketing": [PERMISSIONS.marketing_messages, PERMISSIONS.confirm_orders, PERMISSIONS.cancel_orders],
   // First match wins: the stocktake pages are the owner's (116).
   "/admin/inventory/opening": "owner",
   "/admin/inventory/count-sheet": "owner",

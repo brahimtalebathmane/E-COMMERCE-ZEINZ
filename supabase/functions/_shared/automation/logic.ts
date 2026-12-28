@@ -231,7 +231,13 @@ export type Payload =
   /** The customer answers «هل تريد إلغاء طلبك؟» (section 5). */
   | { kind: "cancel"; orderId: string; confirm: boolean }
   /** 141: «اطلب الآن» (yes) / «لست مهتمًا» (no) under a promo campaign template; the id is the campaign recipient. */
-  | { kind: "promo"; recipientId: string; answer: "yes" | "no" | "video" };
+  | { kind: "promo"; recipientId: string; answer: "yes" | "no" | "video" }
+  /** 149: the reason picked in «ما السبب؟» after «لست مهتمًا» (the stop row is STOP_PROMO_PAYLOAD). */
+  | { kind: "promo_reason"; recipientId: string; reason: PromoDeclineReason };
+
+/** 149: the reasons of «لست مهتمًا» that get their own payload. */
+export type PromoDeclineReason = "price" | "later" | "question";
+const PROMO_REASON_CODES: Record<PromoDeclineReason, string> = { price: "p", later: "l", question: "q" };
 
 /** 141: payload of the stop-promotions buttons (templates and «إيقاف كل العروض»); wa_ingest_message sets marketing_opt_out on it. */
 export const STOP_PROMO_PAYLOAD = "ZEINZ_STOP_PROMO";
@@ -281,6 +287,8 @@ export function encodePayload(p: Payload): string {
       return `za:cx:${p.orderId}:${p.confirm ? "yes" : "no"}`;
     case "promo":
       return `za:promo:${p.recipientId}:${p.answer}`;
+    case "promo_reason":
+      return `za:pr:${p.recipientId}:${PROMO_REASON_CODES[p.reason]}`;
   }
 }
 
@@ -300,6 +308,10 @@ export function parsePayload(raw: string | null | undefined): Payload | null {
   if (kind === "fb" && UUID.test(a ?? "") && (b === "ok" || b === "problem") && parts.length === 4) return { kind: "feedback", orderId: a, satisfied: b === "ok" };
   if (kind === "cx" && UUID.test(a ?? "") && (b === "yes" || b === "no") && parts.length === 4) return { kind: "cancel", orderId: a, confirm: b === "yes" };
   if (kind === "promo" && UUID.test(a ?? "") && (b === "yes" || b === "no" || b === "video") && parts.length === 4) return { kind: "promo", recipientId: a, answer: b };
+  if (kind === "pr" && UUID.test(a ?? "") && parts.length === 4) {
+    const reason = (Object.keys(PROMO_REASON_CODES) as PromoDeclineReason[]).find((r) => PROMO_REASON_CODES[r] === b);
+    if (reason) return { kind: "promo_reason", recipientId: a, reason };
+  }
   if (kind === "ag") {
     if (parts.length === 3 && a === "mine") return { kind: "agent_mine" };
     if (parts.length === 4 && a === "mine" && /^[0-9]{1,3}$/.test(b ?? "")) return { kind: "agent_mine", page: Number(b) };
@@ -336,7 +348,7 @@ export function customerRoute(raw: string | null | undefined): "bot" | "button" 
   const p = parsePayload(raw);
   if (!p) return null;
   if (p.kind === "say" || p.kind === "area") return "bot";
-  if (p.kind === "confirm" || p.kind === "upsell" || p.kind === "area_out" || p.kind === "cancel" || p.kind === "feedback" || p.kind === "promo") return "button";
+  if (p.kind === "confirm" || p.kind === "upsell" || p.kind === "area_out" || p.kind === "cancel" || p.kind === "feedback" || p.kind === "promo" || p.kind === "promo_reason") return "button";
   return null; // agent payloads from a customer number: ignored by the handler, the bot runs
 }
 

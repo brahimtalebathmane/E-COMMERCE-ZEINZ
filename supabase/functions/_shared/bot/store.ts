@@ -103,13 +103,13 @@ export function createBotStore(db: BotDb, now: () => number = Date.now): BotStor
           },
           async followupsSent(conversationId: string) {
             const { data, error } = await db.from!("wa_messages")
-              .select("text, label:raw->>label")
+              .select("text, sent_at, label:raw->>label")
               .eq("conversation_id", conversationId)
               .eq("direction", "out")
               .eq("raw->>purpose", "followup")
               .limit(100);
             if (error) throw new Error(`wa_messages followups: ${error.message}`);
-            return (data ?? []) as { label: string | null; text: string | null }[];
+            return (data ?? []) as { label: string | null; text: string | null; sent_at: string | null }[];
           },
           async fallbackMessageIds(conversationId: string, sinceIso: string) {
             const runs = await rows<{ id: string }>(

@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { assertOwnerUser, assertPermission } from "@/lib/auth/admin";
+import { assertAnyPermission, assertOwnerUser, assertPermission } from "@/lib/auth/admin";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { getCountryScope, requireLocalOperationsScope } from "@/lib/auth/country-scope";
 import { createServiceClient } from "@/lib/supabase/service";
@@ -818,20 +818,38 @@ export async function pauseCampaignAction(campaignId: string): Promise<ResumeCam
 }
 
 /** 141: the owner's sending settings (daily cap never above Meta's tier, price per message for the cost estimate). */
-export async function saveMarketingSettingsAction(input: { dailyCap: number; pricePerMessage: number; priceCurrency: string }): Promise<ResumeCampaignResult> {
+export async function saveMarketingSettingsAction(input: {
+  dailyCap: number;
+  pricePerMessage: number;
+  priceCurrency: string;
+  /** 149: days without a second offer for the same product (0 = off). */
+  sameProductDays?: number;
+}): Promise<ResumeCampaignResult> {
   try {
     const session = await assertOwnerUser();
     const dailyCap = Math.floor(Number(input.dailyCap));
     const price = Number(input.pricePerMessage);
     if (!Number.isFinite(dailyCap) || dailyCap < 0) return { ok: false, error: "الحد اليومي غير صالح." };
     if (!Number.isFinite(price) || price < 0 || price > 1000) return { ok: false, error: "سعر الرسالة غير صالح." };
+    const sameProductDays = input.sameProductDays === undefined ? undefined : Math.floor(Number(input.sameProductDays));
+    if (sameProductDays !== undefined && (!Number.isFinite(sameProductDays) || sameProductDays < 0 || sameProductDays > 365)) {
+      return { ok: false, error: "مدة المنتج نفسه بين 0 و365 يومًا." };
+    }
     const currency = ["USD", "MRU", "EUR"].includes(input.priceCurrency) ? input.priceCurrency : "USD";
     const settings = await loadMarketingSettings();
     const tier = tierLimit(settings.numberMessagingLimit);
     if (tier && dailyCap > tier) return { ok: false, error: `الحد اليومي لا يتجاوز حد Meta الحالي (${tier} رسالة).` };
     const { error } = await createServiceClient()
       .from("marketing_settings")
-      .upsert({ id: true, daily_cap: dailyCap, price_per_message: price, price_currency: currency, updated_at: new Date().toISOString(), updated_by: session.access.userId });
+      .upsert({
+        id: true,
+        daily_cap: dailyCap,
+        price_per_message: price,
+        price_currency: currency,
+        ...(sameProductDays !== undefined ? { same_product_days: sameProductDays } : {}),
+        updated_at: new Date().toISOString(),
+        updated_by: session.access.userId,
+      });
     if (error) return { ok: false, error: error.message };
     revalidatePath("/admin/marketing");
     return { ok: true };
@@ -983,5 +1001,26 @@ export async function testSendCampaignAction(
     return { ok: false, error: `رفض واتساب الرسالة${result.errorCode ? ` (${result.errorCode})` : ""}: ${result.errorMessage}` };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : "تعذّر الإرسال التجريبي." };
+  }
+}
+
+/**
+ * 149: «تم الاتصال» in «ضغط اطلب ولم يكمل»: who called and when; the customer leaves the list.
+ * Staff who handle orders can use it, not only the campaign managers.
+ */
+export async function markPromoFollowupCalledAction(recipientId: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const session = await assertAnyPermission([PERMISSIONS.marketing_messages, PERMISSIONS.confirm_orders, PERMISSIONS.cancel_orders]);
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(recipientId)) return { ok: false, error: "معرّف غير صالح." };
+    const { data, error } = await createServiceClient().rpc("marketing_promo_mark_called", {
+      p_recipient: recipientId,
+      p_user: session.access.userId,
+    });
+    if (error) return { ok: false, error: error.message };
+    if (data !== true) return { ok: false, error: "سُجّل الاتصال بهذا الزبون من قبل." };
+    revalidatePath("/admin/marketing");
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : "تعذّر الحفظ." };
   }
 }

@@ -15,6 +15,13 @@
  *     wa_followup_mark() (at most once), send, record (raw.purpose = followup).
  * The greeting of a follow-up is picked from the time AT SENDING (timeGreeting),
  * never hard-coded.
+ * 149: after a promo «اطلب الآن» our last real message is the fixed answer
+ * with the districts list (raw.purpose promo_order_area): stage A, even when
+ * an area is saved from an older order and even when the number has an older
+ * order (wa_followup_candidates lets these chats through until an order is
+ * recorded after the tap); never when the customer stopped the offers or
+ * changed the answer to «لست مهتمًا». The duplicate check only looks at the
+ * follow-ups sent after that answer.
  * A customer reply (or a new real message from us) resets the count.
  * The team can override a text by writing the same [label] in the shop rules.
  */
@@ -58,6 +65,12 @@ export type FollowupCandidate = {
   last_sender: string | null;
   last_sent_at: string | null;
   last_image_caption: string | null;
+  /** 149: raw.purpose of our last real message (promo_order_area = the «اطلب الآن» answer). */
+  last_purpose?: string | null;
+  marketing_opt_out?: boolean | null;
+  /** 149: the newest promo answer of this number (read only when last_purpose is promo_order_area). */
+  promo_response?: string | null;
+  promo_responded_at?: string | null;
 };
 
 export type FollowupBatch = { settings: BotSettings | null; rules: BotRule[]; products: BotProduct[]; candidates: FollowupCandidate[] };
@@ -67,7 +80,7 @@ export interface FollowupStore extends Pick<BotStore, "tryLock" | "unlock" | "re
   /** Records the follow-up only if last_followup_at is still `expectedLast`; false = someone else did. */
   followupMark(conversationId: string, stage: FollowupStage, count: number, expectedLast: string | null, at: string): Promise<boolean>;
   /** The follow-ups already sent in this chat (label + text); absent = no duplicate check. */
-  followupsSent?(conversationId: string): Promise<{ label: string | null; text: string | null }[]>;
+  followupsSent?(conversationId: string): Promise<{ label: string | null; text: string | null; sent_at?: string | null }[]>;
 }
 
 type Label = "first" | "morning" | "last" | "confirm" | "confirmLast";
@@ -129,8 +142,11 @@ export function timeGreeting(text: string, nowMs: number): string {
     .replace(/\b(Bonjour|Bonsoir)\b/giu, (m) => (m[0] === m[0].toLowerCase() ? fr.toLowerCase() : fr));
 }
 
+/** 149: our last real message is the «اطلب الآن» answer of a promo campaign. */
+export const PROMO_ORDER_AREA = "promo_order_area";
+
 export type FollowupPlan =
-  | { send: true; stage: FollowupStage; count: number; label: string; text: string }
+  | { send: true; stage: FollowupStage; count: number; label: string; text: string; promo?: boolean }
   | { send: false; reason: string };
 
 export function planFollowup(
@@ -150,8 +166,14 @@ export function planFollowup(
   if ((no && last === bare(no)) || handoffs.some((h) => h && last === bare(h))) return { send: false, reason: "closed" };
 
   const seeLater = ctx.templates.get("نشوف");
+  const promo = c.last_purpose === PROMO_ORDER_AREA;
   let stage: FollowupStage | null = null;
-  if (CONFIRM_QUESTION.some((q) => last.endsWith(bare(q)))) stage = "B";
+  if (promo) {
+    // 149: the «اطلب الآن» answer asks for the district whatever area an older order left.
+    if (c.marketing_opt_out || c.opted_out) return { send: false, reason: "promo_stopped" };
+    if (c.promo_response !== "ordered") return { send: false, reason: "promo_declined" };
+    stage = "A";
+  } else if (CONFIRM_QUESTION.some((q) => last.endsWith(bare(q)))) stage = "B";
   else if (seeLater && last === bare(seeLater)) stage = "C";
   else if (!c.area?.trim() && FIRST_REPLY_ASKS.some((q) => last.includes(bare(q)))) stage = "A";
   if (!stage) return { send: false, reason: "no_stage" };
@@ -177,7 +199,7 @@ export function planFollowup(
     text = text.replace(/\{(المنتج|produit)\}/g, ctx.productName);
   }
   text = timeGreeting(text, nowMs);
-  return { send: true, stage, count, label: def.label, text };
+  return { send: true, stage, count, label: def.label, text, ...(promo ? { promo: true } : {}) };
 }
 
 /**
@@ -267,9 +289,14 @@ export async function runFollowups(deps: FollowupDeps, limit = FOLLOWUP_LIMIT): 
     try {
       const interactive = followupInteractive(plan, auto, c.wa_id, langOf(c.language));
       if (deps.store.followupsSent) {
-        let sent: { label: string | null; text: string | null }[];
+        let sent: { label: string | null; text: string | null; sent_at?: string | null }[];
         try {
           sent = await deps.store.followupsSent(c.id);
+          // 149: a returning customer's older reminders never block the ones after a new «اطلب الآن».
+          if (plan.promo) {
+            const since = c.last_sent_at ? Date.parse(c.last_sent_at) : NaN;
+            sent = sent.filter((m) => !Number.isFinite(since) || !m.sent_at || Date.parse(m.sent_at) > since);
+          }
         } catch (e) {
           skip("dedupe_error");
           deps.log("followup: duplicate check failed, not sent", { conversationId: c.id, error: e instanceof Error ? e.message : String(e) });
@@ -322,7 +349,7 @@ export async function runFollowups(deps: FollowupDeps, limit = FOLLOWUP_LIMIT): 
           text: sentText,
           status: r.status,
           sent_at: new Date(deps.now()).toISOString(),
-          raw: { purpose: "followup", stage: plan.stage, count: plan.count + 1, label: plan.label },
+          raw: { purpose: "followup", stage: plan.stage, count: plan.count + 1, label: plan.label, ...(plan.promo ? { promo: true } : {}) },
         })
         .catch((e) => deps.log("followup: sent but not recorded", { conversationId: c.id, error: e instanceof Error ? e.message : String(e) }));
     } finally {

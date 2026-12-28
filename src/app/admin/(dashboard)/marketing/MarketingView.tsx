@@ -39,6 +39,7 @@ import { CAMPAIGN_VIDEO_TARGET_BYTES, prepareWhatsAppVideo } from "@/lib/media/c
 import { compressImageToJpeg, snapshotFromVideo } from "@/lib/media/compress-image";
 import { effectiveDailyCap } from "@/lib/whatsapp/marketing-limits";
 import type { AudienceType, CampaignRow, CampaignStatus, MarketingData, RecipientRow, TeamNumber } from "./data";
+import { FollowupList } from "./FollowupList";
 import type { ContactsAudienceCounts, PrevResponse, PromoProductInfo, RecipientListRow, RecipientStatus, SendPreview } from "./actions";
 import {
   campaignSendPreviewAction,
@@ -252,6 +253,7 @@ function SettingsCard({ data }: { data: MarketingData }) {
   const [cap, setCap] = useState(String(s.dailyCap));
   const [price, setPrice] = useState(String(s.pricePerMessage));
   const [currency, setCurrency] = useState(s.priceCurrency);
+  const [sameDays, setSameDays] = useState(String(s.sameProductDays));
   const [saving, setSaving] = useState(false);
   const effective = effectiveDailyCap(s);
   const limit = limitText(s.numberMessagingLimit);
@@ -259,7 +261,12 @@ function SettingsCard({ data }: { data: MarketingData }) {
   async function save() {
     setSaving(true);
     try {
-      const r = await saveMarketingSettingsAction({ dailyCap: Number(cap), pricePerMessage: Number(price), priceCurrency: currency });
+      const r = await saveMarketingSettingsAction({
+        dailyCap: Number(cap),
+        pricePerMessage: Number(price),
+        priceCurrency: currency,
+        sameProductDays: Number(sameDays || 0),
+      });
       if (!r.ok) return toast.error(r.error);
       toast.success("تم حفظ إعدادات الإرسال.");
       router.refresh();
@@ -292,10 +299,13 @@ function SettingsCard({ data }: { data: MarketingData }) {
         <div className="rounded-xl bg-fill p-3">
           <p className="text-xs text-muted">لكل شخص</p>
           <p className="text-lg font-semibold">رسالة تسويقية كل {s.minDaysBetween} أيام</p>
+          <p className="text-[11px] text-muted">
+            {s.sameProductDays > 0 ? `وعرض المنتج نفسه مرة واحدة كل ${s.sameProductDays} يومًا` : "دون حد لعرض المنتج نفسه"}
+          </p>
         </div>
       </div>
       {data.isOwner ? (
-        <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto_auto] sm:items-end">
+        <div className="grid gap-2 sm:grid-cols-[1fr_1fr_1fr_auto_auto] sm:items-end">
           <label className="block space-y-1.5">
             <span className="text-xs font-semibold text-ink">الحد اليومي (المالك فقط)</span>
             <input className="admin-input" inputMode="numeric" value={cap} onChange={(e) => setCap(e.target.value.replace(/\D/g, ""))} />
@@ -303,6 +313,10 @@ function SettingsCard({ data }: { data: MarketingData }) {
           <label className="block space-y-1.5">
             <span className="text-xs font-semibold text-ink">سعر الرسالة التسويقية (للتكلفة التقديرية)</span>
             <input className="admin-input" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value.replace(/[^\d.]/g, ""))} />
+          </label>
+          <label className="block space-y-1.5">
+            <span className="text-xs font-semibold text-ink">أيام قبل عرض المنتج نفسه مجددًا (0 = بلا حد)</span>
+            <input className="admin-input" inputMode="numeric" value={sameDays} onChange={(e) => setSameDays(e.target.value.replace(/\D/g, ""))} />
           </label>
           <AdminSelect value={currency} onChange={(e) => setCurrency(e.target.value)}>
             <option value="USD">USD</option>
@@ -817,6 +831,8 @@ export function MarketingView({ data, prefill = null }: { data: MarketingData; p
       ) : null}
 
       <SettingsCard data={data} />
+
+      <FollowupList rows={data.followups} />
 
       <AdminCard className="space-y-6">
         <h2 className="text-base font-semibold text-ink">{a.marketing.newCampaign}</h2>
@@ -1499,9 +1515,30 @@ function CampaignItem({
         <Stat label="أُرسلت" value={NUM.format(c.sentCount)} tone="text-success" />
         <Stat label={a.marketing.colFailed} value={NUM.format(c.failedCount)} tone={c.failedCount > 0 ? "text-danger" : ""} />
         <Stat label="تُخطّي" value={NUM.format(c.skippedCount)} />
-        <Stat label="ضغطوا «اطلب الآن»" value={`${NUM.format(c.orderedCount)} · ${pct(c.orderedCount, c.sentCount)}`} tone="text-success" />
-        <Stat label="رفضوا" value={`${NUM.format(c.declinedCount)} · ${pct(c.declinedCount, c.sentCount)}`} />
+        <Stat label="ضغطوا «اطلب الآن»" value={`${NUM.format(c.results?.orderTaps ?? c.orderedCount)} · ${pct(c.results?.orderTaps ?? c.orderedCount, c.sentCount)}`} tone="text-success" />
+        <Stat label="ضغطوا «لست مهتمًا»" value={`${NUM.format(c.results?.declinedTaps ?? c.declinedCount)} · ${pct(c.results?.declinedTaps ?? c.declinedCount, c.sentCount)}`} />
       </div>
+      {c.results ? (
+        <div className="space-y-1">
+          <div className="grid grid-cols-3 gap-2 text-center">
+            <Stat label="سجّلوا طلبًا" value={`${NUM.format(c.results.ordered)} · ${pct(c.results.ordered, c.results.sent)}`} tone="text-success" />
+            <Stat label="تم التسليم" value={`${NUM.format(c.results.delivered)} · ${pct(c.results.delivered, c.results.sent)}`} tone="text-success" />
+            <Stat label="أُرسل" value={NUM.format(c.results.sent)} />
+          </div>
+          {c.results.declinedTaps > 0 ? (
+            <p className="text-[12px] text-muted">
+              أسباب «لست مهتمًا»: السعر مرتفع {NUM.format(c.results.reasons.price)} · لا يحتاجه الآن {NUM.format(c.results.reasons.later)} · عنده سؤال{" "}
+              {NUM.format(c.results.reasons.question)} · أوقف العروض {NUM.format(c.results.reasons.stop)} · بلا سبب{" "}
+              {NUM.format(
+                Math.max(
+                  0,
+                  c.results.declinedTaps - c.results.reasons.price - c.results.reasons.later - c.results.reasons.question - c.results.reasons.stop,
+                ),
+              )}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
       {c.followupVideoUrl ? (
         <p className="text-[13px] text-muted">
           «شاهد الفيديو»: {NUM.format(c.videoViews)} مشاهدة من {NUM.format(c.videoViewers)} شخص ({pct(c.videoViewers, c.sentCount)} ممن وصلتهم).{" "}

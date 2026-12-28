@@ -2,7 +2,10 @@ import { createClient } from "@/lib/supabase/server";
 import { getCountryScope } from "@/lib/auth/country-scope";
 import { adminAr as a } from "@/locales/admin-ar";
 import { MarketingView, type MarketingPrefill } from "./MarketingView";
-import { loadMarketingData } from "./data";
+import { loadMarketingData, loadPromoFollowups } from "./data";
+import { FollowupList } from "./FollowupList";
+import { AdminPageHeader } from "@/components/admin/ui";
+import { PERMISSIONS } from "@/lib/auth/permissions";
 import { enforceAdminRoute } from "@/lib/auth/route-guard";
 import { getAdminSession } from "@/lib/auth/admin";
 
@@ -18,6 +21,17 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
     getAdminSession(),
     searchParams,
   ]);
+  // 149: order staff without the campaigns permission see «ضغط اطلب ولم يكمل» only.
+  const canCampaigns = session?.access.isOwner === true || session?.access.permissions.includes(PERMISSIONS.marketing_messages) === true;
+  if (!canCampaigns) {
+    const followups = await loadPromoFollowups(selectedCountryId);
+    return (
+      <div className="space-y-4">
+        <AdminPageHeader title={a.marketing.title} />
+        <FollowupList rows={followups} />
+      </div>
+    );
+  }
   const result = await loadMarketingData(supabase, selectedCountryId, session?.access.isOwner === true);
 
   if (!result.ok) {

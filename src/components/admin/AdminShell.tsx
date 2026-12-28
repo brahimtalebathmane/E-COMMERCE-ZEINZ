@@ -107,7 +107,8 @@ const ALL_NAV_ITEMS: NavItem[] = [
     href: "/admin/marketing",
     label: a.nav.marketing,
     icon: ChatIcon,
-    permission: PERMISSIONS.marketing_messages,
+    // 149: order staff open it for «ضغط اطلب ولم يكمل».
+    anyPermission: [PERMISSIONS.marketing_messages, PERMISSIONS.confirm_orders, PERMISSIONS.cancel_orders],
   },
 ];
 

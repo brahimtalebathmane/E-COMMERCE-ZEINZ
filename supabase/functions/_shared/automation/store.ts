@@ -96,6 +96,20 @@ export type PromoAnswer = {
   human_until?: string | null;
   language?: string | null;
   customer_name?: string | null;
+  /** 149: the campaign's price (else the catalog price), quoted by the «اطلب الآن» answer. */
+  promo_price?: number | string | null;
+};
+
+/** 149: marketing_promo_decline_reason's answer. */
+export type PromoReasonAnswer = {
+  ok: boolean;
+  reason?: string;
+  changed?: boolean;
+  campaign_id?: string;
+  conversation_id?: string | null;
+  mode?: string | null;
+  human_until?: string | null;
+  language?: string | null;
 };
 
 /** 146: marketing_promo_video_view's answer. */
@@ -122,6 +136,10 @@ export interface AutomationStore {
   conversationLanguage?(conversationId: string): Promise<string | null>;
   /** 141: a tap on «اطلب الآن» / «لست مهتمًا» under a promo campaign (marketing_promo_respond). */
   promoRespond?(recipientId: string, waId: string | null, answer: "ordered" | "declined"): Promise<PromoAnswer>;
+  /** 149: the reason picked after «لست مهتمًا» (marketing_promo_decline_reason). */
+  promoDeclineReason?(recipientId: string, waId: string | null, reason: "price" | "later" | "question"): Promise<PromoReasonAnswer>;
+  /** 149: «إيقاف كل العروض» picked in the reasons list: recorded on the decline it answers. */
+  promoStopReason?(waId: string | null): Promise<boolean>;
   /** 146: a tap on «شاهد الفيديو» (marketing_promo_video_view): first = not the same event again. */
   promoVideoView?(recipientId: string, waId: string | null, eventKey: string | null): Promise<PromoVideoView>;
   // phase 2 (099)
@@ -226,6 +244,12 @@ export function createAutomationStore(db: AutomationDb): AutomationStore {
     },
     async promoRespond(recipientId, waId, answer) {
       return (await call<PromoAnswer>(db, "marketing_promo_respond", { p_recipient: recipientId, p_wa_id: waId, p_answer: answer })) ?? { ok: false, reason: "no_answer" };
+    },
+    async promoDeclineReason(recipientId, waId, reason) {
+      return (await call<PromoReasonAnswer>(db, "marketing_promo_decline_reason", { p_recipient: recipientId, p_wa_id: waId, p_reason: reason })) ?? { ok: false, reason: "no_answer" };
+    },
+    async promoStopReason(waId) {
+      return (await call<boolean>(db, "marketing_promo_stop_reason", { p_wa_id: waId })) === true;
     },
     async conversationLanguage(conversationId) {
       const r = await call<{ language: string | null }>(db, "automation_conversation_brief", { p_conversation: conversationId });
