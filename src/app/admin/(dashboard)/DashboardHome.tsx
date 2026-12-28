@@ -10,6 +10,7 @@ import {
   CalendarIcon,
   CashIcon,
   CheckCircleIcon,
+  ChevronIcon,
   ClockIcon,
   InboxIcon,
   OrdersIcon,
@@ -61,6 +62,8 @@ export type DashboardData = {
   daily: DashboardDay[] | null;
   /** «المؤكدة» / «المؤجلة» queues (null: no view_orders). */
   queues: { confirmed: number; postponed: number; overdue: number } | null;
+  /** Open problems in today's report (Mauritania, view_orders); null when not read. */
+  openTasks: number | null;
   /** Treasury snapshot (null: no treasury permission, not local or not live). */
   treasury: { total: number; cashHeld: number; agentsHolding: number } | null;
 };
@@ -362,6 +365,33 @@ export function DashboardHome({
               />
             )}
           </div>
+          {data.openTasks != null ? (
+            <Link
+              href="/admin/whatsapp/report"
+              className="admin-card admin-pressable mt-2.5 flex min-h-[48px] items-center gap-3 px-3.5 py-2.5"
+            >
+              <span
+                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+                  data.openTasks > 0 ? ACTION_TONE.red : "bg-fill text-muted"
+                }`}
+                aria-hidden
+              >
+                <AlertIcon size={17} />
+              </span>
+              <span className="min-w-0 flex-1 text-[14px]">
+                {data.openTasks > 0 ? (
+                  <>
+                    <span className="font-bold tabular-nums" dir="ltr">{data.openTasks}</span>{" "}
+                    <span className="font-semibold">مهمة مفتوحة في تقرير اليوم</span>
+                    <span className="block truncate text-[12px] text-muted">محادثات تنتظر، مكالمات، طلبات بلا مندوب، مؤجلة، دفع معلّق</span>
+                  </>
+                ) : (
+                  <span className="font-semibold">لا مهام مفتوحة في تقرير اليوم</span>
+                )}
+              </span>
+              <ChevronIcon size={16} className="shrink-0 text-muted opacity-60 rtl:-scale-x-100" />
+            </Link>
+          ) : null}
         </section>
       ) : null}
 

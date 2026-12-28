@@ -15,6 +15,7 @@ import { enforceAdminRoute } from "@/lib/auth/route-guard";
 import { SystemHealthCard } from "@/components/admin/SystemHealthCard";
 import { isOverdue, loadDeliveryQueues } from "@/lib/orders/delivery-queues";
 import { getTreasuryGoLive, loadAccounts, loadAgentBalances } from "@/lib/treasury/data";
+import { loadOpenTasksCount } from "@/lib/reports/daily-report-cache";
 
 const DAY_MS = 86_400_000;
 /** Nouakchott is UTC+0 all year, so a UTC date is the business day. */
@@ -26,11 +27,13 @@ async function loadHomeExtras(opts: {
   countryId: string;
   orders: boolean;
   treasury: boolean;
-}): Promise<Pick<DashboardData, "daily" | "queues" | "treasury">> {
+  /** Mauritania (local operations): the daily report covers this market only. */
+  localOps: boolean;
+}): Promise<Pick<DashboardData, "daily" | "queues" | "treasury" | "openTasks">> {
   const now = Date.now();
   const since = new Date(now - 13 * DAY_MS);
   since.setUTCHours(0, 0, 0, 0);
-  const [ordersRes, queues, treasury] = await Promise.all([
+  const [ordersRes, queues, treasury, openTasks] = await Promise.all([
     opts.orders
       ? opts.supabase
           .from("orders")
@@ -57,6 +60,8 @@ async function loadHomeExtras(opts: {
           };
         })().catch(() => null)
       : Promise.resolve(null),
+    // Strategy 2026-12-28: the daily report's open problems (same 5-minute cache as the report page).
+    opts.orders && opts.localOps ? loadOpenTasksCount() : Promise.resolve(null),
   ]);
 
   let daily: DashboardData["daily"] = null;
@@ -87,6 +92,7 @@ async function loadHomeExtras(opts: {
         }
       : null,
     treasury,
+    openTasks,
   };
 }
 
@@ -113,6 +119,7 @@ export default async function AdminHomePage() {
     countryId: selectedCountryId,
     orders: canViewOrders,
     treasury: canViewTreasury && hasLocalOperations(selectedCountry),
+    localOps: hasLocalOperations(selectedCountry),
   });
   const loadsProducts = canViewAnalytics || canManageProducts;
   // The old page read every order and every ad-spend row of the country to

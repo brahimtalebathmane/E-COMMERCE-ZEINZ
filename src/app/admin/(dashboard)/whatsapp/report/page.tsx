@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { unstable_cache } from "next/cache";
 import type { ReactNode } from "react";
 import { assertPermission } from "@/lib/auth/admin";
 import { PERMISSIONS } from "@/lib/auth/permissions";
@@ -9,6 +8,7 @@ import { CANCEL_REASONS } from "@/lib/automation/logic";
 import { WhatsAppTabs } from "../WhatsAppTabs";
 import { WaLinkButtons } from "../WaLinkButtons";
 import { enforceAdminRoute } from "@/lib/auth/route-guard";
+import { todayReportCached } from "@/lib/reports/daily-report-cache";
 
 export const dynamic = "force-dynamic";
 
@@ -95,21 +95,6 @@ function Items({ title, rows, render, chat, always, wa, call }: { title: string;
     </div>
   );
 }
-
-/**
- * Today's report is cached for 5 minutes (shared by every staff member): the
- * function is the heaviest read of the panel. An error is not cached. Past days
- * are read fresh.
- */
-const todayReportCached = unstable_cache(
-  async (day: string) => {
-    const { data, error } = await createServiceClient().rpc("automation_daily_report_v2", { p_day: day });
-    if (error) throw new Error(error.message);
-    return data as unknown;
-  },
-  ["automation_daily_report_v2"],
-  { revalidate: 300 },
-);
 
 async function loadReport(day: string, today: string): Promise<{ data: unknown; error: { message: string } | null }> {
   if (day !== today) {
