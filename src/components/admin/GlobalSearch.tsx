@@ -39,9 +39,9 @@ type Extra = SearchPage & { permission?: PermissionKey; anyPermission?: Permissi
 
 /** Deeper pages, offered by name (the main sections come from the shell). */
 const EXTRA_PAGES: Extra[] = [
-  { href: "/admin/whatsapp/orders", label: "طلبات واتساب للتأكيد", permission: PERMISSIONS.view_orders },
+  { href: "/admin/whatsapp/orders", label: "طلبات واتساب للتأكيد", anyPermission: [PERMISSIONS.confirm_orders, PERMISSIONS.cancel_orders] },
   { href: "/admin/whatsapp/report", label: "تقرير اليوم", permission: PERMISSIONS.view_orders },
-  { href: "/admin/whatsapp/agents", label: "المناديب والتوصيل", permission: PERMISSIONS.view_orders },
+  { href: "/admin/whatsapp/agents", label: "المناديب والتوصيل", anyPermission: [PERMISSIONS.manage_whatsapp_bot, PERMISSIONS.manage_treasury] },
   { href: "/admin/whatsapp/contacts", label: "جهات اتصال واتساب", permission: PERMISSIONS.marketing_messages },
   { href: "/admin/whatsapp/automation", label: "الرسائل الآلية", permission: PERMISSIONS.manage_whatsapp_bot },
   { href: "/admin/whatsapp/bot", label: "إعدادات البوت", permission: PERMISSIONS.manage_whatsapp_bot },

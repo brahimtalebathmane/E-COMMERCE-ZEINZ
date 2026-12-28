@@ -20,6 +20,7 @@ import {
   AnalyticsIcon,
   AssistantIcon,
   AuditIcon,
+  BoltIcon,
   ChatIcon,
   ChevronIcon,
   CloseIcon,
@@ -68,6 +69,13 @@ const ALL_NAV_ITEMS: NavItem[] = [
     label: a.nav.orders,
     icon: OrdersIcon,
     permission: PERMISSIONS.view_orders,
+  },
+  {
+    href: "/admin/tasks",
+    label: a.nav.tasks,
+    icon: BoltIcon,
+    permission: PERMISSIONS.view_orders,
+    localOperationsOnly: true,
   },
   {
     href: "/admin/whatsapp",
@@ -140,6 +148,7 @@ function isActive(pathname: string, item: NavItem): boolean {
 const ROW_ICON_TINT: Record<string, string> = {
   "/admin": "bg-[var(--hue-slate-bg)] text-[var(--hue-slate-fg)]",
   "/admin/orders": "bg-[var(--hue-sky-bg)] text-[var(--hue-sky-fg)]",
+  "/admin/tasks": "bg-[var(--hue-red-bg)] text-[var(--hue-red-fg)]",
   "/admin/whatsapp": "bg-[var(--hue-emerald-bg)] text-[var(--hue-emerald-fg)]",
   "/admin/inventory": "bg-[var(--hue-violet-bg)] text-[var(--hue-violet-fg)]",
   "/admin/treasury": "bg-[var(--hue-emerald-bg)] text-[var(--hue-emerald-fg)]",

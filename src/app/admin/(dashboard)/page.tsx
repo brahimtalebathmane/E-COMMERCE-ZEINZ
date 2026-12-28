@@ -251,6 +251,32 @@ export default async function AdminHomePage() {
     opexSince,
   };
 
+  // Strategy 2026-12-28: the first shortcuts follow what this member does
+  // (owner: tasks, report, money; confirmation staff: tasks, calls, chats; …).
+  // Each one is a page the member can already open; nothing new is shown.
+  const can = (p: (typeof PERMISSIONS)[keyof typeof PERMISSIONS]) => (access ? hasPermission(access, p) : false);
+  const localOps = hasLocalOperations(selectedCountry);
+  const shortcutPool: Array<{ href: string; label: string; hint: string; show: boolean }> = access?.isOwner
+    ? [
+        { href: "/admin/tasks", label: "المهام", hint: "ما ينتظر الفريق الآن", show: localOps },
+        { href: "/admin/whatsapp/report", label: "تقرير اليوم", hint: "الطلبات والمناديب والإلغاءات", show: localOps },
+        { href: "/admin/treasury", label: "الخزينة", hint: "الأرصدة والنقد عند المناديب", show: localOps },
+        { href: "/admin/analytics", label: "الأرباح", hint: "ربح كل منتج بعد الإعلانات", show: true },
+        { href: "/admin/whatsapp", label: "المحادثات", hint: "صندوق واتساب", show: true },
+      ]
+    : [
+        { href: "/admin/tasks", label: "المهام", hint: "ما ينتظر الفريق الآن", show: localOps && can(PERMISSIONS.view_orders) },
+        { href: "/admin/whatsapp/orders", label: "للتأكيد", hint: "طلبات تنتظر المكالمة", show: can(PERMISSIONS.confirm_orders) || can(PERMISSIONS.cancel_orders) },
+        { href: "/admin/whatsapp", label: "المحادثات", hint: "صندوق واتساب", show: can(PERMISSIONS.view_whatsapp_conversations) },
+        { href: "/admin/treasury/settle", label: "استلام النقد", hint: "تسوية مع مندوب", show: localOps && can(PERMISSIONS.manage_treasury) },
+        { href: "/admin/orders", label: "الطلبات", hint: "كل الطلبات", show: can(PERMISSIONS.view_orders) },
+        { href: "/admin/inventory", label: "المخزون", hint: "الكميات والحركة", show: localOps && can(PERMISSIONS.manage_inventory) },
+        { href: "/admin/marketing", label: "الحملات", hint: "الرسائل التسويقية", show: can(PERMISSIONS.marketing_messages) },
+        { href: "/admin/products", label: "المنتجات", hint: "إضافة وتعديل", show: can(PERMISSIONS.manage_products) },
+        { href: "/admin/analytics", label: "الأرباح", hint: "ربح كل منتج", show: can(PERMISSIONS.view_analytics) },
+      ];
+  const shortcuts = shortcutPool.filter((x) => x.show).slice(0, 4).map(({ href, label, hint }) => ({ href, label, hint }));
+
   const visibility: DashboardVisibility = {
     analytics: canViewAnalytics,
     orders: canViewOrders,
@@ -265,6 +291,7 @@ export default async function AdminHomePage() {
         visibility={visibility}
         currency={currency}
         countryAutofills={countryAutofills}
+        shortcuts={shortcuts}
       />
     </div>
   );

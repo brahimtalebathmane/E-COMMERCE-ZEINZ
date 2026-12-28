@@ -15,6 +15,7 @@ export const adminAr = {
     inventory: "المخزون",
     treasury: "الخزينة",
     whatsapp: "محادثات واتساب",
+    tasks: "المهام",
   },
   shell: {
     brandTagline: "لوحة التحكم",

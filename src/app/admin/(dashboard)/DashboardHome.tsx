@@ -267,7 +267,10 @@ export function DashboardHome({
   currency,
   countryAutofills = 0,
   health = null,
+  shortcuts = [],
 }: {
+  /** Strategy 2026-12-28: up to four pages this member uses most, by role. */
+  shortcuts?: Array<{ href: string; label: string; hint: string }>;
   /** Owner only: the system health card, under the title. */
   health?: ReactNode;
   data: DashboardData;
@@ -304,6 +307,25 @@ export function DashboardHome({
           </p>
         ) : null}
       </header>
+
+      {shortcuts.length > 0 ? (
+        <nav aria-label="اختصاراتك" className="grid grid-cols-2 gap-2 md:grid-cols-4">
+          {shortcuts.map((sc) => (
+            <Link
+              key={sc.href}
+              href={sc.href}
+              prefetch
+              className="admin-card admin-pressable flex min-h-[56px] flex-col justify-center px-3.5 py-2.5"
+            >
+              <span className="flex items-center justify-between gap-2">
+                <span className="truncate text-[15px] font-bold">{sc.label}</span>
+                <ChevronIcon size={15} className="shrink-0 text-muted opacity-60 rtl:-scale-x-100" />
+              </span>
+              <span className="mt-0.5 block truncate text-[12px] text-muted">{sc.hint}</span>
+            </Link>
+          ))}
+        </nav>
+      ) : null}
 
       {health}
 
@@ -367,7 +389,7 @@ export function DashboardHome({
           </div>
           {data.openTasks != null ? (
             <Link
-              href="/admin/whatsapp/report"
+              href="/admin/tasks"
               className="admin-card admin-pressable mt-2.5 flex min-h-[48px] items-center gap-3 px-3.5 py-2.5"
             >
               <span
@@ -382,11 +404,11 @@ export function DashboardHome({
                 {data.openTasks > 0 ? (
                   <>
                     <span className="font-bold tabular-nums" dir="ltr">{data.openTasks}</span>{" "}
-                    <span className="font-semibold">مهمة مفتوحة في تقرير اليوم</span>
+                    <span className="font-semibold">مهمة تنتظر الفريق</span>
                     <span className="block truncate text-[12px] text-muted">محادثات تنتظر، مكالمات، طلبات بلا مندوب، مؤجلة، دفع معلّق</span>
                   </>
                 ) : (
-                  <span className="font-semibold">لا مهام مفتوحة في تقرير اليوم</span>
+                  <span className="font-semibold">لا مهام تنتظر الفريق</span>
                 )}
               </span>
               <ChevronIcon size={16} className="shrink-0 text-muted opacity-60 rtl:-scale-x-100" />
