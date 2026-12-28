@@ -44,6 +44,11 @@ export default async function WhatsAppChatLayout({ children }: { children: React
 
   return (
     <ChatShell
+      chat={{
+        canReply: hasPermission(session.access, PERMISSIONS.reply_whatsapp_conversations),
+        canRecordSale: hasPermission(session.access, PERMISSIONS.confirm_orders),
+        selfId: session.user.id,
+      }}
       list={
         <ConversationsView
           loadError={Boolean(latest.error || attention.error)}

@@ -16,7 +16,8 @@ let current: HTMLAudioElement | null = null;
 /**
  * WhatsApp-like voice note player: play/pause, a waveform that doubles as the
  * progress bar (tap or drag to seek), the duration and a 1× / 1.5× / 2× button.
- * The waveform is decoded once per file (Web Audio) when it scrolls into view.
+ * Nothing is downloaded until play (preload="none"): the waveform is decoded
+ * once per file (Web Audio) after the first play, a placeholder until then.
  */
 export const AudioPlayer = memo(function AudioPlayer({
   src,
@@ -39,25 +40,19 @@ export const AudioPlayer = memo(function AudioPlayer({
   const [speedIdx, setSpeedIdx] = useState(0);
   const [wave, setWave] = useState<number[]>(() => cachedWave(waveKey) ?? staticWave(waveKey, BARS));
 
-  // Waveform once visible.
+  const [started, setStarted] = useState(false);
+
+  // Real waveform after the first play (the file is being downloaded then anyway).
   useEffect(() => {
-    if (cachedWave(waveKey)) return;
-    const el = rootRef.current;
-    if (!el) return;
+    if (!started || cachedWave(waveKey)) return;
     let cancelled = false;
-    const io = new IntersectionObserver((entries) => {
-      if (!entries.some((e) => e.isIntersecting)) return;
-      io.disconnect();
-      void computeWave(waveKey, src, BARS).then((peaks) => {
-        if (!cancelled && peaks) setWave(peaks);
-      });
+    void computeWave(waveKey, src, BARS).then((peaks) => {
+      if (!cancelled && peaks) setWave(peaks);
     });
-    io.observe(el);
     return () => {
       cancelled = true;
-      io.disconnect();
     };
-  }, [waveKey, src]);
+  }, [started, waveKey, src]);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -74,6 +69,7 @@ export const AudioPlayer = memo(function AudioPlayer({
       if (current && current !== audio) current.pause();
       current = audio;
       audio.playbackRate = SPEEDS[speedIdx];
+      setStarted(true);
       void audio.play().catch(() => setPlaying(false));
     } else {
       audio.pause();
@@ -155,7 +151,7 @@ export const AudioPlayer = memo(function AudioPlayer({
           ))}
         </div>
         <div className="flex items-center justify-between text-[11px] text-[var(--bubble-meta)]">
-          <span dir="ltr">{formatDuration(shown)}</span>
+          <span dir="ltr">{shown > 0 || playing ? formatDuration(shown) : "\u00a0"}</span>
         </div>
       </div>
       <button
@@ -170,7 +166,7 @@ export const AudioPlayer = memo(function AudioPlayer({
       <audio
         ref={audioRef}
         src={src}
-        preload="metadata"
+        preload="none"
         onLoadedMetadata={(e) => {
           const d = e.currentTarget.duration;
           if (Number.isFinite(d) && d > 0) setDuration(d);

@@ -70,7 +70,30 @@ type Props = {
   onSendFiles: (files: PreparedFile[]) => void;
   onSendVoice: (voice: RecordedVoice) => void;
   onOpenTemplates: () => void;
+  /** The chat id: the unsent text is kept per chat on this device. */
+  draftKey?: string;
 };
+
+const DRAFT_PREFIX = "zeinz-wa-draft:";
+
+function readDraft(key: string | undefined): string {
+  if (!key || typeof window === "undefined") return "";
+  try {
+    return window.sessionStorage.getItem(DRAFT_PREFIX + key) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function writeDraft(key: string | undefined, value: string) {
+  if (!key) return;
+  try {
+    if (value) window.sessionStorage.setItem(DRAFT_PREFIX + key, value);
+    else window.sessionStorage.removeItem(DRAFT_PREFIX + key);
+  } catch {
+    // Private mode / quota: the draft just is not kept.
+  }
+}
 
 const iconBtn =
   "flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted transition hover:bg-fill focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--chat-brand)]";
@@ -102,8 +125,14 @@ export function Composer(props: Props) {
   return <OpenComposer {...props} />;
 }
 
-function OpenComposer({ replyTo, onCancelReply, onSendText, onSendFiles, onSendVoice }: Props) {
-  const [text, setText] = useState("");
+function OpenComposer({ replyTo, onCancelReply, onSendText, onSendFiles, onSendVoice, draftKey }: Props) {
+  const [text, setText] = useState(() => readDraft(draftKey));
+
+  // Draft per chat (debounced, so typing never waits on storage).
+  useEffect(() => {
+    const id = window.setTimeout(() => writeDraft(draftKey, text), 300);
+    return () => window.clearTimeout(id);
+  }, [draftKey, text]);
   const [menuOpen, setMenuOpen] = useState(false);
   const [preparing, setPreparing] = useState(false);
   const [files, setFiles] = useState<PreparedFile[]>([]);
@@ -152,6 +181,7 @@ function OpenComposer({ replyTo, onCancelReply, onSendText, onSendFiles, onSendV
     if (!value) return;
     onSendText(value);
     setText("");
+    writeDraft(draftKey, "");
     textareaRef.current?.focus();
   };
 

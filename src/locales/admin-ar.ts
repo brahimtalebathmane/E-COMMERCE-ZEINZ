@@ -1699,6 +1699,9 @@ export const adminAr = {
   whatsappChat: {
     pickChat: "اختر محادثة",
     pickChatHint: "اختر محادثة من القائمة لعرض الرسائل والرد على العميل.",
+    chatNotFound: "هذه المحادثة غير موجودة أو لا تملك صلاحية عرضها.",
+    chatLoadFailed: "تعذر تحميل المحادثة. تحقق من الاتصال ثم أعد المحاولة.",
+    refreshing: "جارٍ التحديث…",
     today: "اليوم",
     yesterday: "أمس",
     back: "رجوع إلى المحادثات",

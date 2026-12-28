@@ -64,3 +64,19 @@ export async function loadLatestMessagesAction(
   const rows = ((data ?? []) as WaMessageRow[]).reverse();
   return { messages: await withMediaUrls(rows), error: null };
 }
+
+/**
+ * Display names of the staff who wrote in a chat (and of the current user):
+ * read after the messages are on screen. Only for users who may read chats.
+ */
+export async function staffNamesAction(ids: string[]): Promise<Record<string, string>> {
+  const session = await assertPermission(PERMISSIONS.view_whatsapp_conversations).catch(() => null);
+  if (!session) return {};
+  const wanted = [...new Set([...(Array.isArray(ids) ? ids : []), session.user.id])].filter((id) => UUID.test(id)).slice(0, 50);
+  const { data } = await createServiceClient().from("profiles").select("id, display_name, email").in("id", wanted);
+  const out: Record<string, string> = {};
+  for (const p of (data ?? []) as Array<{ id: string; display_name: string | null; email: string | null }>) {
+    out[p.id] = p.display_name?.trim() || p.email?.split("@")[0] || "";
+  }
+  return out;
+}

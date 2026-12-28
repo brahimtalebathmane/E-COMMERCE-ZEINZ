@@ -289,7 +289,11 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     if (loggingOut) return;
     setLoggingOut(true);
     try {
-      await createClient().auth.signOut();
+      // Chats kept on this device belong to this account only.
+      await Promise.all([
+        createClient().auth.signOut(),
+        import("@/lib/whatsapp-inbox/chat-cache").then((m) => m.clearChatCache()).catch(() => undefined),
+      ]);
     } catch {
       // Best-effort: still send the admin to the login screen.
     }

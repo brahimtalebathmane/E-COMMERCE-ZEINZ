@@ -1064,6 +1064,8 @@ html:has(.admin-root) body {
 /* The shell's main area in chat mode: exactly one screen, nothing scrolls but the lists. */
 .wa-main {
   height: 100dvh;
+  /* iOS keeps 100dvh when the keyboard opens: ChatShell sets the visible height. */
+  height: var(--wa-vvh, 100dvh);
   overflow: hidden;
 }
 

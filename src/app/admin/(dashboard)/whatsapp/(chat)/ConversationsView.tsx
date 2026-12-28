@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { prefetchChat } from "@/lib/whatsapp-inbox/chat-cache";
+import { chatHref, isPlainClick, openChat } from "@/lib/whatsapp-inbox/chat-nav";
 import { createClient } from "@/lib/supabase/client";
 import { keepChannelWhileVisible } from "@/lib/supabase/realtime-visible";
 import { adminAr as a } from "@/locales/admin-ar";
@@ -29,6 +31,12 @@ const c = a.whatsappChat;
 const FILTERS: InboxFilter[] = ["all", "attention", "bot", "human"];
 const HIGHLIGHT_MS = 8000;
 const UUID_IN_PATH = /\/admin\/whatsapp\/([0-9a-f-]{36})/i;
+
+/** Touch on a row: the chat's data and (if not loaded yet) its code start downloading. */
+function warmChat(id: string) {
+  prefetchChat(id);
+  void import("./ChatPane");
+}
 
 const chip = (active: boolean) =>
   `min-h-[32px] shrink-0 rounded-full px-3 py-1 text-[13px] font-medium transition ${
@@ -57,6 +65,8 @@ export function ConversationsView({
   const [cursor, setCursor] = useState<string | null>(olderCursor);
   const [loadingMore, setLoadingMore] = useState(false);
   const sentinelRef = useRef<HTMLLIElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const savedScroll = useRef(0);
   const [filter, setFilter] = useState<InboxFilter>("all");
   const [query, setQuery] = useState("");
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -213,6 +223,13 @@ export function ConversationsView({
     return () => window.clearTimeout(id);
   }, [query]);
 
+  // Phone: the list is hidden (display: none) while a chat is open, which can
+  // reset its scroll; it comes back at the same row.
+  useLayoutEffect(() => {
+    const el = listRef.current;
+    if (el && !activeId && savedScroll.current && el.scrollTop === 0) el.scrollTop = savedScroll.current;
+  }, [activeId]);
+
   const visible = useMemo(() => rows.filter((r) => matchesInboxFilter(r, filter, query, nowMs)), [rows, filter, query, nowMs]);
   const attentionCount = rows.filter((r) => r.needs_attention).length;
 
@@ -257,7 +274,16 @@ export function ConversationsView({
         </div>
       </header>
 
-      <ul className="min-h-0 flex-1 overflow-y-auto overscroll-contain" aria-label={t.title}>
+      <ul
+        ref={listRef}
+        onScroll={(e) => {
+          const top = e.currentTarget.scrollTop;
+          // A hidden list reports 0: keep the last real position.
+          if (top > 0 || e.currentTarget.offsetParent) savedScroll.current = top;
+        }}
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+        aria-label={t.title}
+      >
         {loadError ? (
           <li className="p-4"><p className="admin-alert-error text-center !text-sm">{t.loadError}</p></li>
         ) : rows.length === 0 ? (
@@ -335,8 +361,16 @@ const ConversationRow = memo(function ConversationRow({
   return (
     <li className="wa-list-row">
       <Link
-        href={`/admin/whatsapp/${row.id}`}
+        href={chatHref(row.id)}
         prefetch={false}
+        onPointerDown={() => warmChat(row.id)}
+        onMouseEnter={() => warmChat(row.id)}
+        onFocus={() => warmChat(row.id)}
+        onClick={(e) => {
+          if (!isPlainClick(e)) return;
+          e.preventDefault();
+          openChat(row.id);
+        }}
         aria-current={active ? "page" : undefined}
         className={`flex min-h-[72px] items-center gap-3 px-3 transition-colors ${
           active ? "bg-[var(--chat-row-active)]" : "hover:bg-[var(--chat-row-hover)]"

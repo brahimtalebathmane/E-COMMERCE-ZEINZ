@@ -201,11 +201,15 @@ export const MessageBubble = memo(function MessageBubble(p: BubbleProps) {
                 alt={caption || ""}
                 loading="lazy"
                 decoding="async"
-                className={isSticker ? "h-36 w-36 object-contain" : "max-h-[320px] min-h-[120px] w-[min(70vw,300px)] object-cover"}
+                width={isSticker ? 144 : 300}
+                height={isSticker ? 144 : 240}
+                className={isSticker ? "h-36 w-36 object-contain" : "h-[240px] w-[min(70vw,300px)] object-cover"}
               />
             )
           ) : (
-            <span className="flex h-[160px] w-[min(70vw,260px)] items-center justify-center text-[13px] text-[var(--bubble-meta)]">
+            <span
+              className={`flex ${isSticker ? "h-36 w-36" : m.type === "video" ? "h-[200px] w-[min(70vw,300px)]" : "h-[240px] w-[min(70vw,300px)]"} items-center justify-center text-[13px] text-[var(--bubble-meta)]`}
+            >
               {m.media_status === "pending" ? t.mediaPending : pending ? t.mediaUnavailable : null}
             </span>
           )}
@@ -363,17 +367,20 @@ export const MessageBubble = memo(function MessageBubble(p: BubbleProps) {
   );
 });
 
-/** First frame of a video with a play button and its duration. */
+/**
+ * A video tile with a play button: nothing is downloaded until it is opened
+ * (preload="none"; the viewer plays it). Fixed size, so the chat never jumps.
+ */
 function VideoThumb({ url }: { url: string }) {
   const [duration, setDuration] = useState<number | null>(null);
   return (
     <span className="relative block">
       <video
-        src={`${url}#t=0.1`}
-        preload="metadata"
+        src={url}
+        preload="none"
         muted
         playsInline
-        className="max-h-[320px] min-h-[140px] w-[min(70vw,300px)] bg-black object-cover"
+        className="h-[200px] w-[min(70vw,300px)] bg-black object-cover"
         onLoadedMetadata={(e) => {
           const d = e.currentTarget.duration;
           if (Number.isFinite(d)) setDuration(d);

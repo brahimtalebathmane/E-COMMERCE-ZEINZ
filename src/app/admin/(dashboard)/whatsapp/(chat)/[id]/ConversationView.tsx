@@ -19,6 +19,7 @@ import {
   waDayKey,
   waDayLabel,
   WA_CONVERSATION_SELECT,
+  WA_MESSAGE_SELECT,
   type ConversationAction,
   type WaConversationRow,
   type WaMessageRow,
@@ -43,7 +44,8 @@ import {
 } from "@/components/admin/AdminIcons";
 import { updateConversationAction } from "../../actions";
 import { Avatar } from "../chat-ui";
-import { loadLatestMessagesAction, loadOlderMessagesAction } from "./message-actions";
+import { loadOlderMessagesAction } from "./message-actions";
+import { backToList, isPlainClick } from "@/lib/whatsapp-inbox/chat-nav";
 import { createUploadUrlAction, sendMessageAction, sendTemplateAction, signMediaAction, type MediaKind } from "./send-actions";
 import { MessageBubble, messageSummary, type DisplayMessage, type QuoteInfo } from "./MessageBubble";
 import { Composer, type ReplyTarget } from "./Composer";
@@ -63,6 +65,35 @@ const AT_BOTTOM_PX = 120;
 
 export type LinkedOrder = { id: string; short_code: string | null; status: string };
 
+/**
+ * Newer data for a chat shown from the device cache (ChatPane): the newest
+ * page (merged, or replacing the copy when the two do not overlap), the
+ * conversation row and order, or signed media links.
+ */
+export type IncomingUpdate = {
+  seq: number;
+  messages: WaMessageView[];
+  conversation: WaConversationRow | null;
+  truncated: boolean;
+  replace: boolean;
+  order?: LinkedOrder | null;
+  urls?: Record<string, string>;
+  /** When the links in `urls` were signed (ms), 0 if none. */
+  signedAt: number;
+};
+
+/** What ChatPane keeps on the device for this chat. */
+export type ChatSnapshot = {
+  conversation: WaConversationRow;
+  messages: WaMessageView[];
+  truncated: boolean;
+  order: LinkedOrder | null;
+  signedAt: number;
+};
+
+/** Messages read again after the tab was hidden / the network came back. */
+const CATCH_UP_PAGE = 30;
+
 /** A reply being sent: shown at once, replaced by the recorded row when it arrives. */
 type Pending = {
   clientId: string;
@@ -80,6 +111,11 @@ type Pending = {
   progress: number | null;
   error: string | null;
 };
+
+/** Keeps the earliest signing time of the media links shown (their expiry decides the cache's). */
+function markSigned(ref: { current: number }, at: number) {
+  if (at && (!ref.current || at < ref.current)) ref.current = at;
+}
 
 function sortBySent(list: WaMessageView[]): WaMessageView[] {
   return [...list].sort((x, y) => Date.parse(x.sent_at) - Date.parse(y.sent_at) || x.id.localeCompare(y.id));
@@ -127,7 +163,10 @@ export function ConversationView({
   canRecordSale,
   staffNames,
   selfId,
-  order,
+  order: initialOrder,
+  incoming = null,
+  refreshing = false,
+  onSnapshot,
 }: {
   conversation: WaConversationRow;
   messages: WaMessageView[];
@@ -137,7 +176,12 @@ export function ConversationView({
   staffNames: Record<string, string>;
   selfId: string | null;
   order: LinkedOrder | null;
+  incoming?: IncomingUpdate | null;
+  /** Shown from the device cache while newer messages are read. */
+  refreshing?: boolean;
+  onSnapshot?: (s: ChatSnapshot) => void;
 }) {
+  const [order, setOrder] = useState<LinkedOrder | null>(initialOrder);
   const [conv, setConv] = useState(conversation);
   const [msgs, setMsgs] = useState<WaMessageView[]>(() => sortBySent(messages));
   const [pending, setPending] = useState<Pending[]>([]);
@@ -164,6 +208,44 @@ export function ConversationView({
   const pendingRef = useRef(pending);
   pendingRef.current = pending;
   const queueRef = useRef<Promise<unknown>>(Promise.resolve());
+  const msgsRef = useRef(msgs);
+  msgsRef.current = msgs;
+  /** Earliest signing time of the media links on screen (0: none signed in this view). */
+  const signedAtRef = useRef(0);
+
+  // Newer data from ChatPane (background refresh of a cached chat, signed links).
+  const appliedSeq = useRef(0);
+  useEffect(() => {
+    if (!incoming || incoming.seq <= appliedSeq.current) return;
+    appliedSeq.current = incoming.seq;
+    const urls = incoming.urls;
+    if (urls && Object.keys(urls).length) {
+      markSigned(signedAtRef, incoming.signedAt);
+      setMsgs((prev) => prev.map((m) => (urls[m.id] ? { ...m, media_url: urls[m.id] } : m)));
+    }
+    if (incoming.messages.length) {
+      if (incoming.replace) {
+        setMsgs(sortBySent(incoming.messages));
+        setHasOlder(incoming.truncated);
+      } else {
+        setMsgs((prev) => mergeMessages(prev, incoming.messages));
+        if (incoming.truncated) setHasOlder(true);
+      }
+    }
+    if (incoming.conversation) setConv((prev) => ({ ...prev, ...(incoming.conversation as WaConversationRow) }));
+    if (incoming.order !== undefined) setOrder(incoming.order);
+  }, [incoming]);
+
+  // Keeps the device copy up to date (debounced: a burst of statuses writes once).
+  const snapshotRef = useRef(onSnapshot);
+  snapshotRef.current = onSnapshot;
+  useEffect(() => {
+    if (!snapshotRef.current) return;
+    const id = window.setTimeout(() => {
+      snapshotRef.current?.({ conversation: conv, messages: msgs, truncated: hasOlder, order, signedAt: signedAtRef.current });
+    }, 500);
+    return () => window.clearTimeout(id);
+  }, [conv, msgs, hasOlder, order]);
 
   const phone = formatWaPhone(conv.wa_id);
   const name = conv.customer_name ?? phone ?? ti.unknownCustomer;
@@ -274,8 +356,10 @@ export function ConversationView({
 
   const signNew = useCallback(async (ids: string[]) => {
     if (!ids.length) return;
+    const at = Date.now();
     const urls = await signMediaAction(ids).catch(() => ({} as Record<string, string>));
     if (!Object.keys(urls).length) return;
+    markSigned(signedAtRef, at);
     setMsgs((prev) => prev.map((m) => (urls[m.id] ? { ...m, media_url: urls[m.id] } : m)));
   }, []);
 
@@ -310,15 +394,31 @@ export function ConversationView({
     // Missed while the tab was hidden (the channel is closed then): the newest
     // messages and the conversation row, applied like live events.
     const catchUp = async () => {
+      // Straight from Supabase (no Next.js round trip): the newest light rows
+      // and the conversation row; links are signed only for media not shown yet.
       const [res, row] = await Promise.all([
-        loadLatestMessagesAction(convId).catch(() => null),
+        supabase
+          .from("wa_messages")
+          .select(WA_MESSAGE_SELECT)
+          .eq("conversation_id", convId)
+          .order("sent_at", { ascending: false })
+          .limit(CATCH_UP_PAGE),
         supabase.from("wa_conversations").select(WA_CONVERSATION_SELECT).eq("id", convId).maybeSingle(),
       ]);
-      for (const m of res?.messages ?? []) {
-        const { media_url: _url, ...msgRow } = m;
-        void _url;
-        acceptRow(msgRow as WaMessageRow, true);
+      const known = new Map(msgsRef.current.map((m) => [m.id, m]));
+      const rows = ((res.data ?? []) as unknown as WaMessageRow[]).reverse();
+      const toSign: string[] = [];
+      for (const r of rows) {
+        const old = known.get(r.id);
+        if (!old) {
+          acceptRow(r, true);
+          continue;
+        }
+        if (r.media_status === "stored" && r.media_path && !(old.media_url && old.media_path === r.media_path)) toSign.push(r.id);
       }
+      const changed = rows.filter((r) => known.has(r.id)).map((r) => ({ ...r, media_url: null }) as WaMessageView);
+      if (changed.length) setMsgs((prev) => mergeMessages(prev, changed));
+      if (toSign.length) void signNew(toSign);
       if (row.data) setConv((prev) => ({ ...prev, ...(row.data as WaConversationRow) }));
     };
     return keepChannelWhileVisible(supabase, {
@@ -339,7 +439,7 @@ export function ConversationView({
         if (!first) void catchUp();
       },
     });
-  }, [conv.id, acceptRow]);
+  }, [conv.id, acceptRow, signNew]);
 
   // ---- sending -------------------------------------------------------------
 
@@ -621,7 +721,16 @@ export function ConversationView({
       {/* Header + toolbar: fixed, never scroll away. */}
       <header className="shrink-0 border-b border-[var(--chat-divider)] bg-[var(--chat-bar)] pt-[env(safe-area-inset-top)]">
         <div className="flex min-h-[56px] items-center gap-2 px-2">
-          <Link href="/admin/whatsapp" aria-label={t.back} className="flex h-11 w-9 shrink-0 items-center justify-center rounded-full text-ink hover:bg-fill lg:hidden">
+          <Link
+            href="/admin/whatsapp"
+            aria-label={t.back}
+            onClick={(e) => {
+              if (!isPlainClick(e)) return;
+              e.preventDefault();
+              backToList();
+            }}
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-ink hover:bg-fill lg:hidden"
+          >
             <ArrowIcon size={22} className="-scale-x-100" />
           </Link>
           <Avatar name={conv.customer_name} waId={conv.wa_id} seed={conv.wa_id ?? conv.wa_user_id ?? conv.id} size={40} />
@@ -630,6 +739,7 @@ export function ConversationView({
             <p className="truncate text-[12px] text-muted">
               {phone ? <span dir="ltr">{phone}</span> : ti.noPhone}
               {" · "}
+              {refreshing ? <span className="text-[var(--chat-brand)]">{t.refreshing} · </span> : null}
               <span className={win.open ? "text-[var(--chat-brand)]" : ""}>
                 {win.open ? t.windowOpenUntil.replace("{time}", waClock(win.until)) : win.never ? t.windowNever : t.windowClosed}
               </span>
@@ -834,6 +944,7 @@ export function ConversationView({
       </div>
 
       <Composer
+        draftKey={conv.id}
         canReply={canReply}
         windowOpen={win.open}
         replyTo={replyTo}

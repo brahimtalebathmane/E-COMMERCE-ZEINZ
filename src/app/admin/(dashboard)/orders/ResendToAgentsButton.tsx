@@ -37,7 +37,10 @@ let timer: ReturnType<typeof setInterval> | null = null;
 function subscribe(l: () => void) {
   listeners.add(l);
   refresh();
-  timer ??= setInterval(() => refresh(), TTL_MS);
+  // Hidden tab: no reads (the next visible tick refreshes).
+  timer ??= setInterval(() => {
+    if (!document.hidden) refresh();
+  }, TTL_MS);
   return () => {
     listeners.delete(l);
     if (!listeners.size && timer) {
