@@ -526,8 +526,12 @@ function OrderDetailSections({
                 "cancelled",
                 "requires_human_intervention",
                 "internal_return",
+                "customer_postponed",
+                "closed_incomplete",
               ] as OrderStatus[]
             ).map((value) => {
+              // 153: «مؤجل من الزبون» goes through «تأجيل» (reason + time), never this list.
+              if (value === "customer_postponed" && value !== order?.status) return null;
               if (!canChangeOrderStatus(access, value) && value !== order?.status) return null;
               return (
                 <option key={value} value={value}>
@@ -602,6 +606,7 @@ function OrderDetailSections({
             onPriceSaved={(total) => onOrderUpdated(order.id, { total_price: total })}
             onResent={() => onOrderUpdated(order.id, { delivery_state: "offered", delivery_agent_id: null, treasury_parties: null })}
             onLanguageChanged={(language) => onOrderUpdated(order.id, { customer_language: language })}
+            onStatusChanged={(status) => onOrderUpdated(order.id, { status: status as OrderStatus })}
           />
         </div>
         {canDeleteOrders ? (

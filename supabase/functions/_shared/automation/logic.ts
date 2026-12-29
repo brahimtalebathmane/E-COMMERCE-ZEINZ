@@ -49,6 +49,9 @@ export type AutomationSettings = {
   /** 118: zeinz_order_invoice per language, e.g. { ar: "APPROVED", fr: "PENDING" }, and when it was last read. */
   invoice_template_status: Record<string, string>;
   invoice_template_checked_at: string | null;
+  /** 153b: zeinz_postponed_reminder per language and when it was last read (the postponed orders' one reminder). */
+  postpone_template_status: Record<string, string>;
+  postpone_template_checked_at: string | null;
   /** From bot_settings (test mode uses the bot whitelist). */
   whitelist_mode: boolean;
   whitelist_numbers: string[];
@@ -86,6 +89,8 @@ export const AUTOMATION_OFF: AutomationSettings = {
   invoice_feedback_enabled: false,
   invoice_template_status: {},
   invoice_template_checked_at: null,
+  postpone_template_status: {},
+  postpone_template_checked_at: null,
   whitelist_mode: true,
   whitelist_numbers: [],
 };
@@ -140,6 +145,11 @@ export function readSettings(raw: unknown): AutomationSettings {
         ? (r.invoice_template_status as Record<string, string>)
         : {},
     invoice_template_checked_at: str("invoice_template_checked_at"),
+    postpone_template_status:
+      r.postpone_template_status && typeof r.postpone_template_status === "object" && !Array.isArray(r.postpone_template_status)
+        ? (r.postpone_template_status as Record<string, string>)
+        : {},
+    postpone_template_checked_at: str("postpone_template_checked_at"),
     whitelist_mode: bool("whitelist_mode", true),
     whitelist_numbers: Array.isArray(r.whitelist_numbers) ? (r.whitelist_numbers as unknown[]).filter((x): x is string => typeof x === "string") : [],
   };
@@ -235,7 +245,11 @@ export type Payload =
   /** 141: «اطلب الآن» (yes) / «لست مهتمًا» (no) under a promo campaign template; the id is the campaign recipient. */
   | { kind: "promo"; recipientId: string; answer: "yes" | "no" | "video" }
   /** 149: the reason picked in «ما السبب؟» after «لست مهتمًا» (the stop row is STOP_PROMO_PAYLOAD). */
-  | { kind: "promo_reason"; recipientId: string; reason: PromoDeclineReason };
+  | { kind: "promo_reason"; recipientId: string; reason: PromoDeclineReason }
+  /** 153b: the one reminder of a postponed order: «اليوم» / «غدًا» / «لاحقًا»; the id is the postponement. */
+  | { kind: "postpone"; postponementId: string; choice: "today" | "tomorrow" | "later" }
+  /** 153b: the day picked after «لاحقًا» (1, 2, 3, 7 days; 0 = «لا أعرف بعد»). */
+  | { kind: "postpone_day"; postponementId: string; days: number };
 
 /** 149: the reasons of «لست مهتمًا» that get their own payload. */
 export type PromoDeclineReason = "price" | "later" | "question";
@@ -293,6 +307,10 @@ export function encodePayload(p: Payload): string {
       return `za:promo:${p.recipientId}:${p.answer}`;
     case "promo_reason":
       return `za:pr:${p.recipientId}:${PROMO_REASON_CODES[p.reason]}`;
+    case "postpone":
+      return `za:pp:${p.postponementId}:${p.choice === "today" ? "t" : p.choice === "tomorrow" ? "m" : "l"}`;
+    case "postpone_day":
+      return `za:ppd:${p.postponementId}:${p.days}`;
   }
 }
 
@@ -313,6 +331,12 @@ export function parsePayload(raw: string | null | undefined): Payload | null {
   if (kind === "fb" && UUID.test(a ?? "") && (b === "ok" || b === "problem") && parts.length === 4) return { kind: "feedback", orderId: a, satisfied: b === "ok" };
   if (kind === "cx" && UUID.test(a ?? "") && (b === "yes" || b === "no") && parts.length === 4) return { kind: "cancel", orderId: a, confirm: b === "yes" };
   if (kind === "promo" && UUID.test(a ?? "") && (b === "yes" || b === "no" || b === "video") && parts.length === 4) return { kind: "promo", recipientId: a, answer: b };
+  if (kind === "pp" && UUID.test(a ?? "") && parts.length === 4 && (b === "t" || b === "m" || b === "l")) {
+    return { kind: "postpone", postponementId: a, choice: b === "t" ? "today" : b === "m" ? "tomorrow" : "later" };
+  }
+  if (kind === "ppd" && UUID.test(a ?? "") && parts.length === 4 && ["0", "1", "2", "3", "7"].includes(b ?? "")) {
+    return { kind: "postpone_day", postponementId: a, days: Number(b) };
+  }
   if (kind === "pr" && UUID.test(a ?? "") && parts.length === 4) {
     const reason = (Object.keys(PROMO_REASON_CODES) as PromoDeclineReason[]).find((r) => PROMO_REASON_CODES[r] === b);
     if (reason) return { kind: "promo_reason", recipientId: a, reason };
@@ -353,7 +377,7 @@ export function customerRoute(raw: string | null | undefined): "bot" | "button" 
   const p = parsePayload(raw);
   if (!p) return null;
   if (p.kind === "say" || p.kind === "area" || p.kind === "loc_nkc") return "bot";
-  if (p.kind === "confirm" || p.kind === "upsell" || p.kind === "area_out" || p.kind === "cancel" || p.kind === "feedback" || p.kind === "promo" || p.kind === "promo_reason") return "button";
+  if (p.kind === "confirm" || p.kind === "upsell" || p.kind === "area_out" || p.kind === "cancel" || p.kind === "feedback" || p.kind === "promo" || p.kind === "promo_reason" || p.kind === "postpone" || p.kind === "postpone_day") return "button";
   return null; // agent payloads from a customer number: ignored by the handler, the bot runs
 }
 

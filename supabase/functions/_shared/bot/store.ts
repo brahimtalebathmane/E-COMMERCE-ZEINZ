@@ -47,6 +47,14 @@ export type BotDb = {
   };
 };
 
+/** 153b: the only RPCs postponeRpc may call. */
+const POSTPONE_RPCS = new Set([
+  "order_customer_postpone",
+  "order_postpone_customer_wrote",
+  "order_postpone_bot_close",
+  "order_postpone_reopen_for_bot",
+]);
+
 /** Long enough for the Messages API to fetch the image, short enough not to linger. */
 export const MEDIA_URL_SECONDS = 600;
 /** Rules, catalog and offers are read at most once per this many ms per isolate (the kill switch is read fresh). */
@@ -307,6 +315,10 @@ export function createBotStore(db: BotDb, now: () => number = Date.now): BotStor
           },
         }
       : {}),
+    async postponeRpc(fn: string, args: Record<string, unknown>) {
+      if (!POSTPONE_RPCS.has(fn)) throw new Error(`postponeRpc: ${fn} not allowed`);
+      return call<Record<string, unknown>>(db, fn, args);
+    },
     async latest(conversationId) {
       const r = await call<BotLatest>(db, "wa_bot_latest", { p_conversation: conversationId });
       return r?.conversation ? r : null;

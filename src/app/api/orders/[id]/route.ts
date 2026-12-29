@@ -20,6 +20,7 @@ const patchBodySchema = z.object({
     "cancelled",
     "requires_human_intervention",
     "internal_return",
+    "closed_incomplete",
   ]),
   /** shipped → internal_return only: is the returned item resellable (default) or damaged? */
   return_disposition: z.enum(["resellable", "damaged"]).optional(),

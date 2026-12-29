@@ -6,6 +6,7 @@ import { handleAgentMessage, notifyAddOnAccepted, notifyLocationUpdated, notifyP
 import { ensureInvoiceTemplates, runInvoiceTick, sendInvoiceManually, type InvoiceDeps } from "./invoice.ts";
 import { createNegotiation } from "./negotiation.ts";
 import { handleOwnerMessage, isOwnerPhone, runReportTick } from "./report.ts";
+import { ensurePostponeTemplates, handlePostponeButton, isPostponePayload, runPostponeTick, sendPostponeManually, type PostponeDeps } from "./postpone.ts";
 import type { WhatsAppProvider } from "../provider/types.ts";
 import type { AutomationRuntime } from "./runtime.ts";
 
@@ -16,6 +17,8 @@ export function extendAutomation(base: AutomationRuntime): Partial<AutomationRun
   };
   const provider = base.customer.provider as Partial<WhatsAppProvider>;
   const invoiceDeps: InvoiceDeps = { ...base.customer, db: base.db, listTemplates: provider.listTemplates?.bind(provider) };
+  // 153b: the one reminder of orders postponed before confirmation.
+  const postponeDeps: PostponeDeps = { ...base.customer, db: base.db, listTemplates: provider.listTemplates?.bind(provider) };
   return {
     engine: {
       ...base.engine,
@@ -33,6 +36,21 @@ export function extendAutomation(base: AutomationRuntime): Partial<AutomationRun
     },
     handlers: {
       ...base.handlers,
+      // 153b: «اليوم» / «غدًا» / «لاحقًا» under the postponed order's reminder, and the day list.
+      button: async (input) =>
+        isPostponePayload(input.payload)
+          ? handlePostponeButton(input, await base.settings(), { ...base.customer, db: base.db })
+          : base.handlers.button(input),
+      postponeSend: async (input) => sendPostponeManually(input, await base.settings(), postponeDeps),
+      postponeTemplate: async (create) => {
+        if (!provider.listTemplates || !provider.createTemplate) return { ok: false, error: "provider cannot manage templates" };
+        const r = await ensurePostponeTemplates(
+          { listTemplates: provider.listTemplates.bind(provider), createTemplate: provider.createTemplate.bind(provider) },
+          base.db,
+          create,
+        );
+        return { ok: true, ...r };
+      },
       agentMessage: async (input) => {
         const settings = await base.settings();
         if (!settings.agents_dispatch_enabled) return "agents_off";
@@ -60,6 +78,8 @@ export function extendAutomation(base: AutomationRuntime): Partial<AutomationRun
       { name: "report", run: (settings) => runReportTick(settings, { ...base.customer, siteUrl: base.siteUrl, db: base.db }) },
       // 118: the invoice and the feedback message of delivered orders.
       { name: "invoice", run: (settings) => runInvoiceTick(settings, invoiceDeps) },
+      // 153b: closes what waited long enough, then the due reminders (claimed once each).
+      { name: "postpone", run: (settings) => runPostponeTick(settings, postponeDeps) },
     ],
   };
 }

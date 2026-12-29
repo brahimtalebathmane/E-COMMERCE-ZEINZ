@@ -492,6 +492,8 @@ const STATUS_AR: Record<string, string> = {
   cancelled: "ملغى",
   requires_human_intervention: "يحتاج متابعة بشرية",
   internal_return: "مرتجع داخلي",
+  customer_postponed: "مؤجل من الزبون",
+  closed_incomplete: "مغلق: لم يكتمل",
 };
 
 const EVENT_AR: Record<string, string> = {
@@ -503,7 +505,73 @@ const EVENT_AR: Record<string, string> = {
   "invoice sent": "أُرسلت الفاتورة",
   "invoice scheduled": "جُدولت الفاتورة",
   "invoice failed": "تعذّر إرسال الفاتورة",
+  // 153b: postponed orders (one reminder only).
+  "customer postponement": "تأجيل من الزبون",
+  "postponement reminder sent": "أُرسل تذكير التأجيل (التذكير الوحيد)",
+  "postponement reminder not sent": "لم يُرسل تذكير التأجيل",
+  "postponement reminder stopped": "أُوقف تذكير التأجيل",
+  "postponement rescheduled": "تغيير موعد التأجيل",
+  "postponement answer": "رد الزبون على التذكير",
+  "postponed order resumed": "راسلنا الزبون: عاد الطلب إلى التأكيد العادي",
+  "postponed order closed": "أُغلق الطلب: لم يكتمل",
+  "order reopened": "أُعيد فتح الطلب",
 };
+
+const POSTPONE_REASON_AR: Record<string, string> = {
+  call_later: "سيتصل لاحقًا",
+  money_not_ready: "المال غير جاهز",
+  traveling: "مسافر",
+  consulting: "يستشير أحدًا",
+  other: "آخر",
+};
+const POSTPONE_WHEN_AR: Record<string, string> = {
+  tonight: "اليوم مساءً",
+  tomorrow: "غدًا",
+  in_3_days: "بعد 3 أيام",
+  exact: "تاريخ ووقت محدد",
+  unset: "لم يحدد",
+};
+const POSTPONE_ANSWER_AR: Record<string, string> = {
+  today: "اليوم",
+  tomorrow: "غدًا",
+  later: "لاحقًا",
+  later_unknown: "لا أعرف بعد",
+};
+const POSTPONE_WHY_AR: Record<string, string> = {
+  no_reply: "لم يرد الزبون على التذكير خلال المهلة",
+  reminder_stopped: "أُوقف التذكير ومرت المهلة",
+  later_no_day: "قال «لاحقًا» دون يوم",
+  later_no_answer: "قال «لاحقًا» ولم يحدد يومًا",
+  template_not_approved: "القالب لم يُعتمد خلال المهلة (لم يُرسل شيء)",
+  staff: "أغلقه موظف",
+  customer_declined: "الزبون لم يعد يريده",
+  customer_wrote: "راسلنا الزبون",
+};
+const AT_LINE = new Intl.DateTimeFormat("ar", { dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Nouakchott" });
+
+/** 153b: the details of a postponement event, in Arabic. */
+function postponeLines(d: Record<string, unknown> | null): string[] {
+  if (!d) return [];
+  const at = (v: unknown) => {
+    const t = typeof v === "string" ? Date.parse(v) : NaN;
+    return Number.isFinite(t) ? AT_LINE.format(new Date(t)) : null;
+  };
+  const out: string[] = [];
+  if (typeof d.reason === "string") out.push(`السبب: ${POSTPONE_REASON_AR[d.reason] ?? d.reason}`);
+  if (typeof d.note === "string" && d.note) out.push(`ملاحظة: ${d.note}`);
+  if (typeof d.due_kind === "string") out.push(`الموعد: ${POSTPONE_WHEN_AR[d.due_kind] ?? d.due_kind}${at(d.due_at) ? ` (${at(d.due_at)})` : ""}`);
+  else if (at(d.due_at)) out.push(`الموعد الجديد: ${at(d.due_at)}`);
+  if (at(d.remind_at)) out.push(`التذكير: ${at(d.remind_at)}`);
+  if (d.source === "bot") out.push("سجّله البوت من كلام الزبون");
+  if (d.source === "customer_later") out.push("الزبون اختار اليوم بعد «لاحقًا»");
+  if (typeof d.channel === "string") out.push(d.channel === "template" ? "عبر القالب المعتمد" : "رسالة عادية بأزرار");
+  if (d.manual === true) out.push("أرسله موظف يدويًا");
+  if (typeof d.answer === "string") out.push(`الجواب: ${POSTPONE_ANSWER_AR[d.answer] ?? d.answer}`);
+  if (typeof d.why === "string") out.push(POSTPONE_WHY_AR[d.why] ?? d.why);
+  if (typeof d.error === "string" && d.error) out.push(d.error);
+  if (d.reminder_sent === true) out.push("التذكير أُرسل من قبل: لن يُرسل تذكير آخر");
+  return out;
+}
 
 function show(field: string, v: unknown): string {
   if (v === null || v === undefined || v === "") return "—";
@@ -568,6 +636,8 @@ export async function loadOrderHistoryAction(orderId: string): Promise<Result<Or
           if (Array.isArray(r.detail?.warnings) && (r.detail!.warnings as string[]).includes("settled_unchanged")) lines.push("الطلب مسوّى: التسوية السابقة لم تتغير.");
         } else if (r.new_status === "customer language changed") {
           lines.push(`${show("customer_language", r.detail?.from)} ← ${show("customer_language", r.detail?.to)}`);
+        } else if (r.new_status.startsWith("postpone") || r.new_status === "customer postponement" || r.new_status === "order reopened") {
+          lines.push(...postponeLines(r.detail));
         } else if (typeof r.detail?.error === "string") {
           lines.push(r.detail.error as string);
         }

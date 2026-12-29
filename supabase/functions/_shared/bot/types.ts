@@ -253,6 +253,11 @@ export interface BotStore {
   failedSends?(sinceIso: string): Promise<Array<{ conversationId: string; failedAt: string; firstFailedAt: string; failures: number; error: string | null }>>;
   /** The chat's order recorded since; waiting = pending and its summary was never sent. */
   unconfirmedOrder?(conversationId: string, sinceIso: string): Promise<{ id: string; waiting: boolean } | null>;
+  /**
+   * 153b: the postponed-orders RPCs the bot uses (order_customer_postpone,
+   * order_postpone_customer_wrote, order_postpone_bot_close, order_postpone_reopen_for_bot).
+   */
+  postponeRpc?(fn: string, args: Record<string, unknown>): Promise<Record<string, unknown> | null>;
   /** The latest live runs with one of these outcomes, newest first (the "model down" alert). */
   recentModelRuns?(limit: number, outcomes: string[]): Promise<Array<{ outcome: string; error: string | null }>>;
 }

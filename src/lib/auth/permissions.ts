@@ -48,6 +48,8 @@ export const ROUTE_PERMISSIONS: Record<string, PermissionKey | PermissionKey[] |
   "/admin/orders": PERMISSIONS.view_orders,
   // Strategy 2026-12-28: the team task list, same data and permission as «تقرير اليوم».
   "/admin/tasks": PERMISSIONS.view_orders,
+  // 153b: «المؤجلات» (actions need confirm_orders, checked in the actions).
+  "/admin/postponed": PERMISSIONS.view_orders,
   "/admin/analytics": PERMISSIONS.view_analytics,
   "/admin/meta": PERMISSIONS.view_meta_monitoring,
   // 149: order staff see the page for «ضغط اطلب ولم يكمل» only (campaign actions still need marketing_messages).

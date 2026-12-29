@@ -35,7 +35,7 @@ import { addUsage, callCostUsd, emptyUsage, readUsage, type UsageCounts } from "
 import { buildFacts, buildHistory, buildSystem, detectLanguage, imagesToShow, isNight, withHistoryBreakpoint, type FactsExtras } from "./prompt.ts";
 import { cleanReply, replyProblem } from "./reply-check.ts";
 import { adProductId, isProductNameOnly, normalizeForMatch, productMentioned, productMessageNames } from "./rules-text.ts";
-import { CANCEL_TOOL, TOOLS, ToolRunner, VIDEO_TOOL, type ToolEffects } from "./tools.ts";
+import { CANCEL_TOOL, CLOSE_POSTPONED_TOOL, POSTPONE_TOOL, SUMMARY_TOOL, TOOLS, ToolRunner, VIDEO_TOOL, type ToolEffects } from "./tools.ts";
 import {
   conversationQuantity,
   createLocationOrder,
@@ -916,6 +916,23 @@ async function lockedRun(
     return { outcome: sent.error ? "failed" : "voice_note", runId, reply: text };
   }
 
+  // 153b: the customer wrote again after postponing an order that was not confirmed: the same
+  // order resumes the normal confirmation flow (pending, no reminder until the summary goes again).
+  const postponeRpc = deps.store.postponeRpc?.bind(deps.store) ?? null;
+  const postponeNotes: string[] = [];
+  if (postponeRpc && !input.resendFailed && newest?.sent_at && (ctx.orders ?? []).some((o) => o.status === "customer_postponed")) {
+    const r = await postponeRpc("order_postpone_customer_wrote", { p_conversation: convId, p_message_at: newest.sent_at }).catch((e) => {
+      deps.log("bot: postponed order not resumed", { conversationId: convId, error: errorText(e) });
+      return null;
+    });
+    if (r?.resumed === true && typeof r.order_id === "string") {
+      for (const o of ctx.orders ?? []) if (o.id === r.order_id) o.status = "pending";
+      postponeNotes.push(
+        `The customer had postponed their order ${String(r.order_id).slice(0, 8).toUpperCase()} (reason: ${String(r.reason ?? "other")})${r.later_asked === true ? "; we asked them which day suits them" : ""}. They wrote again, so it is open again (pending, not confirmed). Answer what they wrote, briefly. If they want it delivered now (or name today/tomorrow): call send_order_summary. If they give another day or postpone again: call postpone_order with that day. If they no longer want it: call close_postponed_order. Never create a new order for it and never insist.`,
+      );
+    }
+  }
+
   // Automation switches (all off when unreadable); new behaviour only where test mode allows this number.
   const auto = deps.automation ? await deps.automation.settings().catch(() => AUTOMATION_OFF) : AUTOMATION_OFF;
   const autoHere = mayAutoSend(auto, conv.wa_id);
@@ -1055,6 +1072,19 @@ async function lockedRun(
   const history = withHistoryBreakpoint(buildHistory(ctx.messages, imageUrls));
   const extras = factsExtras(ctx, sentCount, conversationProduct(conv, ctx.rules, ctx.products));
   extras.automationNotes = automationNotes(auto, autoHere, negotiation !== null, cancelHooks !== null, videoHooks !== null);
+  // 153b: postponing an order not confirmed yet (one reminder by the shop, never a call).
+  const postponeTarget = () =>
+    [...(ctx.orders ?? [])]
+      .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
+      .find((o) => o.status === "pending" || o.status === "customer_postponed" || o.status === "requires_human_intervention") ?? null;
+  const postponeHere = postponeRpc !== null && autoHere;
+  if (postponeHere) {
+    extras.automationNotes.push(
+      "A customer whose order is NOT confirmed yet and who says they will call or write later, the money is not ready, they are travelling or they want to ask someone first: call postpone_order (with the day/time if they said one), then reply with one short friendly line (no pressure, no promise of a call). An order marked closed_incomplete is not cancelled: if the customer wants it again, create_order brings back the same order.",
+      ...postponeNotes,
+    );
+  }
+  let summaryFor: string | null = null;
   if (keptForModel) {
     extras.automationNotes.push(
       `The customer already sent their delivery location (Nouakchott${keptForModel.name ? `, ${keptForModel.name}` : ""}); the shop keeps it for the order. Never ask for their area, district, city or location again, nor «Nouakchott or the interior?». Once the product is known, call create_order with area «${NOUAKCHOTT_AREA}» (the location is added to the order and the summary by the shop).`,
@@ -1066,7 +1096,7 @@ async function lockedRun(
   /** send_payment_number: the number (copy button) goes right after the reply. */
   let paymentAsked = false;
   const transportCompanies = deps.store.transportCompanies?.bind(deps.store) ?? null;
-  const tools = new ToolRunner({
+  const tools: ToolRunner = new ToolRunner({
     dryRun: false,
     conversation: conv,
     products: ctx.products,
@@ -1085,6 +1115,13 @@ async function lockedRun(
     addOnAccepted: deps.automation?.addOnAccepted,
     // add_to_order: one request key per customer message and product (a retried run adds nothing twice).
     requestKeyBase: newest.id,
+    // 153b: a closed («مغلق: لم يكتمل») or postponed order of this chat comes back instead of a duplicate.
+    reopenOrder: postponeRpc
+      ? async (productIds: string[]) => {
+          const r = await postponeRpc("order_postpone_reopen_for_bot", { p_conversation: convId, p_products: productIds });
+          return r?.ok === true && typeof r.order_id === "string" ? r.order_id : null;
+        }
+      : undefined,
     extraTool: negotiation ? { name: negotiation.tool.name, run: (input) => negotiation.run(convId, conv.area ?? null, input) } : null,
     extraTools: [
       {
@@ -1133,6 +1170,68 @@ async function lockedRun(
             },
           ]
         : []),
+      ...(postponeHere && postponeRpc
+        ? [
+            {
+              name: POSTPONE_TOOL.name,
+              run: async (input: Record<string, unknown>) => {
+                const target = tools.effects.orderId && tools.effects.orderId !== "TEST" ? { id: tools.effects.orderId, status: "pending" } : postponeTarget();
+                if (!target) return { ok: false, result: "No open order that is not confirmed yet in this chat: nothing to postpone. Just answer the customer." };
+                const reason = typeof input.reason === "string" ? input.reason : "other";
+                const when = typeof input.when === "string" ? input.when : "unset";
+                let at: string | null = null;
+                if (when === "exact") {
+                  const m = typeof input.at === "string" ? input.at.trim().match(/^(\d{4}-\d{2}-\d{2})(?:[ T](\d{1,2}):(\d{2}))?/) : null;
+                  if (!m) return { ok: false, result: "with when=exact give at as YYYY-MM-DD HH:MM (Nouakchott time), or use another when." };
+                  // Nouakchott is UTC+0 all year.
+                  at = `${m[1]}T${String(m[2] ?? "10").padStart(2, "0")}:${m[3] ?? "00"}:00Z`;
+                }
+                const r = await postponeRpc("order_customer_postpone", {
+                  p_order: target.id,
+                  p_reason: reason,
+                  p_due_kind: when,
+                  p_due_at: at,
+                  p_note: typeof input.note === "string" ? input.note.slice(0, 300) : null,
+                  p_source: "bot",
+                  p_user: null,
+                }).catch((e): Record<string, unknown> => ({ ok: false, error: errorText(e) }));
+                if (r?.ok !== true) {
+                  const err = String(r?.error ?? "failed");
+                  if (err === "past" || err === "too_far") return { ok: false, result: "That time is in the past or more than 60 days away: ask nothing, use when=unset." };
+                  if (err === "not_open") return { ok: false, result: "This order is already confirmed (the delivery agent arranges the time with the customer) or closed: do not postpone it. Just answer." };
+                  return { ok: false, result: "The postponement could not be recorded. Answer the customer kindly; the team will follow up." };
+                }
+                for (const o of ctx.orders ?? []) if (o.id === target.id) o.status = "customer_postponed";
+                tools.effects.sideEffects = true;
+                return {
+                  ok: true,
+                  result: `Postponed. The shop will send them one short reminder around ${String(r.remind_at ?? "").slice(0, 16).replace("T", " ")} (Nouakchott time); nothing else is sent. Reply with one short friendly line (e.g. no problem, we keep your order and will remind you), no question, no pressure, no promise of a call.`,
+                };
+              },
+            },
+            {
+              name: CLOSE_POSTPONED_TOOL.name,
+              run: async () => {
+                const r = await postponeRpc("order_postpone_bot_close", { p_conversation: convId }).catch((e): Record<string, unknown> => ({ ok: false, error: errorText(e) }));
+                if (r?.ok !== true) return { ok: false, result: "No postponed order to close in this chat. Just answer the customer." };
+                for (const o of ctx.orders ?? []) if (o.id === r.order_id) o.status = "closed_incomplete";
+                tools.effects.sideEffects = true;
+                return { ok: true, result: "Closed (not completed, not a cancellation). Reply with one short polite line; they can write to us any time." };
+              },
+            },
+            {
+              name: SUMMARY_TOOL.name,
+              run: async () => {
+                const o = [...(ctx.orders ?? [])]
+                  .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
+                  .find((x) => x.status === "pending");
+                if (!o) return { ok: false, result: "No pending order in this chat. If they want to order, follow the shop rules (create_order)." };
+                summaryFor = o.id;
+                return { ok: true, result: "The shop sends the order summary with the confirmation button right after your reply. Keep your reply to one short line." };
+              },
+            },
+          ]
+        : []),
       ...(cancelHooks
       ? [
           {
@@ -1168,7 +1267,7 @@ async function lockedRun(
       settings,
       system: buildSystem(negotiation ? negotiation.rulesPatch(rules, auto) : rules, ctx.products),
       messages,
-      tools: [...TOOLS, PAYMENT_TOOL, ...(negotiation ? [negotiation.tool] : []), ...(cancelHooks ? [CANCEL_TOOL] : []), ...(videoHooks ? [VIDEO_TOOL] : []), ...(transportCompanies ? [TRANSPORT_TOOL] : [])],
+      tools: [...TOOLS, PAYMENT_TOOL, ...(negotiation ? [negotiation.tool] : []), ...(cancelHooks ? [CANCEL_TOOL] : []), ...(videoHooks ? [VIDEO_TOOL] : []), ...(transportCompanies ? [TRANSPORT_TOOL] : []), ...(postponeHere ? [POSTPONE_TOOL, CLOSE_POSTPONED_TOOL, SUMMARY_TOOL] : [])],
     },
     tools,
     { ...deps, model },
@@ -1187,11 +1286,14 @@ async function lockedRun(
   if (firstContact) await addForgottenPhoto(tools, result.reply, ctx.rules, ctx.products);
   // 140: products added to an open order (not the one created in this reply, whose first summary covers them).
   const updatedOrder = !fx.orderId && fx.itemsAdded ? fx.itemsAdded.orderId : null;
+  // 153b: a reopened order, or a resumed one the customer wants now: its summary with «تأكيد الطلب».
+  const againOrder: string | null = fx.orderId ? null : (fx.reopenedOrderId ?? summaryFor);
   const summaryHooks = auto.confirm_buttons_enabled && autoHere && deps.automation ? deps.automation : null;
   /** The shop's summary of the order this reply created or changed (null: none to send). */
   const shopSummary = (fallbackText?: string) => {
     if (!summaryHooks) return null;
     if (fx.orderId) return summaryHooks.confirmOrder(fx.orderId, fallbackText);
+    if (againOrder) return summaryHooks.confirmOrder(againOrder, fallbackText);
     if (updatedOrder && summaryHooks.orderUpdated) return summaryHooks.orderUpdated(updatedOrder, fallbackText);
     return null;
   };
@@ -1312,7 +1414,7 @@ async function lockedRun(
   }
 
   let sent: { messageIds: string[]; error: string | null };
-  if (summaryHooks && (fx.orderId || (updatedOrder && summaryHooks.orderUpdated))) {
+  if (summaryHooks && (fx.orderId || againOrder || (updatedOrder && summaryHooks.orderUpdated))) {
     // Automation A: the order summary with "تأكيد الطلب ✅" / "تعديل الطلب" replaces the bot's
     // confirmation text (which goes instead if the buttons cannot be sent). 140: after add_to_order,
     // the updated summary (a confirmed order: without the buttons).
@@ -1550,6 +1652,9 @@ const STATUS_FACT: Record<string, string> = {
   shipped: " (delivered)",
   cancelled: " (cancelled)",
   internal_return: " (returned)",
+  // 153b
+  customer_postponed: " (postponed by the customer, not confirmed: one reminder will go, never insist)",
+  closed_incomplete: " (closed as not completed, not cancelled: create_order brings it back if they want it)",
 };
 
 /** Facts for the model: how many messages we sent, which photos, which orders. */

@@ -465,9 +465,20 @@ async function customerCancel(
     deps.app
       .notifyHandoff({ conversationId: input.conversationId, customerName: null, reason, kind: "notice" })
       .catch((e) => deps.log("automation: cancel push failed", { orderId, error: e instanceof Error ? e.message : String(e) }));
-  if (o.status === "cancelled") {
+  if (o.status === "cancelled" || o.status === "closed_incomplete") {
     await reply(x.cancelAlready, "cancel_answer");
     return "cancel_already";
+  }
+  // 153b: an order the customer had postponed (never confirmed): closed «مغلق: لم يكتمل», no CancelledLead.
+  if (o.status === "customer_postponed") {
+    if (!confirm) {
+      await reply(withInteriorNotice(x.cancelKept, o, lang), "cancel_answer");
+      return "cancel_kept";
+    }
+    if (await deps.store.closePostponed?.(input.conversationId).catch(() => false)) {
+      await reply(x.cancelDone, "cancel_answer");
+      return "cancelled";
+    }
   }
   if (o.status === "shipped") {
     await reply(x.cancelDelivered, "cancel_answer");

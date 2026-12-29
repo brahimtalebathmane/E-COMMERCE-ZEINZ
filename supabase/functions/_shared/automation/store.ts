@@ -179,6 +179,8 @@ export interface AutomationStore {
   noteSave?(agentId: string, orderId: string, note: string): Promise<boolean>;
   markCancelSource?(orderId: string, source: "customer" | "agent", note?: string | null): Promise<void>;
   afterCustomerCancel?(orderId: string): Promise<{ ok: boolean; agent_id: string | null; delivery_state: string | null }>;
+  /** 153b: the customer cancels an order they had postponed: closed «مغلق: لم يكتمل» (no CancelledLead). */
+  closePostponed?(conversationId: string): Promise<boolean>;
   customerOrder?(conversationId: string): Promise<CustomerOrder | null>;
   /** 106: the product's usage video for a chat / an order (null: none, or before 106). */
   usageVideo?(productId: string, conversationId: string): Promise<UsageVideo | null>;
@@ -365,6 +367,10 @@ export function createAutomationStore(db: AutomationDb): AutomationStore {
     },
     async markCancelSource(orderId, source, note = null) {
       await call(db, "automation_mark_cancel_source", { p_order: orderId, p_source: source, p_note: note });
+    },
+    async closePostponed(conversationId) {
+      const r = await call<{ ok?: boolean }>(db, "order_postpone_bot_close", { p_conversation: conversationId });
+      return r?.ok === true;
     },
     async afterCustomerCancel(orderId) {
       const r = await call<{ ok: boolean; agent_id: string | null; delivery_state: string | null }>(db, "automation_after_customer_cancel", { p_order: orderId });

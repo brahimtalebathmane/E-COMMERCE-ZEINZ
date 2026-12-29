@@ -61,6 +61,10 @@ export function orderStatusHue(status: OrderStatus): StatusHue {
       return "red";
     case "internal_return":
       return "violet";
+    case "customer_postponed":
+      return "amber";
+    case "closed_incomplete":
+      return "slate";
     default:
       return "neutral";
   }

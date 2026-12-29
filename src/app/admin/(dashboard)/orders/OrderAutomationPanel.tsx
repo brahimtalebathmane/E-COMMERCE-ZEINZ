@@ -15,6 +15,8 @@ import { canResendToAgents, ResendToAgentsButton } from "./ResendToAgentsButton"
 import { useAdminAccess } from "@/components/admin/AdminPermissionsContext";
 import { canEditOrderDetails } from "@/lib/auth/permissions";
 import { DELIVERY_LANGUAGES, LANGUAGE_LABEL, type DeliveryLanguage } from "@/lib/automation/logic";
+import { OrderPostponePanel } from "../postponed/PostponeControls";
+import { tomorrowPicker } from "@/lib/orders/postponed";
 
 /** 109: the customer's language as a small badge (FR stands out: fewer agents speak it). */
 export function CustomerLanguageBadge({ language }: { language: DeliveryLanguage }) {
@@ -61,7 +63,9 @@ const SOURCE_LABEL: Record<string, string> = { admin: "موظف", agent: "مند
 
 const CANCEL_SOURCE_LABEL: Record<string, string> = { customer: "الزبون عبر واتساب", agent: "المندوب" };
 
-const OPEN_STATUSES = ["pending", "confirmed", "requires_human_intervention"];
+// 153b: before confirmation the customer's postponement (reason + one reminder) is OrderPostponePanel;
+// this date picker stays for a confirmed order (the agent's postponement, default tomorrow 09:00).
+const OPEN_STATUSES = ["confirmed"];
 
 /**
  * Final sale price (B, always on), interior wallet payment (D), and the
@@ -72,6 +76,7 @@ export function OrderAutomationPanel({
   onPriceSaved,
   onResent,
   onLanguageChanged,
+  onStatusChanged,
 }: {
   orderId: string;
   onPriceSaved: (total: number) => void;
@@ -79,13 +84,15 @@ export function OrderAutomationPanel({
   onResent?: () => void;
   /** 109: the staff member changed the customer's language. */
   onLanguageChanged?: (language: DeliveryLanguage) => void;
+  /** 153b: postponed / closed / reopened from the panel. */
+  onStatusChanged?: (status: string) => void;
 }) {
   const mayEdit = canEditOrderDetails(useAdminAccess());
   const [info, setInfo] = useState<OrderAutomationInfo | null>(null);
   const [draft, setDraft] = useState("");
   const [account, setAccount] = useState("");
   const [busy, setBusy] = useState(false);
-  const [when, setWhen] = useState("");
+  const [when, setWhen] = useState(() => tomorrowPicker(9));
 
   useEffect(() => {
     let live = true;
@@ -166,7 +173,7 @@ export function OrderAutomationPanel({
       return;
     }
     toast.success("تم التأجيل، سيصلك تنبيه في موعده.");
-    setWhen("");
+    setWhen(tomorrowPicker(9));
     const again = await loadOrderAutomationAction(orderId);
     if (again.ok) setInfo(again.data);
   }
@@ -309,6 +316,16 @@ export function OrderAutomationPanel({
         </div>
       ) : null}
 
+      <OrderPostponePanel
+        orderId={orderId}
+        status={info.status}
+        mayEdit={mayEdit}
+        onStatusChanged={(status) => {
+          setInfo({ ...info, status });
+          onStatusChanged?.(status);
+        }}
+      />
+
       {OPEN_STATUSES.includes(info.status) ? (
         <div className="border-t border-line pt-3">
           <label className="text-[11px] font-semibold uppercase tracking-wide text-muted">تأجيل الطلب</label>
@@ -328,7 +345,7 @@ export function OrderAutomationPanel({
               تأجيل
             </button>
           </div>
-          <p className="mt-1 text-xs text-muted">بتوقيت نواكشوط. يصلك تنبيه «حان موعد الطلب المؤجل» مرة واحدة في موعده.</p>
+          <p className="mt-1 text-xs text-muted">بتوقيت نواكشوط (مقترح: غدًا 09:00 إن لم يحدد الزبون موعدًا). يصلك والمندوبَ تنبيه «حان موعد الطلب المؤجل» مرة واحدة في موعده، ولا يُرسل للزبون شيء.</p>
         </div>
       ) : null}
     </div>

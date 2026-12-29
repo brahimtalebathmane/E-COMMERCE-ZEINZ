@@ -75,6 +75,10 @@ export type AutomationHandlers = {
   invoiceSend?: (input: { orderId: string; userId: string | null }) => Promise<Record<string, unknown>>;
   /** 118: the invoice templates' status; create submits the missing languages. */
   invoiceTemplate?: (create: boolean) => Promise<Record<string, unknown>>;
+  /** 153b: the postponed order's one reminder, sent now from the panel (it IS the one reminder). */
+  postponeSend?: (input: { postponementId: string; userId: string | null }) => Promise<Record<string, unknown>>;
+  /** 153b: zeinz_postponed_reminder's status; create submits the missing languages. */
+  postponeTemplate?: (create: boolean) => Promise<Record<string, unknown>>;
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -269,6 +273,30 @@ export async function handleBotRequest(req: Request, deps: BotHandlerDeps): Prom
     try {
       const r = await deps.automation.invoiceTemplate(body.create === true);
       bot.log("invoice: template", { create: body.create === true, ...r });
+      return json(200, r);
+    } catch (e) {
+      return json(502, { error: e instanceof Error ? e.message : String(e) });
+    }
+  }
+
+  if (body.action === "postpone_send") {
+    const postponementId = typeof body.postponement_id === "string" ? body.postponement_id : "";
+    if (!UUID.test(postponementId)) return json(400, { error: "postponement_id required" });
+    const userId = typeof body.user_id === "string" && UUID.test(body.user_id) ? body.user_id : null;
+    if (!deps.automation?.postponeSend) return json(503, { error: "not configured" });
+    try {
+      return json(200, await deps.automation.postponeSend({ postponementId, userId }));
+    } catch (e) {
+      bot.log("postpone: manual send failed", { postponementId, error: e instanceof Error ? e.message : String(e) });
+      return json(500, { error: "postpone send failed" });
+    }
+  }
+
+  if (body.action === "postpone_template") {
+    if (!deps.automation?.postponeTemplate) return json(503, { error: "not configured" });
+    try {
+      const r = await deps.automation.postponeTemplate(body.create === true);
+      bot.log("postpone: template", { create: body.create === true, ...r });
       return json(200, r);
     } catch (e) {
       return json(502, { error: e instanceof Error ? e.message : String(e) });

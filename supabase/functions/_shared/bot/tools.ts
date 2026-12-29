@@ -186,6 +186,8 @@ export type ToolEffects = {
   area: string | null;
   /** A tool changed something outside the conversation text (order, handoff). */
   sideEffects: boolean;
+  /** 153b: create_order brought back this chat's closed / postponed order (its summary goes again). */
+  reopenedOrderId: string | null;
 };
 
 export type ToolContext = {
@@ -216,6 +218,8 @@ export type ToolContext = {
   addOnAccepted?: (orderId: string) => Promise<string>;
   /** add_to_order's idempotency: the same run (or its retry) adds a product once. The newest customer message id. */
   requestKeyBase?: string;
+  /** 153b: a closed («مغلق: لم يكتمل») or postponed order of this chat with one of these products, reopened; null = none. */
+  reopenOrder?: (productIds: string[]) => Promise<string | null>;
 };
 
 /** Section 5 (customer_cancel_enabled): the customer wants to cancel an order not yet delivered. */
@@ -224,6 +228,50 @@ export const CANCEL_TOOL: Anthropic.Tool = {
   description:
     "The customer clearly asks to cancel their order (not delivered yet). The shop then sends the customer a question with two buttons «نعم، ألغِ طلبي» / «لا، أريده»; the cancellation happens only on their tap. Do not cancel or promise anything yourself.",
   input_schema: { type: "object", properties: { reason: { type: "string", description: "The customer's reason in a few words, if they gave one." } } },
+};
+
+/**
+ * 153b: the customer postpones an order not confirmed yet («سأتصل لاحقًا»,
+ * «المال غير جاهز»…). The shop sends ONE reminder later, nothing more.
+ */
+export const POSTPONE_TOOL: Anthropic.Tool = {
+  name: "postpone_order",
+  description:
+    "The customer clearly postpones their order that is NOT confirmed yet: they will call or write later, the money is not ready, they are travelling, they want to ask someone first. Records the postponement; the shop sends them ONE reminder at the time they said (or about a day later). Never use it for a confirmed order, never insist, never promise a phone call.",
+  input_schema: {
+    type: "object",
+    properties: {
+      reason: {
+        type: "string",
+        enum: ["call_later", "money_not_ready", "traveling", "consulting", "other"],
+        description: "call_later = will call / write later; money_not_ready; traveling; consulting = asks someone first; other.",
+      },
+      when: {
+        type: "string",
+        enum: ["tonight", "tomorrow", "in_3_days", "exact", "unset"],
+        description: "When the customer said they will be ready. unset when they gave no time.",
+      },
+      at: { type: "string", description: "Only with when=exact: the day and time in Nouakchott, YYYY-MM-DD HH:MM (no time said: 10:00)." },
+      note: { type: "string", description: "The customer's words about it, in a few words." },
+    },
+    required: ["reason", "when"],
+  },
+};
+
+/** 153b: the customer no longer wants the order they had postponed. */
+export const CLOSE_POSTPONED_TOOL: Anthropic.Tool = {
+  name: "close_postponed_order",
+  description:
+    "The customer clearly says they no longer want the order they had postponed. Closes it as «not completed» (not a cancellation). Reply with one short polite line.",
+  input_schema: { type: "object", properties: { reason: { type: "string", description: "Their reason in a few words, if they gave one." } } },
+};
+
+/** 153b: the order postponed earlier is wanted now: the shop sends its summary with the confirm button. */
+export const SUMMARY_TOOL: Anthropic.Tool = {
+  name: "send_order_summary",
+  description:
+    "The customer of an order that was postponed (now pending again) wants it delivered now: the shop sends the order summary with the «تأكيد الطلب» button right after your reply. Keep your reply to one short line. Never create a new order for it.",
+  input_schema: { type: "object", properties: {} },
 };
 
 /** Section 12 (usage_video_enabled): the product's usage video, on request. */
@@ -265,6 +313,7 @@ export class ToolRunner {
     optedOut: false,
     area: null,
     sideEffects: false,
+    reopenedOrderId: null,
   };
   readonly calls: ToolCallRecord[] = [];
   /** Work that must finish before the run ends but not before the reply. */
@@ -406,6 +455,24 @@ export class ToolRunner {
     if (typeof items === "string") return { ok: false, result: items };
     const area = cleanText(input.area, 200);
     if (!area || area.length < 2) return { ok: false, result: "Give the area as the customer wrote it." };
+    // 153b: the same order comes back (closed «مغلق: لم يكتمل», or still postponed), never a duplicate.
+    if (!this.ctx.dryRun && this.ctx.reopenOrder) {
+      const reopened = await this.ctx.reopenOrder(items.map((i) => i.product.id)).catch(() => null);
+      if (reopened) {
+        this.effects.reopenedOrderId = reopened;
+        this.effects.sideEffects = true;
+        for (const o of this.ctx.orders ?? []) if (o.id === reopened) o.status = "pending";
+        return {
+          ok: true,
+          result: JSON.stringify({
+            reopened: true,
+            order_ref: reopened.slice(0, 8).toUpperCase(),
+            instruction:
+              "This customer's earlier order (postponed or closed as not completed) is open again: no new order was created. The shop sends its summary with the confirmation button right after your reply. Keep your reply to one short line. If they asked for other products too, call add_to_order for them.",
+          }),
+        };
+      }
+    }
     if (items.every((i) => this.recentlyOrdered(i.product.id))) return { ok: false, result: ALREADY_ORDERED };
     const open = this.openOrder();
     if (open) return { ok: false, result: openOrderHint(open) };

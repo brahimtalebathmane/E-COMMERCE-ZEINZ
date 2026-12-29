@@ -21,7 +21,13 @@ const ALL_STATUSES: OrderStatus[] = [
   "cancelled",
   "requires_human_intervention",
   "internal_return",
+  // 153: «مؤجل من الزبون» is shown, never picked here (postponing goes through «تأجيل»: reason + time).
+  "customer_postponed",
+  "closed_incomplete",
 ];
+
+/** Shown when it is the order's status, never offered as a choice. */
+const DISPLAY_ONLY: OrderStatus[] = ["customer_postponed"];
 
 export function OrderRowActions({ orderId, status }: Props) {
   const access = useAdminAccess();
@@ -32,7 +38,7 @@ export function OrderRowActions({ orderId, status }: Props) {
   const saveLockRef = useRef(false);
 
   const allowedStatuses = useMemo(() => {
-    return ALL_STATUSES.filter((next) => canChangeOrderStatus(access, next));
+    return ALL_STATUSES.filter((next) => !DISPLAY_ONLY.includes(next) && canChangeOrderStatus(access, next));
   }, [access]);
 
   const canEdit = allowedStatuses.length > 0;
@@ -84,7 +90,7 @@ export function OrderRowActions({ orderId, status }: Props) {
         {ALL_STATUSES.map((value) => {
           const allowed =
             value === status ||
-            canChangeOrderStatus(access, value);
+            (!DISPLAY_ONLY.includes(value) && canChangeOrderStatus(access, value));
           if (!allowed && value !== status) return null;
           return (
             <option key={value} value={value} disabled={!allowed}>

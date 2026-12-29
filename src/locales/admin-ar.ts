@@ -16,6 +16,7 @@ export const adminAr = {
     treasury: "الخزينة",
     whatsapp: "محادثات واتساب",
     tasks: "المهام",
+    postponed: "المؤجلات",
   },
   shell: {
     brandTagline: "لوحة التحكم",
@@ -489,6 +490,8 @@ export const adminAr = {
     cancelled: "ملغى",
     requires_human_intervention: "يحتاج متابعة بشرية",
     internal_return: "مرتجع داخلي",
+    customer_postponed: "مؤجل من الزبون",
+    closed_incomplete: "مغلق: لم يكتمل",
   },
   analytics: {
     title: "تحليلات الأرباح",

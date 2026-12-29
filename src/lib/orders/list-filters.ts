@@ -16,6 +16,8 @@ export const FILTER_STATUSES: OrderStatus[] = [
   "cancelled",
   "internal_return",
   "requires_human_intervention",
+  "customer_postponed",
+  "closed_incomplete",
 ];
 
 export const OLDER_THAN_PRESETS = [7, 30, 60] as const;
