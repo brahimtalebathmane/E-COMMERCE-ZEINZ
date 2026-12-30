@@ -19,6 +19,10 @@ export function extendAutomation(base: AutomationRuntime): Partial<AutomationRun
   const invoiceDeps: InvoiceDeps = { ...base.customer, db: base.db, listTemplates: provider.listTemplates?.bind(provider) };
   // 153b: the one reminder of orders postponed before confirmation.
   const postponeDeps: PostponeDeps = { ...base.customer, db: base.db, listTemplates: provider.listTemplates?.bind(provider) };
+  // Kept now: the runtime replaces base.handlers with the object returned here, so
+  // reading base.handlers.button at tap time would call this wrapper itself (endless
+  // recursion: every customer button failed with "Maximum call stack size exceeded").
+  const customerButton = base.handlers.button;
   return {
     engine: {
       ...base.engine,
@@ -40,7 +44,7 @@ export function extendAutomation(base: AutomationRuntime): Partial<AutomationRun
       button: async (input) =>
         isPostponePayload(input.payload)
           ? handlePostponeButton(input, await base.settings(), { ...base.customer, db: base.db })
-          : base.handlers.button(input),
+          : customerButton(input),
       postponeSend: async (input) => sendPostponeManually(input, await base.settings(), postponeDeps),
       postponeTemplate: async (create) => {
         if (!provider.listTemplates || !provider.createTemplate) return { ok: false, error: "provider cannot manage templates" };
