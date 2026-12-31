@@ -6,6 +6,7 @@ import { AdminCard, AdminPageHeader } from "@/components/admin/ui";
 import type { AgentRow } from "@/lib/automation/agents";
 import { WhatsAppTabs } from "../WhatsAppTabs";
 import { AgentsEditor } from "./AgentsEditor";
+import { ZonesEditor, type ZoneRow } from "./ZonesEditor";
 import { DELIVERY_STATE_LABEL } from "../../orders/OrderAutomationPanel";
 import { enforceAdminRoute } from "@/lib/auth/route-guard";
 import { CANCEL_PERIODS, parseCancelPeriod, type AgentCancelStats } from "@/lib/automation/cancel-rate";
@@ -52,7 +53,7 @@ export default async function AgentsPage({ searchParams }: { searchParams: Promi
   else if (filter === "postponed" || filter === "no_answer") board = board.eq("delivery_state", filter);
   else board = board.in("delivery_state", ["offered", "accepted", "no_answer", "postponed"]);
 
-  const [agentsRes, boardRes, statsRes] = await Promise.all([
+  const [agentsRes, boardRes, statsRes, zonesRes, zoneCountsRes, unmatchedRes] = await Promise.all([
     supabase
       .from("treasury_parties")
       .select("id, name, phone, whatsapp_phone, default_delivery_fee, is_available, available_since, dispatch_enabled, is_active, is_default_delivery_agent, delivery_languages")
@@ -60,7 +61,19 @@ export default async function AgentsPage({ searchParams }: { searchParams: Promi
       .order("name"),
     board,
     supabase.rpc("delivery_agent_cancel_stats", { p_period: period }),
+    // 154: delivery zones (one agent per zone), orders per zone and the areas matching no zone.
+    supabase.from("delivery_zones").select("id, name, aliases, kind, agent_id, sort").order("sort").order("name"),
+    supabase.rpc("delivery_zones_counts", { p_days: 30 }),
+    supabase.rpc("delivery_zones_unmatched", { p_days: 30 }),
   ]);
+  const zoneCounts: Record<string, number> = {};
+  for (const c of (zoneCountsRes.data ?? []) as Array<{ zone_id: string; orders: number }>) zoneCounts[c.zone_id] = Number(c.orders);
+  const zones: ZoneRow[] = ((zonesRes.data ?? []) as Array<Omit<ZoneRow, "orders">>).map((z) => ({
+    ...z,
+    aliases: z.aliases ?? [],
+    orders: zoneCounts[z.id] ?? 0,
+  }));
+  const unmatched = ((unmatchedRes.data ?? []) as Array<{ area: string; orders: number }>).map((u) => ({ area: u.area, orders: Number(u.orders) }));
   const statsByAgent: Record<string, AgentCancelStats> = {};
   for (const s of (statsRes.data ?? []) as AgentCancelStats[]) statsByAgent[s.agent_id] = s;
   const linkFor = (params: { f?: string; period?: string }) => {
@@ -103,6 +116,12 @@ export default async function AgentsPage({ searchParams }: { searchParams: Promi
           </div>
           <AgentsEditor
             stats={statsRes.error ? null : statsByAgent} agents={agents.map((a) => ({ ...a, default_delivery_fee: a.default_delivery_fee === null ? null : Number(a.default_delivery_fee) }))}
+          />
+          <ZonesEditor
+            zones={zones}
+            agents={agents.filter((a) => a.is_active).map((a) => ({ id: a.id, name: a.name, is_active: a.is_active, dispatch_enabled: a.dispatch_enabled }))}
+            unmatched={unmatched}
+            error={zonesRes.error?.message ?? null}
           />
         </>
       )}

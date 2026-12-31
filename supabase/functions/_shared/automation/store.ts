@@ -22,6 +22,9 @@ export type Agent = {
   delivery_languages?: string[];
 };
 
+/** 154: the delivery zone of an order and the agent on it (agent null: nobody on the zone). */
+export type ZoneAgent = { zone_id: string; zone_name: string; agent_id: string | null; agent: Agent | null };
+
 export type AgentSession = { order_id: string; kind: "amount" | "date"; failures: number } | null;
 
 export type DispatchDue = {
@@ -197,6 +200,12 @@ export interface AutomationStore {
   reofferCandidates?(agentId: string, limit: number): Promise<string[]>;
   /** 109: the same, only orders whose customer_language is one of `languages`. */
   reofferCandidatesLang?(agentId: string, limit: number, languages: string[]): Promise<string[]>;
+  /** 154: the order's delivery zone and its agent (null: the address is in no zone). */
+  zoneAgent?(orderId: string): Promise<ZoneAgent | null>;
+  /** 154: gives the order to the zone's agent (dispatch_claim_order) and records the zone. */
+  zoneAssign?(orderId: string, agentId: string, zoneId: string): Promise<ClaimResult>;
+  /** 154: orders of his zones still on offer with nobody holding them (on «بدء العمل»). */
+  zoneCandidates?(agentId: string, limit: number, languages: string[]): Promise<string[]>;
   // phase 4 (101)
   dailyReport?(day: string): Promise<Record<string, unknown>>;
   /** 105: the rebuilt report (sections); null before 105. */
@@ -406,6 +415,16 @@ export function createAutomationStore(db: AutomationDb): AutomationStore {
     },
     async reofferCandidatesLang(agentId, limit, languages) {
       return (await call<string[]>(db, "automation_reoffer_candidates_lang", { p_agent: agentId, p_limit: limit, p_languages: languages })) ?? [];
+    },
+    async zoneAgent(orderId) {
+      const r = await call<ZoneAgent>(db, "automation_zone_agent", { p_order: orderId });
+      return r?.zone_id ? r : null;
+    },
+    async zoneAssign(orderId, agentId, zoneId) {
+      return ((await call<string>(db, "automation_zone_assign", { p_order: orderId, p_agent: agentId, p_zone: zoneId })) ?? "not_open") as ClaimResult;
+    },
+    async zoneCandidates(agentId, limit, languages) {
+      return (await call<string[]>(db, "automation_zone_candidates", { p_agent: agentId, p_limit: limit, p_languages: languages })) ?? [];
     },
     async usageVideo(productId, conversationId) {
       const r = await call<UsageVideo>(db, "automation_usage_video", { p_product: productId, p_conversation: conversationId });

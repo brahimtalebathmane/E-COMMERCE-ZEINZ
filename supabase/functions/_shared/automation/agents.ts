@@ -335,6 +335,8 @@ export async function dispatchOrder(orderId: string, settings: AutomationSetting
     if (await s.markDispatchAlerted?.(orderId)) await alertTeam(orderId, `طلب مؤكد ولا يوجد مندوب متاح ${agentHeader(o, false)}`, deps, o.wa_conversation_id, "dispatch");
     return "no_agent";
   }
+  // 154: the order's zone has an agent who can take it now: it is his, nobody else is offered it.
+  if (await zoneDispatch(o, all, settings, deps)) return "offered";
   const language = orderLanguage(o);
   const agents = all.filter((a) => agentSpeaks(a, language));
   if (!agents.length) {
@@ -343,6 +345,69 @@ export async function dispatchOrder(orderId: string, settings: AutomationSetting
   }
   for (const a of agents) await offerTo(a, o, settings, deps);
   return "offered";
+}
+
+/**
+ * 154 — delivery zones. The order's address is in a zone that has an agent,
+ * and that agent can take it now (dispatchable: active, dispatch on,
+ * available, under his limit; reachable; speaks the customer's language;
+ * never withdrawn from him): the order is given to him directly (the same
+ * claim as «أقبل الطلب») and he gets the details and «تحديث الحالة». No
+ * offer goes to the other agents. Anything else (no zone, nobody on it, he
+ * is off today…): false, and the order is offered to everybody as before;
+ * when he presses «بدء العمل», the orders of his zones still on offer are
+ * given to him (zoneOnAvailable).
+ */
+async function zoneDispatch(o: AgentOrder, dispatchable: Agent[], settings: AutomationSettings, deps: AgentDeps): Promise<boolean> {
+  const s = deps.store;
+  if (!s.zoneAgent || !s.zoneAssign) return false;
+  const zone = await s.zoneAgent(o.id).catch((e) => {
+    deps.log("automation: zone read failed", { orderId: o.id, error: e instanceof Error ? e.message : String(e) });
+    return null;
+  });
+  if (!zone?.agent_id) return false;
+  const agent = dispatchable.find((a) => a.id === zone.agent_id);
+  if (!agent || !mayAutoSend(settings, agent.whatsapp_phone) || !agentSpeaks(agent, orderLanguage(o))) {
+    deps.log("automation: zone agent cannot take it now, offered to all", { orderId: o.id, zone: zone.zone_name, agentId: zone.agent_id });
+    return false;
+  }
+  return giveToZoneAgent(agent, o.id, zone.zone_id, zone.zone_name, settings, deps);
+}
+
+async function giveToZoneAgent(agent: Agent, orderId: string, zoneId: string, zoneName: string, settings: AutomationSettings, deps: AgentDeps): Promise<boolean> {
+  const s = deps.store;
+  const r = await s.zoneAssign!(orderId, agent.id, zoneId).catch((e) => {
+    deps.log("automation: zone assign failed", { orderId, error: e instanceof Error ? e.message : String(e) });
+    return "not_open" as const;
+  });
+  // taken: another agent holds it already (an older offer); nothing to offer.
+  if (r === "taken") return true;
+  if (r !== "won") return false;
+  const o = await s.agentOrder?.(orderId);
+  if (!o) return true;
+  const sent = await sendDetails(agent, o, settings, deps, `📍 *طلب جديد في منطقتك (${zoneName})*`);
+  if (!sent.ok) {
+    await alertTeam(orderId, `أُسند الطلب ${orderCode(o)} لمندوب منطقة ${zoneName} (${agent.name}) لكن تعذّر إرسال تفاصيله له`, deps, o.wa_conversation_id, "dispatch");
+  }
+  return true;
+}
+
+/** 154: «بدء العمل» — the orders of his zones that were offered to everybody while he was off become his. */
+async function zoneOnAvailable(agent: Agent, settings: AutomationSettings, deps: AgentDeps): Promise<number> {
+  const s = deps.store;
+  if (!settings.agents_dispatch_enabled || !s.zoneCandidates || !s.zoneAgent || !s.zoneAssign || !s.agentOrder) return 0;
+  if (!agent.dispatch_enabled || !mayAutoSend(settings, agent.whatsapp_phone)) return 0;
+  const limit = settings.max_open_orders_per_agent;
+  const open = limit === null ? 0 : ((await s.agentOpenOrders?.(agent.id)) ?? []).length;
+  const room = limit === null ? 50 : Math.max(0, limit - open);
+  if (room === 0) return 0;
+  let given = 0;
+  for (const id of await s.zoneCandidates(agent.id, room, agentLanguages(agent))) {
+    const zone = await s.zoneAgent(id);
+    if (!zone || zone.agent_id !== agent.id) continue;
+    if (await giveToZoneAgent({ ...agent, is_available: true }, id, zone.zone_id, zone.zone_name, settings, deps)) given += 1;
+  }
+  return given;
 }
 
 /** The tick part of E/F. */
@@ -489,6 +554,10 @@ export async function handleAgentMessage(input: AgentInput, settings: Automation
     await say(agent, T.nowOn, settings, deps, {
       interactive: { type: "buttons", buttons: [{ id: encodePayload({ kind: "agent_off" }), title: "إنهاء العمل" }] },
     });
+    // 154: first the orders of his zones (his, no competition), then the others nobody took yet.
+    await zoneOnAvailable(agent, settings, deps).catch((e) =>
+      deps.log("automation: zone orders on availability failed", { agentId: agent.id, error: e instanceof Error ? e.message : String(e) }),
+    );
     // Orders nobody took yet go to the agent who just started (108: switch, limit, withdrawals).
     await autoReoffer(agent, settings, deps).catch((e) =>
       deps.log("automation: auto re-offer failed", { agentId: agent.id, error: e instanceof Error ? e.message : String(e) }),

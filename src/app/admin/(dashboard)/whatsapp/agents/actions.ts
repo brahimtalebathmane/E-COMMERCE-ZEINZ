@@ -65,3 +65,58 @@ export async function createAgentPortalLinkAction(agentId: string): Promise<Agen
     return { ok: false, error: error instanceof Error ? error.message : "تعذّر إنشاء الرابط." };
   }
 }
+
+export type ZoneInput = { name: string; aliases: string; agentId: string | null };
+
+/** 154: the aliases box: one per line or comma separated, trimmed, no duplicates, at most 30. */
+function parseAliases(raw: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of (raw ?? "").split(/[\n,،;؛]+/)) {
+    const a = part.trim().replace(/\s+/g, " ");
+    if (a.length < 2 || a.length > 60 || seen.has(a.toLowerCase())) continue;
+    seen.add(a.toLowerCase());
+    out.push(a);
+  }
+  return out.slice(0, 30);
+}
+
+/** 154: add (zoneId null) or edit a delivery zone: its name, other spellings and its agent. */
+export async function saveZoneAction(zoneId: string | null, input: ZoneInput): Promise<AgentActionResult> {
+  try {
+    await assertAnyPermission([PERMISSIONS.manage_whatsapp_bot, PERMISSIONS.manage_treasury]);
+    if (zoneId !== null && !UUID.test(zoneId)) return { ok: false, error: "منطقة غير صالحة." };
+    const name = (input.name ?? "").trim().replace(/\s+/g, " ");
+    if (name.length < 2 || name.length > 60) return { ok: false, error: "اكتب اسم المنطقة (من 2 إلى 60 حرفاً)." };
+    const agentId = input.agentId ? input.agentId : null;
+    if (agentId !== null && !UUID.test(agentId)) return { ok: false, error: "مندوب غير صالح." };
+    const db = createServiceClient();
+    if (agentId) {
+      const { data: agent } = await db.from("treasury_parties").select("id").eq("id", agentId).eq("type", "delivery_agent").maybeSingle();
+      if (!agent) return { ok: false, error: "المندوب غير موجود." };
+    }
+    const row = { name, aliases: parseAliases(input.aliases), agent_id: agentId, updated_at: new Date().toISOString() };
+    const { error } = zoneId
+      ? await db.from("delivery_zones").update(row).eq("id", zoneId)
+      : await db.from("delivery_zones").insert({ ...row, kind: "district" });
+    if (error) return { ok: false, error: error.message.includes("delivery_zones_name_key") ? "توجد منطقة بهذا الاسم." : error.message };
+    revalidatePath("/admin/whatsapp/agents");
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : "تعذّر الحفظ." };
+  }
+}
+
+/** 154: delete a district zone (its orders keep their agent; new ones go to everybody). */
+export async function deleteZoneAction(zoneId: string): Promise<AgentActionResult> {
+  try {
+    if (!UUID.test(zoneId)) return { ok: false, error: "منطقة غير صالحة." };
+    await assertAnyPermission([PERMISSIONS.manage_whatsapp_bot, PERMISSIONS.manage_treasury]);
+    const { error } = await createServiceClient().from("delivery_zones").delete().eq("id", zoneId).eq("kind", "district");
+    if (error) return { ok: false, error: error.message };
+    revalidatePath("/admin/whatsapp/agents");
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : "تعذّر الحذف." };
+  }
+}
