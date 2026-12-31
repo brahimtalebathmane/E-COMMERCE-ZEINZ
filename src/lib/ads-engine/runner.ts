@@ -94,15 +94,11 @@ export async function startBackfill(db: SupabaseClient, cfg: EngineConfig, today
   return { jobs: jobs.length + 1 };
 }
 
-async function groupPending(db: SupabaseClient, group: string, exceptId: number): Promise<number> {
-  const { data } = await db
-    .from("jobs")
-    .select("id, payload")
-    .eq("kind", KIND)
-    .in("status", ["queued", "running"])
-    .eq("payload->>group", group)
-    .neq("id", exceptId)
-    .limit(200);
+/** Sync jobs still queued or running: of one group, or of every group when group is null (the analysis waits for a backfill too). */
+async function groupPending(db: SupabaseClient, group: string | null, exceptId: number): Promise<number> {
+  let q = db.from("jobs").select("id, payload").eq("kind", KIND).in("status", ["queued", "running"]).neq("id", exceptId).limit(500);
+  if (group) q = q.eq("payload->>group", group);
+  const { data } = await q;
   return (data ?? []).filter((j) => SYNC_STEPS.has(String((j.payload as { step?: string })?.step))).length;
 }
 
@@ -141,9 +137,9 @@ async function runJob(db: SupabaseClient, cfg: EngineConfig, job: JobRow): Promi
   }
   switch (p.step) {
     case "analyze": {
-      const pending = await groupPending(db, String(p.group), job.id);
+      const pending = await groupPending(db, null, job.id);
       const age = Date.now() - Date.parse(String(p.created ?? job.created_at));
-      if (pending > 0 && age < 75 * 60_000) {
+      if (pending > 0 && age < 4 * 3_600_000) {
         await enqueue(db, [{ ...p }], 120);
         return { waiting_for_sync: pending };
       }
