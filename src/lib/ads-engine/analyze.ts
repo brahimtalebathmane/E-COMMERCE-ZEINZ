@@ -115,6 +115,10 @@ export async function analyze(
       await db.from("engine_recommendations").update({ status: "superseded" }).eq("run_kind", "live").eq("status", "open").lt("rec_date", params.asOf).in("episode_id", ids.slice(i, i + 300));
     await db.from("engine_recommendations").update({ status: "superseded" }).eq("run_kind", "live").in("status", ["open", "info"]).lt("rec_date", params.asOf).is("episode_id", null);
   }
+  if (params.runKind === "live") {
+    // A second analysis of the same day replaces that day's earlier open recommendations.
+    await db.from("engine_recommendations").update({ status: "superseded" }).eq("run_kind", "live").eq("rec_date", params.asOf).in("status", ["open", "info", "withheld"]).neq("run_id", runId);
+  }
   for (let i = 0; i < rows.length; i += 200) {
     const { error } = await db.from("engine_recommendations").insert(rows.slice(i, i + 200));
     if (error) throw new Error(`engine_recommendations: ${error.message}`);

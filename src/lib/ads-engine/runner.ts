@@ -144,11 +144,11 @@ async function runJob(db: SupabaseClient, cfg: EngineConfig, job: JobRow): Promi
         return { waiting_for_sync: pending };
       }
       if (!cfg.switches.analysis) {
-        await db.from("engine_runs").update({ status: "partial", finished_at: new Date().toISOString(), stats: { phase: "synced", analysis: "switched off" } }).eq("id", Number(p.run_id));
+        if (Number(p.run_id) > 0) await db.from("engine_runs").update({ status: "partial", finished_at: new Date().toISOString(), stats: { phase: "synced", analysis: "switched off" } }).eq("id", Number(p.run_id));
         return { skipped: "analysis switched off" };
       }
       try {
-        const r = await analyze(db, cfg, { asOf: String(p.as_of), runKind: "live", runId: Number(p.run_id) });
+        const r = await analyze(db, cfg, { asOf: String(p.as_of), runKind: "live", runId: Number.isFinite(Number(p.run_id)) && Number(p.run_id) > 0 ? Number(p.run_id) : null });
         await heartbeat(db, true, 200, null);
         const follow: NextJob[] = [];
         if (cfg.switches.phrasing) follow.push({ step: "phrase", run_id: r.runId });
@@ -158,7 +158,7 @@ async function runJob(db: SupabaseClient, cfg: EngineConfig, job: JobRow): Promi
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
         await heartbeat(db, false, 500, msg);
-        await db.from("engine_runs").update({ status: "failed", error: msg.slice(0, 500), finished_at: new Date().toISOString() }).eq("id", Number(p.run_id));
+        if (Number(p.run_id) > 0) await db.from("engine_runs").update({ status: "failed", error: msg.slice(0, 500), finished_at: new Date().toISOString() }).eq("id", Number(p.run_id));
         throw e;
       }
     }

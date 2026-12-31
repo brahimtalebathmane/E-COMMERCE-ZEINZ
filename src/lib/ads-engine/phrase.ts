@@ -62,11 +62,11 @@ export async function phraseRun(db: SupabaseClient, runId: number, limit = 40): 
   let kept = 0;
   for (let i = 0; i < recs.length; i += 10) {
     const batch = recs.slice(i, i + 10);
-    const payload = batch.map((r) => ({ id: r.id, action: r.action, numbers: r.reason, would_change: r.would_change, review_date: r.review_date, impact_mru_per_day: r.impact_mru_day }));
+    const payload = batch.map((r) => ({ id: r.id, action: r.action, template: r.text_ar, numbers: r.reason }));
     const res = await llmJson<{ items: { id: number; sentence: string }[] }>({
       system:
-        "You write one short Arabic sentence (Modern Standard Arabic) per recommendation for an e-commerce owner in Mauritania. Use only numbers that appear in the record, written with Western digits. Amounts are in أوقية (MRU). No greeting, no emoji, no new facts. Return JSON only.",
-      user: `Write one sentence per item explaining the action and its reason in numbers:\n${JSON.stringify(payload)}`,
+        "You rewrite short Arabic explanations (Modern Standard Arabic) of ad recommendations for an e-commerce owner in Mauritania. For each item, rewrite `template` as one clear, natural sentence that also states the action. Keep the exact meaning of every number as the template states it (a threshold stays a threshold, a share stays a share); add no fact, cause or number that is not in the template, the action or the numbers. Western digits, amounts in أوقية. No greeting, no emoji. Return JSON only.",
+      user: `Items:\n${JSON.stringify(payload)}`,
       schema: {
         type: "object",
         additionalProperties: false,
@@ -86,7 +86,7 @@ export async function phraseRun(db: SupabaseClient, runId: number, limit = 40): 
     for (const r of batch) {
       const hit = res.items.find((x) => Number(x.id) === Number(r.id));
       const sentence = hit?.sentence?.trim();
-      const record = { action: r.action, reason: r.reason, would_change: r.would_change, review_date: r.review_date, impact: r.impact_mru_day };
+      const record = { action: r.action, reason: r.reason, template: r.text_ar };
       if (sentence && sentence.length <= 400 && numbersVerified(sentence, record)) {
         await db.from("engine_recommendations").update({ text_ar: sentence, text_source: "claude" }).eq("id", r.id);
         phrased++;

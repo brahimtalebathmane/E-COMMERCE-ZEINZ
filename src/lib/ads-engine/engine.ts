@@ -392,6 +392,10 @@ export function runEngine(data: EngineData, t: EngineThresholds, opts: { runKind
   };
 
   // ── 4. Health gate ───────────────────────────────────────────────────────
+  // Baselines start where our own conversation records start (clicks since 2026-09-14).
+  let firstConvDay = asOf;
+  for (const days of data.conversations.values()) for (const d of days.keys()) if (d < firstConvDay) firstConvDay = d;
+  const histFrom = firstConvDay > d60 ? firstConvDay : d60;
   const health: HealthCheck[] = [];
   const h = data.health ?? ({} as EngineData["health"]);
   {
@@ -428,7 +432,7 @@ export function runEngine(data: EngineData, t: EngineThresholds, opts: { runKind
       return { ours, meta };
     };
     const now = sumConv(d7, asOf);
-    const hist = sumConv(d60, addDays(asOf, -7));
+    const hist = sumConv(histFrom, addDays(asOf, -7));
     const rNow = now.meta > 0 ? now.ours / now.meta : null;
     const rHist = hist.meta > 0 ? hist.ours / hist.meta : null;
     const rel = rNow != null && rHist ? rNow / rHist : null;
@@ -446,7 +450,7 @@ export function runEngine(data: EngineData, t: EngineThresholds, opts: { runKind
       return os.length ? os.filter((o) => o.adId).length / os.length : null;
     };
     const now = share(d7, asOf);
-    const base = share(d60, addDays(asOf, -7));
+    const base = share(histFrom, addDays(asOf, -7));
     const drop = now != null && base != null ? base - now : null;
     health.push({
       key: "order_coverage",
@@ -946,9 +950,13 @@ export function runEngine(data: EngineData, t: EngineThresholds, opts: { runKind
       }
       const budgetMru = snap?.daily_budget_usd != null && snap.budget_source === "adset" ? snap.daily_budget_usd * accountFx : null;
       const spend3 = asAds.reduce((s2, a) => s2 + a.dailySpend, 0);
-      if (budgetMru != null && budgetMru > 0 && spend3 < t.underdelivery_share * budgetMru) {
+      // Only an ad set that is on and spent on each of the last 3 days (a paused or restarted one is not under-delivering).
+      const spentEveryDay = [0, 1, 2].every((k) => asAds.some((a) => (adSeries.get(a.ad)?.get(addDays(asOf, -k))?.spend ?? 0) > 0));
+      const asActive = !snap?.effective_status || snap.effective_status === "ACTIVE";
+      const roi14 = p14.spend > 0 ? (p14.margin - p14.loss - p14.spend) / p14.spend : 0;
+      if (asActive && spentEveryDay && budgetMru != null && budgetMru > 0 && spend3 < t.underdelivery_share * budgetMru) {
         const capped = snap?.has_cap === true;
-        settings.push(mk({ ...common, rule: capped ? "settings_underdelivery_cap" : "settings_underdelivery_broaden", reason: { product: product.name, adset: asName, daily_spend: r0(spend3), daily_budget: r0(budgetMru), share: pct(spend3 / budgetMru), bid_strategy: snap?.bid_strategy ?? null }, confidence: 0.7, forecastProb: sim.pPos, impact: r0(Math.max(sim.mean, 0) * 0.1), wouldChange: `صرف أكثر من ${pct(t.underdelivery_share)}٪ من الميزانية`, reviewDays: 7 }));
+        settings.push(mk({ ...common, rule: capped ? "settings_underdelivery_cap" : "settings_underdelivery_broaden", reason: { product: product.name, adset: asName, daily_spend: r0(spend3), daily_budget: r0(budgetMru), share: pct(spend3 / budgetMru), bid_strategy: snap?.bid_strategy ?? null }, confidence: 0.7, forecastProb: sim.pPos, impact: r0(Math.max(roi14, 0) * (budgetMru - spend3) * 0.5), wouldChange: `صرف أكثر من ${pct(t.underdelivery_share)}٪ من الميزانية`, reviewDays: 7 }));
         continue;
       }
       const goal = (snap?.optimization_goal ?? "").toUpperCase();
