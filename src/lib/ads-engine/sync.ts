@@ -229,16 +229,21 @@ export async function syncAdSets(
 
 type ActivityRow = { event_time?: string; event_type?: string; object_id?: string; object_type?: string; object_name?: string; extra_data?: string };
 
+/**
+ * Activity log event → edit kind. Meta names the levels ADGROUP (ad),
+ * CAMPAIGN (ad set) and CAMPAIGN_GROUP (campaign). Run-status changes,
+ * renames and budget scheduling toggles are not significant edits.
+ */
 function classifyActivity(type: string): { kind: string; significant: boolean } | null {
   const t = type.toLowerCase();
-  if (t.includes("create_ad_set") || t === "create_adset") return { kind: "created", significant: true };
+  if (t.includes("run_status") || t.endsWith("_status") || t.includes("friendly_name") || t.includes("scheduling_state") || t.includes("flex_toggle")) return { kind: "status", significant: false };
+  if (t === "create_ad_set" || t === "create_campaign_group" || t === "create_campaign") return { kind: "created", significant: true };
   if (t.includes("budget")) return { kind: "budget", significant: false };
   if (t.includes("target")) return { kind: "targeting", significant: true };
   if (t.includes("optimization") || t.includes("billing_event")) return { kind: "optimization", significant: true };
   if (t.includes("bid")) return { kind: "bid", significant: true };
-  if (t.includes("create_ad") || t.includes("creative") || (t.startsWith("update_ad_") && !t.includes("set"))) return { kind: "creative", significant: true };
-  if (t.includes("run_status") || t.includes("status")) return { kind: "status", significant: false };
-  return null;
+  if (t === "create_ad" || t.includes("creative")) return { kind: "creative", significant: true };
+  return { kind: "other", significant: false };
 }
 
 function budgetChange(extra: string | undefined): { from: number | null; to: number | null } {
@@ -276,7 +281,7 @@ export async function syncActivities(
     return { stats: { activity_log: "unreadable" } };
   }
   await saveSetting(db, "activity_log", { readable: true, at: new Date().toISOString() });
-  const adIds = page.rows.filter((r) => r.object_type === "AD" && r.object_id).map((r) => String(r.object_id));
+  const adIds = page.rows.filter((r) => (r.object_type === "ADGROUP" || r.object_type === "AD") && r.object_id).map((r) => String(r.object_id));
   const { data: ads } = adIds.length ? await db.from("meta_ads").select("ad_id, adset_id, campaign_id").in("ad_id", adIds) : { data: [] };
   const adMap = new Map((ads ?? []).map((a) => [String(a.ad_id), a]));
   const edits = [];
@@ -286,18 +291,22 @@ export async function syncActivities(
     if (!c) continue;
     let adsetId: string | null = null;
     let campaignId: string | null = null;
-    if (r.object_type === "AD_SET" || r.object_type === "ADSET") adsetId = r.object_id;
-    else if (r.object_type === "AD") {
+    const ot = (r.object_type ?? "").toUpperCase();
+    if (ot === "ACCOUNT") continue;
+    if (ot === "CAMPAIGN" || ot === "AD_SET" || ot === "ADSET") adsetId = r.object_id;
+    else if (ot === "ADGROUP" || ot === "AD") {
       const a = adMap.get(r.object_id);
       adsetId = a?.adset_id ? String(a.adset_id) : null;
       campaignId = a?.campaign_id ? String(a.campaign_id) : null;
-    } else if (r.object_type === "CAMPAIGN") campaignId = r.object_id;
+      if (!adsetId) continue;
+    } else if (ot === "CAMPAIGN_GROUP") campaignId = r.object_id;
+    else continue;
     let significant = c.significant;
     let detail: Record<string, unknown> = { event_type: r.event_type, object_type: r.object_type };
     if (c.kind === "budget") {
       const ch = budgetChange(r.extra_data);
       significant = ch.from != null && ch.to != null && ch.from > 0 ? Math.abs(ch.to - ch.from) / ch.from > 0.2 : true;
-      detail = { ...detail, ...ch };
+      detail = { ...detail, ...ch, extra: (r.extra_data ?? "").slice(0, 300) };
     }
     edits.push({
       adset_id: adsetId ?? `campaign:${campaignId ?? r.object_id}`,
