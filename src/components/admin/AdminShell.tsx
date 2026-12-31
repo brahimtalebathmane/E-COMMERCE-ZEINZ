@@ -179,6 +179,7 @@ const ROW_ICON_TINT: Record<string, string> = {
   "/admin/products": "bg-[var(--hue-amber-bg)] text-[var(--hue-amber-fg)]",
   "/admin/analytics": "bg-[var(--hue-emerald-bg)] text-[var(--hue-emerald-fg)]",
   "/admin/meta": "bg-[var(--hue-sky-bg)] text-[var(--hue-sky-fg)]",
+  "/admin/ads-engine": "bg-[var(--hue-violet-bg)] text-[var(--hue-violet-fg)]",
   "/admin/marketing": "bg-[var(--hue-emerald-bg)] text-[var(--hue-emerald-fg)]",
   "/admin/commissions": "bg-[var(--hue-amber-bg)] text-[var(--hue-amber-fg)]",
 };
