@@ -302,7 +302,7 @@ export async function syncActivities(
     } else if (ot === "CAMPAIGN_GROUP") campaignId = r.object_id;
     else continue;
     let significant = c.significant;
-    let detail: Record<string, unknown> = { event_type: r.event_type, object_type: r.object_type };
+    let detail: Record<string, unknown> = { event_type: r.event_type, object_type: r.object_type, v: 2 };
     if (c.kind === "budget") {
       const ch = budgetChange(r.extra_data);
       significant = ch.from != null && ch.to != null && ch.from > 0 ? Math.abs(ch.to - ch.from) / ch.from > 0.2 : true;

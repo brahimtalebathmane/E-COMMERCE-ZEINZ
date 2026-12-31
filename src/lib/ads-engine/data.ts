@@ -235,7 +235,7 @@ export async function loadEngineData(db: SupabaseClient, params: { asOf: string;
       .limit(5000),
     db
       .from("meta_adset_edits")
-      .select("adset_id, edited_at, edit_kind, significant, source")
+      .select("adset_id, edited_at, edit_kind, significant, source, detail")
       .gte("edited_at", `${addDays(asOf, -45)}T00:00:00Z`)
       .lte("edited_at", `${addDays(asOf, 1)}T00:00:00Z`)
       .limit(10000),
@@ -307,7 +307,10 @@ export async function loadEngineData(db: SupabaseClient, params: { asOf: string;
     insights,
     ads,
     adsets,
-    edits: (editRes.data ?? []) as EngineData["edits"],
+    // Activity-log rows from the first read (before levels were mapped right) carry no detail.v and are ignored.
+    edits: ((editRes.data ?? []) as (EngineData["edits"][number] & { detail?: { v?: number } | null })[]).filter(
+      (e) => e.source !== "activity_log" || e.detail?.v === 2,
+    ),
     products,
     health: (healthRes.data ?? {}) as EngineData["health"],
     seasons: (seasonRes.data ?? []) as EngineData["seasons"],
