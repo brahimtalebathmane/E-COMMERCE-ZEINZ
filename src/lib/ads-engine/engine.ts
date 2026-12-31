@@ -714,6 +714,13 @@ export function runEngine(data: EngineData, t: EngineThresholds, opts: { runKind
     const activeAds = adCtx.filter((a) => a.active);
     const activeAdsets = [...new Set(activeAds.map((a) => a.adset).filter((x): x is string => !!x))];
     const frozen = (as: string | null) => (as ? (freezeUntil.get(as) ?? null) : null);
+    /** On and spending on each of the last 3 days (a paused or restarted ad set is neither under-delivering nor ready to scale). */
+    const deliveringSteadily = (as: string) => {
+      const snap0 = data.adsets.get(as);
+      if (snap0?.effective_status && snap0.effective_status !== "ACTIVE") return false;
+      const list = activeAds.filter((a) => a.adset === as);
+      return [0, 1, 2].every((k) => list.some((a) => (adSeries.get(a.ad)?.get(addDays(asOf, -k))?.spend ?? 0) > 0));
+    };
 
     // (b) ad stop-loss
     if (
@@ -951,7 +958,7 @@ export function runEngine(data: EngineData, t: EngineThresholds, opts: { runKind
       const budgetMru = snap?.daily_budget_usd != null && snap.budget_source === "adset" ? snap.daily_budget_usd * accountFx : null;
       const spend3 = asAds.reduce((s2, a) => s2 + a.dailySpend, 0);
       // Only an ad set that is on and spent on each of the last 3 days (a paused or restarted one is not under-delivering).
-      const spentEveryDay = [0, 1, 2].every((k) => asAds.some((a) => (adSeries.get(a.ad)?.get(addDays(asOf, -k))?.spend ?? 0) > 0));
+      const spentEveryDay = deliveringSteadily(as);
       const asActive = !snap?.effective_status || snap.effective_status === "ACTIVE";
       const roi14 = p14.spend > 0 ? (p14.margin - p14.loss - p14.spend) / p14.spend : 0;
       if (asActive && spentEveryDay && budgetMru != null && budgetMru > 0 && spend3 < t.underdelivery_share * budgetMru) {
@@ -979,7 +986,7 @@ export function runEngine(data: EngineData, t: EngineThresholds, opts: { runKind
     const scaling: RecDraft[] = [];
     if (sim.pPos >= t.scale_prob && fatigue.size === 0) {
       const best = activeAdsets
-        .filter((as) => !frozen(as))
+        .filter((as) => !frozen(as) && deliveringSteadily(as))
         .map((as) => {
           const list = activeAds.filter((a) => a.adset === as);
           const ev2 = list.reduce((s2, a) => s2 + (a.adSim?.mean ?? 0), 0);
