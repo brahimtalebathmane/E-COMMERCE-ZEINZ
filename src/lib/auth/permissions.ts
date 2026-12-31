@@ -51,6 +51,8 @@ export const ROUTE_PERMISSIONS: Record<string, PermissionKey | PermissionKey[] |
   // 153b: «المؤجلات» (actions need confirm_orders, checked in the actions).
   "/admin/postponed": PERMISSIONS.view_orders,
   "/admin/analytics": PERMISSIONS.view_analytics,
+  // 2026-12-31: Meta ads analysis engine (recommendations; approving a status change also needs manage_products).
+  "/admin/ads-engine": PERMISSIONS.view_analytics,
   "/admin/meta": PERMISSIONS.view_meta_monitoring,
   // 149: order staff see the page for «ضغط اطلب ولم يكمل» only (campaign actions still need marketing_messages).
   "/admin/marketing": [PERMISSIONS.marketing_messages, PERMISSIONS.confirm_orders, PERMISSIONS.cancel_orders],

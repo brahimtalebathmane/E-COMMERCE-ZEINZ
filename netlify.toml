@@ -42,6 +42,10 @@
 [functions."wa-webhook-cleanup-scheduled"]
   schedule = "30 3 * * *"
 
+# Ads analysis engine (2026-12-31): daily Meta read-only sync, analysis, digest; works the 'ads_engine' job queue.
+[functions."ads-engine-tick-scheduled"]
+  schedule = "*/2 * * * *"
+
 # Stamps x-visitor-country-code on "/" only, for the homepage catalog's
 # geo-filter (see netlify/edge-functions/geo-country.ts). Deliberately not
 # applied to /[slug] landing pages — ad traffic/shared links must always load.

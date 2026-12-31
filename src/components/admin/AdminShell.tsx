@@ -120,6 +120,12 @@ const ALL_NAV_ITEMS: NavItem[] = [
     permission: PERMISSIONS.view_analytics,
   },
   {
+    href: "/admin/ads-engine",
+    label: a.nav.adsEngine,
+    icon: BoltIcon,
+    permission: PERMISSIONS.view_analytics,
+  },
+  {
     href: "/admin/meta",
     label: a.nav.meta,
     icon: MetaIcon,

@@ -73,17 +73,30 @@ export type ProductPageOutcome =
   | { kind: "render" }
   | { kind: "not_found" }
   /** Temporary (307) redirect to the homepage, so switching back works at once. */
-  | { kind: "home" };
+  | { kind: "home" }
+  /** 156: a WhatsApp-only product's URL (current or old slug) goes to its wa.me link (temporary redirect). */
+  | { kind: "whatsapp"; url: string };
 
 /**
  * What the public URL of a product does (current slug or an old one):
- * failed -> 404 (unchanged); WhatsApp product or incomplete landing page ->
- * homepage; otherwise the landing page.
+ * failed -> 404 (unchanged); WhatsApp product -> its wa.me link (156);
+ * incomplete landing page -> homepage; otherwise the landing page.
  */
 export function productPageOutcome(
-  product: LandingCompletenessInput & { test_status: ProductTestingStatus; sales_channel: ProductSalesChannel },
+  product: LandingCompletenessInput & {
+    test_status: ProductTestingStatus;
+    sales_channel: ProductSalesChannel;
+    name_ar?: string | null;
+    name_fr?: string | null;
+  },
 ): ProductPageOutcome {
   if (!isLandingVisible(product.test_status)) return { kind: "not_found" };
+  // 156 (ad_destination whatsapp_only): the page of a product switched to WhatsApp sends
+  // visitors to the store's WhatsApp with the product's name in the message.
+  if (product.sales_channel === "whatsapp") {
+    const name = (product.name_ar || product.name_fr || "").trim();
+    return { kind: "whatsapp", url: productWhatsAppUrl(name) };
+  }
   if (!isProductPagePublished(product)) return { kind: "home" };
   return { kind: "render" };
 }

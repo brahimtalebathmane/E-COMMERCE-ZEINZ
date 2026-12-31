@@ -65,7 +65,9 @@ export default async function ProductPage({ params }: PageProps) {
     if (legacy) {
       const legacyOutcome = productPageOutcome(legacy);
       if (legacyOutcome.kind === "not_found") notFound();
-      // An old URL of a WhatsApp product or an incomplete page goes home.
+      // An old URL of a WhatsApp-only product goes to its WhatsApp link (156).
+      if (legacyOutcome.kind === "whatsapp") redirect(legacyOutcome.url);
+      // An old URL of an incomplete page goes home.
       if (legacyOutcome.kind === "home") redirect("/");
       permanentRedirect(`/${legacy.slug}`);
     }
@@ -74,6 +76,8 @@ export default async function ProductPage({ params }: PageProps) {
 
   const outcome = productPageOutcome(found);
   if (outcome.kind === "not_found") notFound();
+  // 156: a WhatsApp-only product has no public page; its URL opens WhatsApp with the product's name.
+  if (outcome.kind === "whatsapp") redirect(outcome.url);
   // WhatsApp products have no public page, and an incomplete landing page is
   // never published (migration 094): temporary redirect to the homepage, so
   // switching back to a complete landing page works at once.

@@ -1,0 +1,1 @@
+-- Re-apply the ads_engine_objection_samples definition from 158_ads_engine_functions.sql (without name/area).

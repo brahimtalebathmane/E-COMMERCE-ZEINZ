@@ -19,6 +19,7 @@ export const adminAr = {
     postponed: "المؤجلات",
     commissions: "رصيدي",
     commissionsOwner: "عمولات الموظفين",
+    adsEngine: "توصيات الإعلانات",
   },
   shell: {
     brandTagline: "لوحة التحكم",

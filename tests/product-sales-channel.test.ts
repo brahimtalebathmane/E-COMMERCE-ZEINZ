@@ -86,7 +86,8 @@ test("product URL: failed -> 404, WhatsApp or incomplete page -> home, otherwise
   assert.deepEqual(productPageOutcome(p("research", "landing_page")), { kind: "render" });
   assert.deepEqual(productPageOutcome(p("failed", "landing_page")), { kind: "not_found" });
   assert.deepEqual(productPageOutcome(p("failed", "whatsapp")), { kind: "not_found" });
-  assert.deepEqual(productPageOutcome(p("winner", "whatsapp")), { kind: "home" });
+  // 156: a WhatsApp-only product's URL opens its WhatsApp link with the product's name.
+  assert.deepEqual(productPageOutcome(p("winner", "whatsapp")), { kind: "whatsapp", url: productWhatsAppUrl(COMPLETE.name_ar) });
   // Never publish an incomplete page.
   assert.deepEqual(productPageOutcome(p("winner", "landing_page", EMPTY)), { kind: "home" });
   assert.equal(isProductPagePublished(p("winner", "landing_page", EMPTY)), false);
