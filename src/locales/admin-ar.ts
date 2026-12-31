@@ -17,6 +17,8 @@ export const adminAr = {
     whatsapp: "محادثات واتساب",
     tasks: "المهام",
     postponed: "المؤجلات",
+    commissions: "رصيدي",
+    commissionsOwner: "عمولات الموظفين",
   },
   shell: {
     brandTagline: "لوحة التحكم",

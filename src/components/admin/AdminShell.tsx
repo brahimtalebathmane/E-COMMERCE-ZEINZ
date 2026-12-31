@@ -21,6 +21,7 @@ import {
   AssistantIcon,
   AuditIcon,
   BoltIcon,
+  CashIcon,
   ChatIcon,
   ChevronIcon,
   ClockIcon,
@@ -131,6 +132,13 @@ const ALL_NAV_ITEMS: NavItem[] = [
     // 149: order staff open it for «ضغط اطلب ولم يكمل».
     anyPermission: [PERMISSIONS.marketing_messages, PERMISSIONS.confirm_orders, PERMISSIONS.cancel_orders],
   },
+  // 155: staff balance (commission per delivered order they confirmed). Everyone; the owner sees all staff.
+  {
+    href: "/admin/commissions",
+    label: a.nav.commissions,
+    icon: CashIcon,
+    localOperationsOnly: true,
+  },
 ];
 
 /**
@@ -166,6 +174,7 @@ const ROW_ICON_TINT: Record<string, string> = {
   "/admin/analytics": "bg-[var(--hue-emerald-bg)] text-[var(--hue-emerald-fg)]",
   "/admin/meta": "bg-[var(--hue-sky-bg)] text-[var(--hue-sky-fg)]",
   "/admin/marketing": "bg-[var(--hue-emerald-bg)] text-[var(--hue-emerald-fg)]",
+  "/admin/commissions": "bg-[var(--hue-amber-bg)] text-[var(--hue-amber-fg)]",
 };
 
 /** One iOS-style list row: tinted icon, label, forward chevron. */
@@ -243,7 +252,9 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   );
 
   const navItems = useMemo(() => {
-    return ALL_NAV_ITEMS.filter((item) => {
+    return ALL_NAV_ITEMS.map((item) =>
+      item.href === "/admin/commissions" && access.isOwner ? { ...item, label: a.nav.commissionsOwner } : item,
+    ).filter((item) => {
       if (item.localOperationsOnly && !selectedHasLocalOperations) return false;
       if (item.anyPermission) {
         return access.isOwner || item.anyPermission.some((p) => access.permissions.includes(p));
