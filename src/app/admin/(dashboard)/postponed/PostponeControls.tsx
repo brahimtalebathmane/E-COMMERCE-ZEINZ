@@ -33,7 +33,18 @@ const primaryClass =
  * the customer's language; 48 h after it the order is cancelled automatically
  * if the customer never writes.
  */
-export function PostponeForm({ orderId, onDone, openByDefault = false }: { orderId: string; onDone: () => void; openByDefault?: boolean }) {
+export function PostponeForm({
+  orderId,
+  onDone,
+  openByDefault = false,
+  closedButtonClass,
+}: {
+  orderId: string;
+  onDone: () => void;
+  openByDefault?: boolean;
+  /** The look of the closed «مؤجل» button (the order modal uses a full-width one under «لا يرد»). */
+  closedButtonClass?: string;
+}) {
   const [open, setOpen] = useState(openByDefault);
   const [reason, setReason] = useState<string>("");
   const [kind, setKind] = useState<string>("tomorrow");
@@ -43,7 +54,7 @@ export function PostponeForm({ orderId, onDone, openByDefault = false }: { order
 
   if (!open) {
     return (
-      <button type="button" className={buttonClass} onClick={() => setOpen(true)}>
+      <button type="button" className={closedButtonClass ?? buttonClass} onClick={() => setOpen(true)}>
         مؤجل
       </button>
     );

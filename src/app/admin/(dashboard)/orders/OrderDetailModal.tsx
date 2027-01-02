@@ -33,6 +33,9 @@ import { OrderStatusBadge } from "@/components/admin/OrderStatusBadge";
 import { CancelReasonPicker } from "@/components/admin/CancelReasonPicker";
 import type { StaffCancelReason } from "@/lib/orders/cancel-reasons";
 import { markNoAnswerAction } from "./call-actions";
+import { postponeOrderAction } from "./automation-actions";
+import { OrderPostponePanel, PostponeForm } from "../postponed/PostponeControls";
+import { tomorrowPicker } from "@/lib/orders/postponed";
 import { extraLinesCount, orderLines } from "@/lib/orders/order-lines";
 
 type Props = {
@@ -567,7 +570,10 @@ function OrderDetailSections({
           {(order.status === "pending" || order.status === "no_answer" || order.status === "customer_postponed" ||
             (order.status === "confirmed" && order.delivery_state !== "delivered")) &&
           canChangeOrderStatus(access, "confirmed") ? (
-            <NoAnswerButton order={order} onOrderUpdated={onOrderUpdated} />
+            <>
+              <NoAnswerButton order={order} onOrderUpdated={onOrderUpdated} />
+              <PostponeButton order={order} onOrderUpdated={onOrderUpdated} />
+            </>
           ) : null}
           {draftStatus === "internal_return" &&
           order.status === "shipped" &&
@@ -1104,5 +1110,90 @@ function NoAnswerButton({ order, onOrderUpdated }: { order: AdminOrderRow; onOrd
     >
       {busy ? "…" : `لا يرد${order.call_attempts ? ` (محاولات: ${order.call_attempts})` : ""}`}
     </button>
+  );
+}
+
+/**
+ * «مؤجل», always right under «لا يرد» (same orders, same permission).
+ * Before confirmation: the reason and the time, one reminder to the customer.
+ * A postponed order: its reminder and actions. A confirmed order: the time only,
+ * the order stays confirmed and the agent (or the team) gets one alert then.
+ */
+function PostponeButton({ order, onOrderUpdated }: { order: AdminOrderRow; onOrderUpdated: (orderId: string, patch: Partial<AdminOrderRow>) => void }) {
+  const [open, setOpen] = useState(false);
+  const [when, setWhen] = useState(() => tomorrowPicker(9));
+  const [busy, setBusy] = useState(false);
+
+  if (order.status === "pending" || order.status === "no_answer") {
+    return (
+      <PostponeForm
+        orderId={order.id}
+        closedButtonClass="admin-btn-secondary w-full"
+        onDone={() => onOrderUpdated(order.id, { status: "customer_postponed" })}
+      />
+    );
+  }
+  if (!open) {
+    return (
+      <button type="button" className="admin-btn-secondary w-full" onClick={() => setOpen(true)}>
+        {order.status === "customer_postponed" ? "مؤجل: التذكير والإجراءات" : "مؤجل"}
+      </button>
+    );
+  }
+  if (order.status === "customer_postponed") {
+    return (
+      <div className="rounded-xl bg-fill p-3">
+        <OrderPostponePanel
+          orderId={order.id}
+          status={order.status}
+          mayEdit
+          onStatusChanged={(status) => onOrderUpdated(order.id, { status: status as OrderStatus })}
+        />
+      </div>
+    );
+  }
+  return (
+    <div className="rounded-xl bg-fill p-3 text-sm">
+      {order.postponed_until ? (
+        <p className="text-xs text-muted">مؤجل حالياً إلى {order.postponed_until.slice(0, 16).replace("T", " ")}</p>
+      ) : null}
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <input
+          type="datetime-local"
+          dir="ltr"
+          value={when}
+          disabled={busy}
+          onChange={(e) => setWhen(e.target.value)}
+          className="admin-input !min-h-[40px]"
+        />
+        <button
+          type="button"
+          disabled={busy}
+          className="admin-btn-primary"
+          onClick={async () => {
+            if (!when) {
+              toast.error("اختر التاريخ والوقت.");
+              return;
+            }
+            setBusy(true);
+            const r = await postponeOrderAction(order.id, when);
+            setBusy(false);
+            if (!r.ok) {
+              toast.error(r.error);
+              return;
+            }
+            toast.success("تم التأجيل، يصل تنبيه واحد في موعده.");
+            onOrderUpdated(order.id, { postponed_until: r.data.until });
+            setOpen(false);
+          }}
+        >
+          {busy ? "…" : "تأجيل"}
+        </button>
+        <button type="button" disabled={busy} className="text-sm text-muted underline" onClick={() => setOpen(false)}>
+          إغلاق
+        </button>
+      </div>
+      <p className="mt-1 text-xs text-muted">بتوقيت نواكشوط. يبقى الطلب مؤكداً، ولا يُرسل للزبون شيء.</p>
+    </div>
   );
 }

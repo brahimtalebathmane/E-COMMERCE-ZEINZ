@@ -6,7 +6,6 @@ import { takePrefetchedAutomation } from "./order-prefetch";
 import {
   confirmWalletPaymentAction,
   loadOrderAutomationAction,
-  postponeOrderAction,
   setOrderCustomerLanguageAction,
   setOrderFinalPriceAction,
   type OrderAutomationInfo,
@@ -16,8 +15,6 @@ import { useAdminAccess } from "@/components/admin/AdminPermissionsContext";
 import { canEditOrderDetails } from "@/lib/auth/permissions";
 import { DELIVERY_LANGUAGES, LANGUAGE_LABEL, type DeliveryLanguage } from "@/lib/automation/logic";
 import { CANCEL_REASON_LABELS, CANCEL_SOURCE_LABELS } from "@/lib/orders/cancel-reasons";
-import { OrderPostponePanel } from "../postponed/PostponeControls";
-import { tomorrowPicker } from "@/lib/orders/postponed";
 
 /** 109: the customer's language as a small badge (FR stands out: fewer agents speak it). */
 export function CustomerLanguageBadge({ language }: { language: DeliveryLanguage }) {
@@ -57,9 +54,7 @@ const SOURCE_LABEL: Record<string, string> = { admin: "موظف", agent: "مند
 
 const CANCEL_SOURCE_LABEL: Record<string, string> = CANCEL_SOURCE_LABELS;
 
-// 153b: before confirmation the customer's postponement (reason + one reminder) is OrderPostponePanel;
-// this date picker stays for a confirmed order (the agent's postponement, default tomorrow 09:00).
-const OPEN_STATUSES = ["confirmed"];
+// «مؤجل» (before and after confirmation) is in the order modal, right under «لا يرد».
 
 /**
  * Final sale price (B, always on), interior wallet payment (D), and the
@@ -70,7 +65,6 @@ export function OrderAutomationPanel({
   onPriceSaved,
   onResent,
   onLanguageChanged,
-  onStatusChanged,
 }: {
   orderId: string;
   onPriceSaved: (total: number) => void;
@@ -78,7 +72,7 @@ export function OrderAutomationPanel({
   onResent?: () => void;
   /** 109: the staff member changed the customer's language. */
   onLanguageChanged?: (language: DeliveryLanguage) => void;
-  /** 153b: postponed / closed / reopened from the panel. */
+  /** Kept for callers; «مؤجل» moved to the order modal. */
   onStatusChanged?: (status: string) => void;
 }) {
   const mayEdit = canEditOrderDetails(useAdminAccess());
@@ -86,7 +80,6 @@ export function OrderAutomationPanel({
   const [draft, setDraft] = useState("");
   const [account, setAccount] = useState("");
   const [busy, setBusy] = useState(false);
-  const [when, setWhen] = useState(() => tomorrowPicker(9));
 
   useEffect(() => {
     let live = true;
@@ -152,24 +145,6 @@ export function OrderAutomationPanel({
     toast.success(`لغة الزبون: ${LANGUAGE_LABEL[r.data.language]}`);
     setInfo({ ...info, customerLanguage: r.data.language });
     onLanguageChanged?.(r.data.language);
-  }
-
-  async function postpone() {
-    if (!when) {
-      toast.error("اختر التاريخ والوقت.");
-      return;
-    }
-    setBusy(true);
-    const r = await postponeOrderAction(orderId, when);
-    setBusy(false);
-    if (!r.ok) {
-      toast.error(r.error);
-      return;
-    }
-    toast.success("تم التأجيل، سيصلك تنبيه في موعده.");
-    setWhen(tomorrowPicker(9));
-    const again = await loadOrderAutomationAction(orderId);
-    if (again.ok) setInfo(again.data);
   }
 
   const inputClass =
@@ -310,38 +285,6 @@ export function OrderAutomationPanel({
         </div>
       ) : null}
 
-      <OrderPostponePanel
-        orderId={orderId}
-        status={info.status}
-        mayEdit={mayEdit}
-        onStatusChanged={(status) => {
-          setInfo({ ...info, status });
-          onStatusChanged?.(status);
-        }}
-      />
-
-      {OPEN_STATUSES.includes(info.status) ? (
-        <div className="border-t border-line pt-3">
-          <label className="text-[11px] font-semibold uppercase tracking-wide text-muted">مؤجل (بعد التأكيد)</label>
-          {info.postponedUntil ? (
-            <p className="mt-1 text-xs text-muted">مؤجل حالياً إلى {info.postponedUntil.slice(0, 16).replace("T", " ")}</p>
-          ) : null}
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            <input
-              type="datetime-local"
-              dir="ltr"
-              value={when}
-              disabled={busy}
-              onChange={(e) => setWhen(e.target.value)}
-              className="admin-input !min-h-[40px]"
-            />
-            <button type="button" disabled={busy} onClick={() => void postpone()} className={buttonClass}>
-              تأجيل
-            </button>
-          </div>
-          <p className="mt-1 text-xs text-muted">بتوقيت نواكشوط (مقترح: غدًا 09:00 إن لم يحدد الزبون موعدًا). يبقى الطلب مؤكداً. يصل المندوبَ (أو الفريقَ إن لم يكن له مندوب) تنبيه مرة واحدة في موعده، ولا يُرسل للزبون شيء.</p>
-        </div>
-      ) : null}
     </div>
   );
 }

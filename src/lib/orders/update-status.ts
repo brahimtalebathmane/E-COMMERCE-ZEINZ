@@ -87,7 +87,7 @@ export async function updateOrderStatusWithEffects(
     return { ok: false, code: "db_error", error: fetchErr.message };
   }
   if (!existing || existing.deleted_at != null) {
-    return { ok: false, code: "not_found", error: "Order not found" };
+    return { ok: false, code: "not_found", error: "الطلب غير موجود." };
   }
 
   const fromStatus = existing.status as OrderStatus;
@@ -125,11 +125,11 @@ export async function updateOrderStatusWithEffects(
       return {
         ok: false,
         code: "conflict",
-        error: "This order's status was changed by someone else — reload and try again.",
+        error: "غيّر شخص آخر حالة هذا الطلب للتو. أعد تحميل الصفحة وحاول مرة أخرى.",
       };
     }
     if (message.includes("order_not_found")) {
-      return { ok: false, code: "not_found", error: "Order not found" };
+      return { ok: false, code: "not_found", error: "الطلب غير موجود." };
     }
     return { ok: false, code: "db_error", error: message };
   }
