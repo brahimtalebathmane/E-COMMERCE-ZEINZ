@@ -42,6 +42,7 @@ import {
 } from "@/lib/orders/list-filters";
 import { OrderFiltersBar } from "./OrderFiltersBar";
 import { ChatIcon, PhoneIcon, SearchIcon } from "@/components/admin/AdminIcons";
+import { useWaChatLink } from "@/components/admin/WaChatLink";
 import { CustomerLanguageBadge, DELIVERY_STATE_LABEL } from "./OrderAutomationPanel";
 import { orderLanguage } from "@/lib/automation/logic";
 import { canResendToAgents, ResendToAgentsButton } from "./ResendToAgentsButton";
@@ -286,7 +287,7 @@ function MetricPill({
 function PhoneActions({ phone }: { phone: string | null }) {
   const digits = phone ? sanitizePhoneForMetaE164(phone) : null;
   const telHref = digits ? `tel:+${digits}` : null;
-  const waHref = digits ? `https://wa.me/${digits}` : null;
+  const { href: waHref, newTab: waNewTab } = useWaChatLink(digits);
 
   const baseClass =
     "inline-flex h-9 w-9 shrink-0 touch-manipulation items-center justify-center rounded-full transition";
@@ -319,8 +320,7 @@ function PhoneActions({ phone }: { phone: string | null }) {
       {waHref ? (
         <a
           href={waHref}
-          target="_blank"
-          rel="noopener noreferrer"
+          {...(waNewTab ? { target: "_blank", rel: "noopener noreferrer" } : {})}
           title={a.orders.whatsappTitle}
           aria-label={a.orders.whatsappTitle}
           className={`${baseClass} ${enabledClass}`}

@@ -28,6 +28,7 @@ import { OrderHistoryPanel } from "./OrderHistoryPanel";
 import { META_DELIVERY_TIMING_SINCE } from "@/lib/meta/delivery-timing";
 import { canCollect, CollectButton } from "./CollectionDialog";
 import { AdminBadge } from "@/components/admin/ui";
+import { WaChatLink } from "@/components/admin/WaChatLink";
 import { OrderStatusBadge } from "@/components/admin/OrderStatusBadge";
 import { CancelReasonPicker } from "@/components/admin/CancelReasonPicker";
 import type { StaffCancelReason } from "@/lib/orders/cancel-reasons";
@@ -499,14 +500,12 @@ function OrderDetailSections({
               <a href={`tel:${order.phone}`} className="admin-btn-secondary !min-h-[42px] !text-brand">
                 اتصال
               </a>
-              <a
-                href={`https://wa.me/${(order.wa_conversations?.wa_id ?? order.phone).replace(/[^\d]/g, "")}`}
-                target="_blank"
-                rel="noopener noreferrer"
+              <WaChatLink
+                phone={order.wa_conversations?.wa_id ?? order.phone}
                 className="admin-btn-secondary !min-h-[42px] !text-brand"
               >
                 واتساب
-              </a>
+              </WaChatLink>
             </div>
           ) : null}
           {order.location_url && /^https:\/\//.test(order.location_url) ? (

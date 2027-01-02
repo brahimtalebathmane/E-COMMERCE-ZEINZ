@@ -7,7 +7,8 @@ import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
 import { keepChannelWhileVisible } from "@/lib/supabase/realtime-visible";
 import { adminAr as a } from "@/locales/admin-ar";
-import { buildTelLink, buildWaMeLink } from "@/lib/whatsapp-inbox/wa-me";
+import { buildTelLink } from "@/lib/whatsapp-inbox/wa-me";
+import { useWaChatLink } from "@/components/admin/WaChatLink";
 import {
   adSummary,
   conversationActionPatch,
@@ -251,7 +252,7 @@ export function ConversationView({
   const name = conv.customer_name ?? phone ?? ti.unknownCustomer;
   const win = serviceWindow(conv, nowMs);
   const mode = modeState(conv, nowMs);
-  const waMe = buildWaMeLink(conv);
+  const { href: waMe, newTab: waNewTab } = useWaChatLink(conv.wa_id);
   const tel = buildTelLink(conv);
   const ad = adSummary(conv.ad_source);
 
@@ -766,8 +767,7 @@ export function ConversationView({
           {waMe ? (
             <a
               href={waMe}
-              target="_blank"
-              rel="noopener noreferrer"
+              {...(waNewTab ? { target: "_blank", rel: "noopener noreferrer" } : {})}
               className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-[var(--chat-panel)] px-4 text-[14px] font-semibold text-ink ring-1 ring-[var(--chat-divider)]"
             >
               <ChatIcon size={18} className="text-[var(--chat-brand)]" />

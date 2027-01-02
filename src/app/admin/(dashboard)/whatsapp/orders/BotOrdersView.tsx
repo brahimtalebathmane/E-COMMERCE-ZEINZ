@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { AdminActionMenu, AdminBadge, AdminButton, AdminCard, AdminEmptyState } from "@/components/admin/ui";
 import { ChatIcon, PhoneIcon } from "@/components/admin/AdminIcons";
-import { buildTelLink, buildWaMeLink } from "@/lib/whatsapp-inbox/wa-me";
+import { buildTelLink } from "@/lib/whatsapp-inbox/wa-me";
+import { useWaChatLink } from "@/components/admin/WaChatLink";
 import { markBotOrderNoAnswerAction, setBotOrderStatusAction } from "./actions";
 import { PostponeForm } from "../../postponed/PostponeControls";
 import { CancelReasonPicker } from "@/components/admin/CancelReasonPicker";
@@ -85,7 +86,7 @@ function OrderCard({ row, canConfirm, canCancel }: { row: BotOrderRow; canConfir
       if (r.ok) router.refresh();
     });
 
-  const waMe = buildWaMeLink({ wa_id: row.wa_conversations?.wa_id });
+  const { href: waMe, newTab: waNewTab } = useWaChatLink(row.wa_conversations?.wa_id);
   const waTel = buildTelLink({ wa_id: row.wa_conversations?.wa_id });
   const price = `${Number(row.total_price)} ${row.currency}`;
 
@@ -144,7 +145,7 @@ function OrderCard({ row, canConfirm, canCancel }: { row: BotOrderRow; canConfir
           className="[&>button]:!h-11 [&>button]:!w-11 [&>button]:!rounded-xl"
           items={[
             { label: "فتح المحادثة", href: `/admin/whatsapp/${row.wa_conversation_id}` },
-            { label: "فتح في واتساب", href: waMe ?? "#", external: true, hidden: !waMe },
+            { label: "فتح في واتساب", href: waMe ?? "#", external: waNewTab, hidden: !waMe },
             { label: "اتصال برقم المحادثة", href: waTel ?? "#", hidden: !waTel },
           ]}
         />

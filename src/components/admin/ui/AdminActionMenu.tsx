@@ -123,7 +123,21 @@ export function AdminActionMenu({
     }`;
 
   const renderItem = (item: AdminMenuItem) =>
-    item.href ? (
+    item.href && !item.href.startsWith("/") ? (
+      // Absolute / app links (wa.me, intent://, whatsapp-smb://): a plain link so the tap opens it directly.
+      <a
+        key={item.label}
+        href={item.href}
+        target={item.external ? "_blank" : undefined}
+        rel={item.external ? "noopener noreferrer" : undefined}
+        role="menuitem"
+        className={rowClass(item)}
+        onClick={() => setOpen(false)}
+      >
+        {item.icon ? <span className="shrink-0 opacity-80">{item.icon}</span> : null}
+        <span className="min-w-0 flex-1 truncate">{item.label}</span>
+      </a>
+    ) : item.href ? (
       <Link
         key={item.label}
         href={item.href}
