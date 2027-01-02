@@ -651,7 +651,7 @@ export async function editBotOrder(supabase: SupabaseClient, input: BotEditInput
       .from("order_status_history")
       .insert({
         order_id: o.id,
-        old_status: null,
+        old_status: o.status,
         new_status: "customer edited",
         changed_by: null,
         detail: { via: "bot", changed, quantity: changed.includes("quantity") ? { from: curQ, to: q } : undefined, total: { from: oldTotal, to: newTotal } },

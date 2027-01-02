@@ -111,7 +111,10 @@ export async function postponeCustomerOrderAction(input: {
       p_source: "staff",
       p_user: session.access.userId,
     });
-    if (error) return { ok: false, error: error.message };
+    if (error) {
+      console.error("[postponed] order_customer_postpone", { orderId: input.orderId, error: error.message });
+      return { ok: false, error: "تعذّر التأجيل. حاول مرة أخرى." };
+    }
     const r = (data ?? {}) as Record<string, unknown>;
     if (r.ok !== true) return { ok: false, error: errorText(r.error, "تعذّر التأجيل.") };
     revalidate();

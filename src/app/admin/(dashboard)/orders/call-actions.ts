@@ -46,7 +46,10 @@ export async function markNoAnswerAction(orderId: string, notifyCustomer = true)
     const session = await assertPermission(PERMISSIONS.confirm_orders);
     const supabase = createServiceClient();
     const { data, error } = await supabase.rpc("order_mark_no_answer", { p_order: orderId, p_user: session.access.userId, p_source: "staff" });
-    if (error) return { ok: false, error: error.message };
+    if (error) {
+      console.error("[call-actions] order_mark_no_answer", { orderId, error: error.message });
+      return { ok: false, error: "تعذّر تسجيل «لا يرد». حاول مرة أخرى." };
+    }
     const r = (data ?? {}) as Record<string, unknown>;
     if (r.ok !== true) return { ok: false, error: r.error === "not_open" ? "تمت معالجة هذا الطلب مسبقاً." : "تعذّر تسجيل «لا يرد»." };
     revalidate();
