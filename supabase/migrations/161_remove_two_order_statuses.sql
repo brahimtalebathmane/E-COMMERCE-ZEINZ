@@ -56,10 +56,11 @@ begin
 end
 $f$;
 
-select pg_temp.patch161('public.admin_orders_summary(uuid,jsonb)',
-  E'      count(*) filter (where b.status = ''requires_human_intervention'') as needs_attention,\n', '');
+-- The JSON key first (it reads the column), then the column.
 select pg_temp.patch161('public.admin_orders_summary(uuid,jsonb)',
   E'        ''needsAttention'', t.needs_attention,\n', '');
+select pg_temp.patch161('public.admin_orders_summary(uuid,jsonb)',
+  E'      count(*) filter (where b.status = ''requires_human_intervention'') as needs_attention,\n', '');
 select pg_temp.patch161('public.ads_engine_objection_samples(uuid,timestamp with time zone,integer)',
   $o$o.status in ('cancelled', 'closed_incomplete')$o$, $n$o.status in ('cancelled')$n$);
 select pg_temp.patch161('public.ads_engine_orders(date,date,text)',
