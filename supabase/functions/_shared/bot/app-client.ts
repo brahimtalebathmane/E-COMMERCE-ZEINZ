@@ -67,6 +67,24 @@ export function createAppClient(opts: { baseUrl: string; serviceKey: string; fet
         ...(typeof data.orderId === "string" ? { orderId: data.orderId } : {}),
       };
     },
+    async editOrder(input) {
+      const { status, data } = await post({ action: "edit_order", ...input });
+      if (status === 200 && data.ok === true && typeof data.orderId === "string") {
+        return {
+          ok: true,
+          orderId: data.orderId,
+          status: String(data.status ?? ""),
+          changed: Array.isArray(data.changed) ? (data.changed.filter((c: unknown) => c === "quantity" || c === "place") as Array<"quantity" | "place">) : [],
+          total: Number(data.total),
+          oldTotal: Number(data.oldTotal),
+          quantity: Number(data.quantity),
+          currency: String(data.currency ?? "MRU"),
+          deliveryAgentId: typeof data.deliveryAgentId === "string" ? data.deliveryAgentId : null,
+          deliveryState: typeof data.deliveryState === "string" ? data.deliveryState : null,
+        };
+      }
+      return { ok: false, error: typeof data.error === "string" ? data.error : `app answered ${status}`, ...(typeof data.status === "string" ? { status: data.status } : {}) };
+    },
     async addItem(input): Promise<AddItemResult> {
       const { status, data } = await post({ action: "add_item", ...input });
       if (status === 200 && data.ok === true && typeof data.orderId === "string") {

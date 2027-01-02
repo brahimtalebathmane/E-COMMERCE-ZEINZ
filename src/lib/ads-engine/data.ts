@@ -14,7 +14,7 @@ import { addDays } from "./settings";
  *  delivered  status 'shipped' (the app's delivered state, «تم التسليم»; older
  *             orders delivered before agents existed have no delivery_state)
  *  returned   status 'internal_return'
- *  cancelled  status 'cancelled' or 'closed_incomplete'; pre-dispatch when no
+ *  cancelled  status 'cancelled'; pre-dispatch when no
  *             agent accepted it, post-dispatch otherwise
  *  resolved   delivered, returned or cancelled (pending ones are excluded
  *             from rate numerators and denominators)
@@ -151,7 +151,7 @@ function deriveOrder(r: Record<string, unknown>, products: Map<string, Product>)
   const ds = r.delivery_state ? String(r.delivery_state) : null;
   const delivered = status === "shipped";
   const returned = status === "internal_return";
-  const cancelled = status === "cancelled" || status === "closed_incomplete";
+  const cancelled = status === "cancelled";
   const confirmed =
     ["confirmed", "shipped", "internal_return"].includes(status) || r.confirm_state === "confirmed" || r.confirmed_hist === true;
   const dispatched = delivered || r.accepted_at != null || (ds != null && ["accepted", "delivered", "postponed", "no_answer"].includes(ds));

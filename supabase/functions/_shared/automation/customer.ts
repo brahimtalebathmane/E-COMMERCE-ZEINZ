@@ -42,7 +42,8 @@ export type CustomerDeps = SendDeps & {
 /** The customer service window, with the same 10-minute margin as the rest of the code. */
 export const WINDOW_MS = 24 * 60 * 60 * 1000 - 10 * 60 * 1000;
 
-const OPEN_CONFIRM_STATES = ["awaiting", "reminded_1", "reminded_2", "call_list"];
+// 160: «تأكيد الطلب» always works while the order is open, also after «تعديل الطلب» (edit_requested, older orders).
+const OPEN_CONFIRM_STATES = ["awaiting", "reminded_1", "reminded_2", "call_list", "edit_requested"];
 
 function windowOpen(o: OrderBrief, nowMs: number): boolean {
   const last = o.conversation?.last_customer_message_at ? Date.parse(o.conversation.last_customer_message_at) : NaN;
@@ -292,6 +293,8 @@ export async function handleCustomerButton(input: ButtonInput, settings: Automat
 
   if (p.kind === "cancel") return customerCancel(input, p.orderId, p.confirm, settings, deps, lang, reply);
 
+  if (p.kind === "edit_field") return editFieldPicked(input, p.orderId, p.field, settings, deps, lang, reply);
+
   if (p.kind !== "confirm") return "not_ours";
   const o = await deps.store.orderBrief(p.orderId);
   // Every message about an interior order carries the «not paid on delivery» notice (brief 2026-12-04).
@@ -303,21 +306,32 @@ export async function handleCustomerButton(input: ButtonInput, settings: Automat
   }
 
   if (p.choice === "edit") {
-    if (o.status !== "pending" && o.status !== "confirmed") {
+    // 160: «تعديل الطلب» opens a list (المكان، الكمية، وقت التوصيل، السعر، ضغطت بالخطأ). The order keeps
+    // its status (a confirmed order stays confirmed, «تأكيد الطلب» still works): the bot applies the change.
+    if (!["pending", "no_answer", "customer_postponed", "confirmed"].includes(o.status)) {
       await reply(TEXTS.notOpen, "confirm_answer");
       return "not_open";
     }
-    const changed = await deps.store.setConfirmState(o.id, OPEN_CONFIRM_STATES.concat(["confirmed"]), "edit_requested");
-    if (!changed) {
-      await reply(about(TEXTS.editAgain), "confirm_answer");
-      return "edit_requested";
-    }
-    await deps.store.flagOrder(o.id, "الزبون طلب تعديل الطلب");
-    await deps.app
-      .notifyHandoff({ conversationId: input.conversationId, customerName: null, reason: "الزبون ضغط «تعديل الطلب»", kind: "notice" })
-      .catch((e) => deps.log("automation: edit push failed", { orderId: o.id, error: e instanceof Error ? e.message : String(e) }));
-    // 150: a Nouakchott order: the customer may send a new location or write the address.
-    await reply(isInteriorOrder(o) ? about(TEXTS.edit) : TEXTS.editLocation, "confirm_answer");
+    const m = TEXTS.editMenu;
+    const fields = ["place", "quantity", "time", "price", "mistake"] as const;
+    await autoSend(
+      {
+        to,
+        text: m.body,
+        interactive: {
+          type: "list",
+          button: m.button,
+          sectionTitle: m.section,
+          rows: fields.map((f) => ({ id: encodePayload({ kind: "edit_field", orderId: o.id, field: f }), title: m.rows[f] })),
+        },
+        fallbackText: isInteriorOrder(o) ? about(TEXTS.edit) : TEXTS.editLocation,
+        purpose: "edit_menu",
+        externalId: `edit-menu-${o.id}-${deps.now()}`,
+        extraRaw: { order_id: o.id },
+      },
+      settings,
+      deps,
+    );
     return "edit_requested";
   }
 
@@ -326,8 +340,10 @@ export async function handleCustomerButton(input: ButtonInput, settings: Automat
     await reply(about(TEXTS.alreadyConfirmed), "confirm_answer");
     return "already_confirmed";
   }
-  if (o.status !== "pending" || (o.confirm_state && !OPEN_CONFIRM_STATES.includes(o.confirm_state))) {
-    await reply(o.confirm_state === "edit_requested" ? about(TEXTS.editAgain) : TEXTS.notOpen, "confirm_answer");
+  // 160: «لا يرد» / «مؤجل» before confirmation: the customer's tap confirms too (same path).
+  const openUnconfirmed = o.status === "no_answer" || o.status === "customer_postponed";
+  if (!openUnconfirmed && (o.status !== "pending" || (o.confirm_state && !OPEN_CONFIRM_STATES.includes(o.confirm_state)))) {
+    await reply(TEXTS.notOpen, "confirm_answer");
     return "not_open";
   }
   if (!deps.app.orderAction) return "failed";
@@ -346,6 +362,38 @@ export async function handleCustomerButton(input: ButtonInput, settings: Automat
   await deps.store.setConfirmState(o.id, OPEN_CONFIRM_STATES, "confirmed");
   await reply(about(TEXTS.confirmed), "confirm_answer");
   return "confirmed";
+}
+
+/**
+ * 160: the row picked in the «تعديل الطلب» list. Nothing changes here: the
+ * answer asks for the new value, and the bot applies it (update_order for the
+ * place and the quantity, postpone_order for the time, the negotiation rule for
+ * the price). «ضغطت بالخطأ»: the order stays as it is.
+ */
+async function editFieldPicked(
+  input: ButtonInput,
+  orderId: string,
+  field: "place" | "quantity" | "time" | "price" | "mistake",
+  settings: AutomationSettings,
+  deps: CustomerDeps,
+  lang: Lang,
+  reply: (text: string, purpose: string) => Promise<unknown>,
+): Promise<ButtonOutcome> {
+  const x = t(lang);
+  const o = await deps.store.orderBrief(orderId);
+  if (!o || o.deleted || o.wa_conversation_id !== input.conversationId || !["pending", "no_answer", "customer_postponed", "confirmed"].includes(o.status)) {
+    await reply(x.notOpen, "edit_answer");
+    return "not_open";
+  }
+  let text = x.editAsk[field];
+  if (field === "mistake" && o.status === "pending") text = `${text}\n${x.pressConfirm}`;
+  if (field === "place" && isInteriorOrder(o)) text = withInteriorNotice(text, o, lang);
+  await autoSend(
+    { to: { phone: input.waId, userId: null }, text, purpose: `edit_${field}`, externalId: `edit-${orderId}-${field}-${deps.now()}`, extraRaw: { order_id: orderId } },
+    settings,
+    deps,
+  );
+  return "edit_requested";
 }
 
 /**
@@ -465,20 +513,9 @@ async function customerCancel(
     deps.app
       .notifyHandoff({ conversationId: input.conversationId, customerName: null, reason, kind: "notice" })
       .catch((e) => deps.log("automation: cancel push failed", { orderId, error: e instanceof Error ? e.message : String(e) }));
-  if (o.status === "cancelled" || o.status === "closed_incomplete") {
+  if (o.status === "cancelled") {
     await reply(x.cancelAlready, "cancel_answer");
     return "cancel_already";
-  }
-  // 153b: an order the customer had postponed (never confirmed): closed «مغلق: لم يكتمل», no CancelledLead.
-  if (o.status === "customer_postponed") {
-    if (!confirm) {
-      await reply(withInteriorNotice(x.cancelKept, o, lang), "cancel_answer");
-      return "cancel_kept";
-    }
-    if (await deps.store.closePostponed?.(input.conversationId).catch(() => false)) {
-      await reply(x.cancelDone, "cancel_answer");
-      return "cancelled";
-    }
   }
   if (o.status === "shipped") {
     await reply(x.cancelDelivered, "cancel_answer");
@@ -499,7 +536,8 @@ async function customerCancel(
     await reply(x.cancelTeam, "cancel_answer");
     return "cancel_team";
   }
-  const r = await deps.app.orderAction({ action: "cancel", orderId: o.id, cancelSource: "customer" });
+  // 160: every cancellation ends as «ملغى» with its reason (a postponed or «لا يرد» order too).
+  const r = await deps.app.orderAction({ action: "cancel", orderId: o.id, cancelSource: "customer", cancelReason: "changed_mind", cancelNote: CUSTOMER_CANCEL_NOTE });
   if (!r.ok) {
     deps.log("automation: customer cancel refused", { orderId: o.id, error: r.error });
     await deps.store.flagOrder(o.id, `تعذر الإلغاء الآلي: ${r.error}`);

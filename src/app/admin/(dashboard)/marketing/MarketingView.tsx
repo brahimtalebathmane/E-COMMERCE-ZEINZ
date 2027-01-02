@@ -145,7 +145,7 @@ const AUDIENCE_LABEL: Record<AudienceType, string> = {
 };
 
 /** 144: order statuses the by_orders audience offers (the order's current status). */
-const ORDER_STATUS_OPTIONS = ["pending", "confirmed", "shipped", "cancelled", "internal_return", "requires_human_intervention"] as const;
+const ORDER_STATUS_OPTIONS = ["pending", "no_answer", "customer_postponed", "confirmed", "shipped", "cancelled", "internal_return"] as const;
 type OrderStatusOption = (typeof ORDER_STATUS_OPTIONS)[number];
 
 const DATE_FORMATTER = new Intl.DateTimeFormat("ar", { dateStyle: "medium", timeStyle: "short" });

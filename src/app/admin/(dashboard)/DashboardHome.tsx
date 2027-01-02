@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { OrderStatusBadge } from "@/components/admin/OrderStatusBadge";
 import type { ReactNode } from "react";
 import { adminAr as a } from "@/locales/admin-ar";
 import { formatMoney } from "@/lib/currency";
@@ -20,7 +21,7 @@ import {
   TrendUpIcon,
   TruckIcon,
 } from "@/components/admin/AdminIcons";
-import { AdminBadge, AdminEmptyState, AdminKpiTile, orderStatusHue } from "@/components/admin/ui";
+import { AdminEmptyState, AdminKpiTile } from "@/components/admin/ui";
 
 export type DashboardDay = {
   key: string;
@@ -52,6 +53,12 @@ export type DashboardData = {
     status: OrderStatus;
     total: number;
     orderedAt: string;
+    /** 160: for the shown status («لا يرد» / «مؤجل» + «مؤكد»). */
+    postponed_until?: string | null;
+    delivery_state?: string | null;
+    delivery_agent_id?: string | null;
+    call_outcome?: string | null;
+    auto_cancel_at?: string | null;
   }[];
   /** Owned products with revenue but no cost price — netProfit above is
    *  overstated by an unknown amount when this is > 0. See A9/C1. */
@@ -522,9 +529,7 @@ export function DashboardHome({
                           <span className="text-[14px] font-bold tabular-nums text-ink" dir="ltr">
                             {formatMoney(o.total, currency)}
                           </span>
-                          <AdminBadge hue={orderStatusHue(o.status)} size="sm">
-                            {a.orderStatus[o.status]}
-                          </AdminBadge>
+                          <OrderStatusBadge order={o} sub={false} />
                         </div>
                       </Link>
                     </li>

@@ -11,13 +11,12 @@ import type { OrderStatus } from "@/types";
 
 export const FILTER_STATUSES: OrderStatus[] = [
   "pending",
+  "no_answer",
+  "customer_postponed",
   "confirmed",
   "shipped",
-  "cancelled",
   "internal_return",
-  "requires_human_intervention",
-  "customer_postponed",
-  "closed_incomplete",
+  "cancelled",
 ];
 
 export const OLDER_THAN_PRESETS = [7, 30, 60] as const;

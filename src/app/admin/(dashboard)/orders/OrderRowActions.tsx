@@ -14,20 +14,14 @@ type Props = {
   status: OrderStatus;
 };
 
-const ALL_STATUSES: OrderStatus[] = [
-  "pending",
-  "confirmed",
-  "shipped",
-  "cancelled",
-  "requires_human_intervention",
-  "internal_return",
-  // 153: «مؤجل من الزبون» is shown, never picked here (postponing goes through «تأجيل»: reason + time).
-  "customer_postponed",
-  "closed_incomplete",
-];
+const ALL_STATUSES: OrderStatus[] = ["pending", "no_answer", "customer_postponed", "confirmed", "shipped", "internal_return"];
 
-/** Shown when it is the order's status, never offered as a choice. */
-const DISPLAY_ONLY: OrderStatus[] = ["customer_postponed"];
+/**
+ * Shown when it is the order's status, never offered as a choice: «لا يرد» and
+ * «مؤجل» have their own buttons (a call attempt / a time), and a cancel needs
+ * a reason (the order modal's «إلغاء»).
+ */
+const DISPLAY_ONLY: OrderStatus[] = ["no_answer", "customer_postponed"];
 
 export function OrderRowActions({ orderId, status }: Props) {
   const access = useAdminAccess();

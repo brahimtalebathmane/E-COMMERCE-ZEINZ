@@ -490,10 +490,9 @@ const STATUS_AR: Record<string, string> = {
   confirmed: "مؤكد",
   shipped: "تم التسليم",
   cancelled: "ملغى",
-  requires_human_intervention: "يحتاج متابعة بشرية",
-  internal_return: "مرتجع داخلي",
-  customer_postponed: "مؤجل من الزبون",
-  closed_incomplete: "مغلق: لم يكتمل",
+  no_answer: "لا يرد",
+  customer_postponed: "مؤجل",
+  internal_return: "مرتجع",
 };
 
 const EVENT_AR: Record<string, string> = {
@@ -513,8 +512,15 @@ const EVENT_AR: Record<string, string> = {
   "postponement rescheduled": "تغيير موعد التأجيل",
   "postponement answer": "رد الزبون على التذكير",
   "postponed order resumed": "راسلنا الزبون: عاد الطلب إلى التأكيد العادي",
-  "postponed order closed": "أُغلق الطلب: لم يكتمل",
+  "postponed order closed": "أُغلق الطلب",
   "order reopened": "أُعيد فتح الطلب",
+  // 160: «لا يرد» and the automatic cancellation.
+  "call no answer": "لا يرد (محاولة اتصال)",
+  "no answer order resumed": "راسلنا الزبون: عاد الطلب إلى التأكيد",
+  "auto cancel stopped": "توقف الإلغاء التلقائي: راسلنا الزبون",
+  "customer edited": "عدّل الزبون طلبه (البوت)",
+  "auto cancelled": "أُلغي تلقائياً",
+  "auto cancel failed": "تعذّر الإلغاء التلقائي",
 };
 
 const POSTPONE_REASON_AR: Record<string, string> = {
@@ -528,6 +534,7 @@ const POSTPONE_WHEN_AR: Record<string, string> = {
   tonight: "اليوم مساءً",
   tomorrow: "غدًا",
   in_3_days: "بعد 3 أيام",
+  in_week: "بعد أسبوع",
   exact: "تاريخ ووقت محدد",
   unset: "لم يحدد",
 };

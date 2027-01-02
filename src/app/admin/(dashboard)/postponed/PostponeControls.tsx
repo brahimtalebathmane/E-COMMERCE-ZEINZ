@@ -7,14 +7,14 @@ import {
   loadOrderPostponementAction,
   postponeCustomerOrderAction,
   postponementStaffAction,
-  reopenOrderAction,
   sendPostponeReminderNowAction,
 } from "./actions";
+import { CancelReasonPicker } from "@/components/admin/CancelReasonPicker";
 import {
   DUE_KIND_LABEL,
   fmtAt,
-  POSTPONE_DUE_KINDS,
   POSTPONE_REASONS,
+  STAFF_DUE_KINDS,
   REASON_LABEL,
   reminderLine,
   RESPONSE_LABEL,
@@ -27,11 +27,16 @@ const buttonClass =
 const primaryClass =
   "min-h-[40px] touch-manipulation rounded-xl bg-brand px-3 text-[13px] font-semibold text-white disabled:opacity-50";
 
-/** «تأجيل» on a pending order: the reason and the time (one WhatsApp reminder goes later). */
-export function PostponeForm({ orderId, onDone }: { orderId: string; onDone: () => void }) {
-  const [open, setOpen] = useState(false);
-  const [reason, setReason] = useState<string>("call_later");
-  const [kind, setKind] = useState<string>("unset");
+/**
+ * «مؤجل» on an order not yet confirmed: a time (shortcut or exact date); the
+ * reason is optional. ONE WhatsApp reminder goes at that time (08:00–22:00), in
+ * the customer's language; 48 h after it the order is cancelled automatically
+ * if the customer never writes.
+ */
+export function PostponeForm({ orderId, onDone, openByDefault = false }: { orderId: string; onDone: () => void; openByDefault?: boolean }) {
+  const [open, setOpen] = useState(openByDefault);
+  const [reason, setReason] = useState<string>("");
+  const [kind, setKind] = useState<string>("tomorrow");
   const [picker, setPicker] = useState(() => tomorrowPicker(10));
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -39,7 +44,7 @@ export function PostponeForm({ orderId, onDone }: { orderId: string; onDone: () 
   if (!open) {
     return (
       <button type="button" className={buttonClass} onClick={() => setOpen(true)}>
-        تأجيل (الزبون غير جاهز)
+        مؤجل
       </button>
     );
   }
@@ -52,34 +57,27 @@ export function PostponeForm({ orderId, onDone }: { orderId: string; onDone: () 
       toast.error(r.error);
       return;
     }
-    toast.success(r.data.remindAt ? `تم التأجيل. تذكير واتساب واحد: ${fmtAt(r.data.remindAt)}` : "تم التأجيل.");
+    toast.success(r.data.remindAt ? `مؤجل. تذكير واتساب واحد: ${fmtAt(r.data.remindAt)}` : "مؤجل.");
     setOpen(false);
     onDone();
   }
 
   return (
     <div className="space-y-2 rounded-xl bg-fill p-3">
-      <div className="grid gap-2 sm:grid-cols-2">
-        <label className="text-xs text-muted">
-          السبب
-          <select className="admin-input mt-1 !min-h-[40px]" value={reason} disabled={busy} onChange={(e) => setReason(e.target.value)}>
-            {POSTPONE_REASONS.map((r) => (
-              <option key={r.key} value={r.key}>
-                {r.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="text-xs text-muted">
-          الموعد
-          <select className="admin-input mt-1 !min-h-[40px]" value={kind} disabled={busy} onChange={(e) => setKind(e.target.value)}>
-            {POSTPONE_DUE_KINDS.map((k) => (
-              <option key={k.key} value={k.key}>
-                {k.label}
-              </option>
-            ))}
-          </select>
-        </label>
+      <p className="text-xs font-semibold text-muted">الموعد</p>
+      <div className="flex flex-wrap gap-1.5">
+        {STAFF_DUE_KINDS.map((k) => (
+          <button
+            key={k.key}
+            type="button"
+            aria-pressed={kind === k.key}
+            disabled={busy}
+            onClick={() => setKind(k.key)}
+            className="min-h-[36px] touch-manipulation rounded-xl bg-surface px-3 text-[13px] font-semibold text-ink disabled:opacity-50 aria-pressed:bg-brand aria-pressed:text-white"
+          >
+            {k.label}
+          </button>
+        ))}
       </div>
       {kind === "exact" ? (
         <input
@@ -91,6 +89,17 @@ export function PostponeForm({ orderId, onDone }: { orderId: string; onDone: () 
           className="admin-input !min-h-[40px]"
         />
       ) : null}
+      <label className="block text-xs text-muted">
+        السبب (اختياري)
+        <select className="admin-input mt-1 !min-h-[40px]" value={reason} disabled={busy} onChange={(e) => setReason(e.target.value)}>
+          <option value="">—</option>
+          {POSTPONE_REASONS.map((r) => (
+            <option key={r.key} value={r.key}>
+              {r.label}
+            </option>
+          ))}
+        </select>
+      </label>
       <input
         type="text"
         maxLength={300}
@@ -101,11 +110,11 @@ export function PostponeForm({ orderId, onDone }: { orderId: string; onDone: () 
         className="admin-input !min-h-[40px]"
       />
       <p className="text-xs text-muted">
-        تذكير واتساب واحد فقط، بين 08:00 و22:00 بتوقيت نواكشوط. دون موعد: بعد 20 ساعة من آخر رسالة للزبون. لا يُطلب من أحد الاتصال.
+        تذكير واتساب واحد فقط بين 08:00 و22:00 بتوقيت نواكشوط. إذا لم يرد الزبون خلال 48 ساعة من وصول التذكير يُلغى الطلب تلقائياً.
       </p>
       <div className="flex flex-wrap gap-2">
         <button type="button" className={primaryClass} disabled={busy} onClick={() => void save()}>
-          تأجيل
+          حفظ
         </button>
         <button type="button" className={buttonClass} disabled={busy} onClick={() => setOpen(false)}>
           رجوع
@@ -130,6 +139,7 @@ export function PostponedActions({
   const [busy, setBusy] = useState(false);
   const [picking, setPicking] = useState(false);
   const [picker, setPicker] = useState(() => tomorrowPicker(10));
+  const [cancelling, setCancelling] = useState(false);
   const canRemind = reminderStatus === "scheduled" || reminderStatus === "waiting_template" || reminderStatus === "stopped" || reminderStatus === "cancelled";
   const canStop = reminderStatus === "scheduled" || reminderStatus === "waiting_template" || reminderStatus === "cancelled";
 
@@ -143,6 +153,7 @@ export function PostponedActions({
     }
     toast.success(done(r.data));
     setPicking(false);
+    setCancelling(false);
     onDone(status);
   }
 
@@ -175,16 +186,8 @@ export function PostponedActions({
             إيقاف التذكير
           </button>
         ) : null}
-        <button
-          type="button"
-          className={buttonClass}
-          disabled={busy}
-          onClick={() => {
-            if (!window.confirm("إغلاق الطلب «مغلق: لم يكتمل»؟ يمكن إعادة فتحه لاحقًا.")) return;
-            void run(postponementStaffAction(postponementId, "close"), () => "أُغلق الطلب: لم يكتمل.", "closed_incomplete");
-          }}
-        >
-          إغلاق
+        <button type="button" className={buttonClass} disabled={busy} onClick={() => setCancelling((v) => !v)}>
+          إلغاء الطلب
         </button>
       </div>
       {picking ? (
@@ -211,35 +214,20 @@ export function PostponedActions({
           </button>
         </div>
       ) : null}
+      {cancelling ? (
+        <CancelReasonPicker
+          busy={busy}
+          onClose={() => setCancelling(false)}
+          onCancel={(reason, note) =>
+            void run(postponementStaffAction(postponementId, "close", null, reason, note), () => "أُلغي الطلب.", "cancelled")
+          }
+        />
+      ) : null}
     </div>
   );
 }
 
-export function ReopenButton({ orderId, onDone }: { orderId: string; onDone: () => void }) {
-  const [busy, setBusy] = useState(false);
-  return (
-    <button
-      type="button"
-      className={buttonClass}
-      disabled={busy}
-      onClick={async () => {
-        setBusy(true);
-        const r = await reopenOrderAction(orderId);
-        setBusy(false);
-        if (!r.ok) {
-          toast.error(r.error);
-          return;
-        }
-        toast.success("أُعيد فتح الطلب: قيد الانتظار.");
-        onDone();
-      }}
-    >
-      إعادة فتح الطلب
-    </button>
-  );
-}
-
-/** The order modal's part: postpone a pending order, act on a postponed one, reopen a closed one. */
+/** The order modal's part: postpone an order not yet confirmed, act on a postponed one. */
 export function OrderPostponePanel({
   orderId,
   status,
@@ -256,7 +244,7 @@ export function OrderPostponePanel({
 
   useEffect(() => {
     let live = true;
-    if (status === "customer_postponed" || status === "closed_incomplete") {
+    if (status === "customer_postponed") {
       void loadOrderPostponementAction(orderId).then((r) => {
         if (live && r.ok) setInfo(r.data);
       });
@@ -271,23 +259,23 @@ export function OrderPostponePanel({
     setVersion((v) => v + 1);
   };
 
-  if (status === "pending" || status === "requires_human_intervention") {
+  if (status === "pending" || status === "no_answer") {
     if (!mayEdit) return null;
     return (
       <div className="border-t border-line pt-3">
-        <label className="text-[11px] font-semibold uppercase tracking-wide text-muted">تأجيل من الزبون</label>
+        <label className="text-[11px] font-semibold uppercase tracking-wide text-muted">مؤجل</label>
         <div className="mt-2">
           <PostponeForm orderId={orderId} onDone={() => refresh("customer_postponed")} />
         </div>
       </div>
     );
   }
-  if (status !== "customer_postponed" && status !== "closed_incomplete") return null;
+  if (status !== "customer_postponed") return null;
 
   return (
     <div className="border-t border-line pt-3 text-sm">
       <label className="text-[11px] font-semibold uppercase tracking-wide text-muted">
-        {status === "customer_postponed" ? "مؤجل من الزبون" : "مغلق: لم يكتمل"}
+        مؤجل
       </label>
       {info ? (
         <div className="mt-1 space-y-0.5">
@@ -308,8 +296,6 @@ export function OrderPostponePanel({
         <div className="mt-2">
           {status === "customer_postponed" && info && !info.ended_at ? (
             <PostponedActions orderId={orderId} postponementId={info.id} reminderStatus={info.reminder_status} onDone={refresh} />
-          ) : status === "closed_incomplete" ? (
-            <ReopenButton orderId={orderId} onDone={() => refresh("pending")} />
           ) : null}
         </div>
       ) : null}

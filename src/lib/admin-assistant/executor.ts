@@ -1,3 +1,4 @@
+import { isStaffCancelReason } from "@/lib/orders/cancel-reasons";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { revalidatePath } from "next/cache";
 import { BRAND_COLOR } from "@/lib/site-branding";
@@ -23,7 +24,6 @@ const ORDER_STATUSES: OrderStatus[] = [
   "confirmed",
   "shipped",
   "cancelled",
-  "requires_human_intervention",
   "internal_return",
 ];
 
@@ -485,7 +485,7 @@ async function listOrders(ctx: AdminToolContext, args: ToolResult): Promise<Tool
     .limit(limit);
 
   const status = asTrimmed(args.status);
-  if (status && (ORDER_STATUSES as string[]).includes(status)) {
+  if (status && ([...ORDER_STATUSES, "no_answer", "customer_postponed"] as string[]).includes(status)) {
     query = query.eq("status", status);
   }
 
@@ -551,6 +551,9 @@ async function updateOrderStatus(ctx: AdminToolContext, args: ToolResult): Promi
       requestHeaders: ctx.requestHeaders,
       changedBy: ctx.changedBy ?? null,
       returnDisposition: asTrimmed(args.return_disposition) === "damaged" ? "damaged" : null,
+      // 160: a cancel needs its reason (the assistant says «other» when the owner gave none).
+      cancelReason: status === "cancelled" ? (isStaffCancelReason(asTrimmed(args.cancel_reason)) ? asTrimmed(args.cancel_reason) : "other") : null,
+      cancelNote: status === "cancelled" ? "المساعد الإداري" : null,
     },
   );
 

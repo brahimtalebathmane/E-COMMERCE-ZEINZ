@@ -10,9 +10,10 @@ import { PostponedView, type PostponedBoard } from "./PostponedView";
 export const dynamic = "force-dynamic";
 
 /**
- * 153b: «المؤجلات». Before confirmation (we own it): one WhatsApp reminder,
- * never a call. After confirmation (the agent owns it): the agent's
- * postponements, «يحتاج متابعة» after two postponements or 3 days. Read fresh.
+ * 153b / 160: «المؤجلات». Before confirmation (we own it): one WhatsApp
+ * reminder, then the automatic cancel 48 h after it. After confirmation (the
+ * agent owns it): the agent's postponements. «لا يرد» orders and the last 14
+ * days' automatic cancellations. Read fresh.
  */
 export default async function PostponedPage() {
   await enforceAdminRoute();
@@ -34,7 +35,7 @@ export default async function PostponedPage() {
     <div className="space-y-4">
       <AdminPageHeader
         title="المؤجلات"
-        subtitle="تذكير واتساب واحد فقط لكل طلب مؤجل قبل التأكيد، دون اتصال. بعد التأكيد يتابع المندوب الزبون بنفسه."
+        subtitle="«مؤجل» و«لا يرد». قبل التأكيد: تذكير واتساب واحد ثم إلغاء تلقائي بعد 48 ساعة إن لم يرد. بعد التأكيد يتابع المندوب الزبون بنفسه."
       />
       {error ? (
         <p className="admin-alert-error" role="alert">

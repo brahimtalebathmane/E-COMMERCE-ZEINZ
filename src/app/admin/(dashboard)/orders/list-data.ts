@@ -36,7 +36,9 @@ export type OrdersSummary = {
     confirmed: number;
     shipped: number;
     cancelled: number;
-    needsAttention: number;
+    /** 160: «لا يرد» / «مؤجل» as the team sees them (confirmed ones with the mark included). */
+    noAnswer: number;
+    postponed: number;
     internalReturn: number;
   }[];
   /** Orders matching filters + tab + search. */
@@ -167,7 +169,8 @@ export async function loadOrdersSummary(
         confirmed: Number(t.confirmed) || 0,
         shipped: Number(t.shipped) || 0,
         cancelled: Number(t.cancelled) || 0,
-        needsAttention: Number(t.needsAttention) || 0,
+        noAnswer: Number(t.noAnswer) || 0,
+        postponed: Number(t.postponed) || 0,
         internalReturn: Number(t.internalReturn) || 0,
       })),
       matchingCount: Number(raw.matchingCount) || 0,

@@ -9,7 +9,7 @@ import type { AppClient, BotStore } from "../bot/types.ts";
 import type { WhatsAppProvider } from "../provider/types.ts";
 import { handleCustomerButton, sendCancelQuestion, sendOrderConfirmation, sendOrderUpdated, type CustomerDeps } from "./customer.ts";
 import { sendChatVideo } from "./video.ts";
-import { AUTOMATION_OFF, type AutomationSettings } from "./logic.ts";
+import { AUTOMATION_OFF, encodePayload, type AutomationSettings } from "./logic.ts";
 import type { AutomationDb, AutomationStore } from "./store.ts";
 import { runAutomationTick, type TickDeps } from "./tick.ts";
 
@@ -101,6 +101,18 @@ export function createAutomationRuntime(deps: RuntimeDeps): AutomationRuntime {
       video: {
         send: async (input) => sendChatVideo(input, await settings(), customer),
       },
+      // 160: a typed «نعم / أكد / ok…» to our summary goes through the «تأكيد الطلب» button's own path.
+      typedConfirm: async (input) =>
+        handleCustomerButton(
+          {
+            conversationId: input.conversationId,
+            waId: input.waId,
+            payload: encodePayload({ kind: "confirm", orderId: input.orderId, choice: "ok" }),
+            messageId: input.messageId,
+          },
+          await settings(),
+          customer,
+        ),
     },
     handlers: {
       button: async (input) => handleCustomerButton(input, await settings(), customer),

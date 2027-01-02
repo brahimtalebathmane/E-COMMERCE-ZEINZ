@@ -7,8 +7,10 @@ import { toast } from "sonner";
 import { useAdminAccess } from "@/components/admin/AdminPermissionsContext";
 import { canChangeOrderStatus } from "@/lib/auth/permissions";
 import { DUE_KIND_LABEL, fmtAt, REASON_LABEL, reminderLine, RESPONSE_LABEL } from "@/lib/orders/postponed";
+import { CANCEL_REASON_LABELS } from "@/lib/orders/cancel-reasons";
+import { statusSubline } from "@/lib/orders/display-status";
 import { savePostponeSettingsAction } from "./actions";
-import { PostponedActions, ReopenButton } from "./PostponeControls";
+import { PostponedActions } from "./PostponeControls";
 
 type BeforeItem = {
   postponement_id: string;
@@ -34,6 +36,8 @@ type BeforeItem = {
   close_at: string | null;
   source: string;
   created_at: string;
+  auto_cancel_at: string | null;
+  reminder_failed: boolean | null;
   section: "today" | "upcoming";
 };
 
@@ -48,25 +52,52 @@ type AfterItem = {
   product: string | null;
   postponed_until: string | null;
   agent_name: string | null;
+  delivery_agent_id: string | null;
+  auto_cancel_at: string | null;
   times: number;
   first_until: string | null;
   section: "today" | "upcoming" | "followup";
 };
 
-type ClosedItem = { order_id: string; short_code: string | null; customer_name: string | null; phone: string | null; product: string | null; updated_at: string; reason: string | null };
+type NoAnswerItem = {
+  order_id: string;
+  short_code: string | null;
+  customer_name: string | null;
+  phone: string | null;
+  wa_conversation_id: string | null;
+  product: string | null;
+  status: string;
+  call_attempts: number | null;
+  no_answer_at: string | null;
+  last_call_attempt_at: string | null;
+  auto_cancel_at: string | null;
+  agent_name: string | null;
+};
+
+type ClosedItem = {
+  order_id: string;
+  short_code: string | null;
+  customer_name: string | null;
+  phone: string | null;
+  product: string | null;
+  updated_at: string;
+  reason: string | null;
+  cancel_reason: string | null;
+};
 
 type StatRow = { key: string; total: number; sold: number; delivered: number; closed: number; open: number };
 
 export type PostponedBoard = {
   before?: BeforeItem[];
   after?: AfterItem[];
+  no_answer?: NoAnswerItem[];
   closed?: ClosedItem[];
   by_reason?: StatRow[];
   by_product?: StatRow[];
-  settings?: { auto_hours: number; close_days: number; template_status: Record<string, string>; template_checked_at: string | null };
+  settings?: { auto_hours: number; cancel_hours?: number; no_answer_hours?: number; template_status: Record<string, string>; template_checked_at: string | null };
 };
 
-type Tab = "today" | "upcoming" | "followup";
+type Tab = "today" | "upcoming" | "no_answer" | "followup";
 
 const code = (c: string | null, id: string) => `#${c ?? id.slice(0, 6).toUpperCase()}`;
 const pct = (a: number, b: number) => (b > 0 ? `${Math.round((a / b) * 100)}%` : "—");
@@ -89,7 +120,9 @@ export function PostponedView({ board, isOwner, readAt }: { board: PostponedBoar
 
   const before = useMemo(() => board.before ?? [], [board.before]);
   const after = useMemo(() => board.after ?? [], [board.after]);
+  const noAnswer = useMemo(() => board.no_answer ?? [], [board.no_answer]);
   const counts = {
+    no_answer: noAnswer.length,
     today: before.filter((b) => b.section === "today").length + after.filter((a) => a.section === "today").length,
     upcoming: before.filter((b) => b.section === "upcoming").length + after.filter((a) => a.section === "upcoming").length,
     followup: after.filter((a) => a.section === "followup").length,
@@ -97,10 +130,12 @@ export function PostponedView({ board, isOwner, readAt }: { board: PostponedBoar
   const chips: Array<[Tab, string]> = [
     ["today", "اليوم"],
     ["upcoming", "قادمة"],
-    ["followup", "يحتاج متابعة"],
+    ["no_answer", "لا يرد"],
+    ["followup", "تأجيل متكرر"],
   ];
-  const shownBefore = tab === "followup" ? [] : before.filter((b) => b.section === tab);
+  const shownBefore = before.filter((b) => b.section === tab);
   const shownAfter = after.filter((a) => a.section === tab);
+  const shownNoAnswer = tab === "no_answer" ? noAnswer : [];
   const tpl = board.settings?.template_status ?? {};
 
   return (
@@ -129,11 +164,13 @@ export function PostponedView({ board, isOwner, readAt }: { board: PostponedBoar
       <p className="text-[13px] text-muted">
         {tab === "followup"
           ? "طلبات مؤكدة أجّلها المندوب مرتين، أو مرت 3 أيام على موعدها الأول دون تسليم. تبقى مع المندوب."
-          : "قبل التأكيد: المسؤول نحن، تذكير واحد فقط. بعد التأكيد: المسؤول المندوب، ولا يُرسل للزبون شيء."}{" "}
+          : tab === "no_answer"
+            ? "طلبات لم يرد صاحبها على الاتصال. تُلغى تلقائياً بعد 48 ساعة من أول «لا يرد» إلا إذا راسلنا الزبون."
+            : "قبل التأكيد: تذكير واتساب واحد، ثم إلغاء تلقائي بعد 48 ساعة من وصوله إذا لم يرد. بعد التأكيد: يتابع المندوب، ولا يُرسل للزبون شيء."}{" "}
         آخر قراءة {fmtAt(readAt)}.
       </p>
 
-      {shownBefore.length === 0 && shownAfter.length === 0 ? <p className="text-sm text-muted">لا شيء في هذا القسم.</p> : null}
+      {shownBefore.length === 0 && shownAfter.length === 0 && shownNoAnswer.length === 0 ? <p className="text-sm text-muted">لا شيء في هذا القسم.</p> : null}
 
       {shownBefore.length > 0 ? (
         <ul className="divide-y divide-line overflow-hidden rounded-[14px] bg-surface">
@@ -145,6 +182,9 @@ export function PostponedView({ board, isOwner, readAt }: { board: PostponedBoar
                 </Link>
                 <span className="rounded-full bg-fill px-2 py-0.5 text-[11px] font-semibold text-muted">المسؤول: نحن</span>
                 {b.source === "bot" ? <span className="rounded-full bg-fill px-2 py-0.5 text-[11px] text-muted">سجّله البوت</span> : null}
+                {b.reminder_failed ? (
+                  <span className="rounded-full bg-[var(--hue-red-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--hue-red-fg)]">لم يصل التذكير</span>
+                ) : null}
               </div>
               <p className="text-[13px] text-muted" dir="auto">
                 {b.customer_name ?? "—"}
@@ -167,6 +207,8 @@ export function PostponedView({ board, isOwner, readAt }: { board: PostponedBoar
                 التذكير: {reminderLine(b)}
                 {b.response ? ` · ${RESPONSE_LABEL[b.response] ?? b.response}` : ""}
               </p>
+              {b.auto_cancel_at ? <p className="text-[12px] font-semibold text-danger">{statusSubline({ status: "customer_postponed", auto_cancel_at: b.auto_cancel_at })}</p> : null}
+              {b.reminder_failed ? <p className="text-[12px] text-muted">لن يُلغى تلقائياً لأن التذكير لم يصل. تابعه بنفسك.</p> : null}
               {b.reminder_error && (b.reminder_status === "failed" || b.reminder_status === "waiting_template" || b.reminder_status === "skipped") ? (
                 <p className="text-[12px] text-danger">{b.reminder_error}</p>
               ) : null}
@@ -184,7 +226,10 @@ export function PostponedView({ board, isOwner, readAt }: { board: PostponedBoar
                 <Link href={`/admin/orders?open=${a.order_id}`} prefetch={false} className="text-[15px] font-semibold text-ink underline-offset-2 hover:underline" dir="auto">
                   {code(a.short_code, a.order_id)} · {a.product ?? "—"}
                 </Link>
-                <span className="rounded-full bg-fill px-2 py-0.5 text-[11px] font-semibold text-muted">المسؤول: المندوب {a.agent_name ?? ""}</span>
+                <span className="rounded-full bg-[var(--hue-emerald-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--hue-emerald-fg)]">مؤكد</span>
+                <span className="rounded-full bg-fill px-2 py-0.5 text-[11px] font-semibold text-muted">
+                  {a.agent_name ? `المسؤول: المندوب ${a.agent_name}` : "بلا مندوب بعد"}
+                </span>
                 {a.section === "followup" ? (
                   <span className="rounded-full bg-[var(--hue-red-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--hue-red-fg)]">يحتاج متابعة</span>
                 ) : null}
@@ -197,7 +242,53 @@ export function PostponedView({ board, isOwner, readAt }: { board: PostponedBoar
                 مؤكد، مؤجل إلى {fmtAt(a.postponed_until)} · عدد التأجيلات: {a.times}
                 {a.first_until && a.times > 1 ? ` · أول موعد: ${fmtAt(a.first_until)}` : ""}
               </p>
-              <p className="text-[12px] text-muted">التذكير: لا يُرسل للزبون شيء؛ يصل المندوبَ تنبيه في الموعد.</p>
+              <p className="text-[12px] text-muted">
+                لا يُرسل للزبون شيء؛ {a.agent_name ? "يصل المندوبَ تنبيه في الموعد." : "يصل الفريقَ تنبيه في الموعد."}
+              </p>
+              {a.auto_cancel_at ? <p className="text-[12px] font-semibold text-danger">{statusSubline({ status: "confirmed", auto_cancel_at: a.auto_cancel_at })}</p> : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      {shownNoAnswer.length > 0 ? (
+        <ul className="divide-y divide-line overflow-hidden rounded-[14px] bg-surface">
+          {shownNoAnswer.map((n) => (
+            <li key={n.order_id} className="space-y-1 px-4 py-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <Link href={`/admin/orders?open=${n.order_id}`} prefetch={false} className="text-[15px] font-semibold text-ink underline-offset-2 hover:underline" dir="auto">
+                  {code(n.short_code, n.order_id)} · {n.product ?? "—"}
+                </Link>
+                <span className="rounded-full bg-[var(--hue-red-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--hue-red-fg)]">لا يرد</span>
+                {n.status === "confirmed" ? (
+                  <span className="rounded-full bg-[var(--hue-emerald-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--hue-emerald-fg)]">مؤكد</span>
+                ) : null}
+                {n.agent_name ? <span className="rounded-full bg-fill px-2 py-0.5 text-[11px] text-muted">المندوب {n.agent_name}</span> : null}
+              </div>
+              <p className="text-[13px] text-muted" dir="auto">
+                {n.customer_name ?? "—"}
+                {n.phone ? (
+                  <>
+                    {" · "}
+                    <a href={`tel:${n.phone}`} className="text-brand" dir="ltr">
+                      {n.phone}
+                    </a>
+                  </>
+                ) : null}
+                {n.wa_conversation_id ? (
+                  <>
+                    {" · "}
+                    <Link href={`/admin/whatsapp/${n.wa_conversation_id}`} prefetch={false} className="text-brand">
+                      المحادثة
+                    </Link>
+                  </>
+                ) : null}
+              </p>
+              <p className="text-[13px]">
+                المحاولات: {n.call_attempts ?? 1}
+                {n.last_call_attempt_at ? ` · آخر محاولة ${fmtAt(n.last_call_attempt_at)}` : ""}
+              </p>
+              {n.auto_cancel_at ? <p className="text-[12px] font-semibold text-danger">{statusSubline({ status: "no_answer", auto_cancel_at: n.auto_cancel_at })}</p> : null}
             </li>
           ))}
         </ul>
@@ -207,7 +298,7 @@ export function PostponedView({ board, isOwner, readAt }: { board: PostponedBoar
 
       {(board.closed ?? []).length > 0 ? (
         <details className="rounded-[14px] bg-surface p-4">
-          <summary className="cursor-pointer text-[14px] font-semibold">مغلق: لم يكتمل (آخر 14 يومًا) · {(board.closed ?? []).length}</summary>
+          <summary className="cursor-pointer text-[14px] font-semibold">أُلغي تلقائياً (آخر 14 يومًا) · {(board.closed ?? []).length}</summary>
           <ul className="mt-2 divide-y divide-line">
             {(board.closed ?? []).map((c) => (
               <li key={c.order_id} className="flex flex-wrap items-center gap-2 py-2">
@@ -215,16 +306,12 @@ export function PostponedView({ board, isOwner, readAt }: { board: PostponedBoar
                   {code(c.short_code, c.order_id)} · {c.product ?? "—"}
                 </Link>
                 <span className="text-[12px] text-muted" dir="auto">
-                  {c.customer_name ?? "—"} · {c.reason ? REASON_LABEL[c.reason] ?? c.reason : "—"} · {fmtAt(c.updated_at)}
+                  {c.customer_name ?? "—"} · {c.cancel_reason ? CANCEL_REASON_LABELS[c.cancel_reason] ?? c.cancel_reason : "—"} · {fmtAt(c.updated_at)}
                 </span>
-                {mayEdit ? (
-                  <span className="ms-auto">
-                    <ReopenButton orderId={c.order_id} onDone={refresh} />
-                  </span>
-                ) : null}
               </li>
             ))}
           </ul>
+          <p className="mt-2 text-[12px] text-muted">إذا راسلنا الزبون بعد الإلغاء يُفتح له طلب جديد عادي.</p>
         </details>
       ) : null}
 
@@ -236,7 +323,14 @@ export function PostponedView({ board, isOwner, readAt }: { board: PostponedBoar
         </p>
       </div>
 
-      {isOwner && board.settings ? <OwnerSettings autoHours={board.settings.auto_hours} closeDays={board.settings.close_days} onSaved={refresh} /> : null}
+      {isOwner && board.settings ? (
+        <OwnerSettings
+          autoHours={board.settings.auto_hours}
+          cancelHours={board.settings.cancel_hours ?? 48}
+          noAnswerHours={board.settings.no_answer_hours ?? 48}
+          onSaved={refresh}
+        />
+      ) : null}
     </div>
   );
 }
@@ -253,7 +347,7 @@ function Stats({ byReason, byProduct }: { byReason: StatRow[]; byProduct: StatRo
             <th className="py-1 text-start font-normal">مؤجلة</th>
             <th className="py-1 text-start font-normal">تحولت إلى بيع</th>
             <th className="py-1 text-start font-normal">سُلّمت</th>
-            <th className="py-1 text-start font-normal">أُغلقت</th>
+            <th className="py-1 text-start font-normal">أُلغيت</th>
             <th className="py-1 text-start font-normal">مفتوحة</th>
           </tr>
         </thead>
@@ -284,21 +378,26 @@ function Stats({ byReason, byProduct }: { byReason: StatRow[]; byProduct: StatRo
   );
 }
 
-function OwnerSettings({ autoHours, closeDays, onSaved }: { autoHours: number; closeDays: number; onSaved: () => void }) {
+function OwnerSettings({ autoHours, cancelHours, noAnswerHours, onSaved }: { autoHours: number; cancelHours: number; noAnswerHours: number; onSaved: () => void }) {
   const [hours, setHours] = useState(String(autoHours));
-  const [days, setDays] = useState(String(closeDays));
+  const [cancel, setCancel] = useState(String(cancelHours));
+  const [noAnswer, setNoAnswer] = useState(String(noAnswerHours));
   const [busy, setBusy] = useState(false);
   return (
     <div className="space-y-2 rounded-[14px] bg-surface p-4 text-[13px]">
-      <p className="font-semibold">إعدادات المؤجلات (المالك فقط)</p>
+      <p className="font-semibold">إعدادات المؤجلات والإلغاء التلقائي (المالك فقط)</p>
       <div className="flex flex-wrap items-end gap-3">
         <label className="text-muted">
           التذكير التلقائي دون موعد بعد (ساعات)
           <input type="number" min={1} max={72} dir="ltr" value={hours} disabled={busy} onChange={(e) => setHours(e.target.value)} className="admin-input mt-1 !min-h-[40px] max-w-[8rem]" />
         </label>
         <label className="text-muted">
-          الإغلاق «لم يكتمل» بعد (أيام)
-          <input type="number" min={1} max={30} dir="ltr" value={days} disabled={busy} onChange={(e) => setDays(e.target.value)} className="admin-input mt-1 !min-h-[40px] max-w-[8rem]" />
+          إلغاء «مؤجل» بعد وصول التذكير بـ (ساعات)
+          <input type="number" min={1} max={720} dir="ltr" value={cancel} disabled={busy} onChange={(e) => setCancel(e.target.value)} className="admin-input mt-1 !min-h-[40px] max-w-[8rem]" />
+        </label>
+        <label className="text-muted">
+          إلغاء «لا يرد» بعد أول محاولة بـ (ساعات)
+          <input type="number" min={1} max={720} dir="ltr" value={noAnswer} disabled={busy} onChange={(e) => setNoAnswer(e.target.value)} className="admin-input mt-1 !min-h-[40px] max-w-[8rem]" />
         </label>
         <button
           type="button"
@@ -306,7 +405,7 @@ function OwnerSettings({ autoHours, closeDays, onSaved }: { autoHours: number; c
           className="min-h-[40px] rounded-xl bg-brand px-4 text-[13px] font-semibold text-white disabled:opacity-50"
           onClick={async () => {
             setBusy(true);
-            const r = await savePostponeSettingsAction({ autoHours: Number(hours), closeDays: Number(days) });
+            const r = await savePostponeSettingsAction({ autoHours: Number(hours), cancelHours: Number(cancel), noAnswerHours: Number(noAnswer) });
             setBusy(false);
             if (!r.ok) {
               toast.error(r.error);

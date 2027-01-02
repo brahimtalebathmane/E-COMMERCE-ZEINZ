@@ -18,7 +18,8 @@ type Report = {
   day: string;
   thresholds: { reply_min: number; unassigned_min: number; pending_h: number; cash_days: number; stale_h: number };
   summary: { orders: number; confirmed: number; confirmation_rate: number | null; delivered: number; delivery_rate: number | null; cancelled: number; sales: number; profit: number };
-  problems: Record<"needs_attention" | "voice" | "call_list" | "unaccepted" | "overdue_postponed" | "awaiting_payment" | "old_pending", Row[]> & { total: number };
+  problems: Record<"needs_attention" | "voice" | "call_list" | "unaccepted" | "overdue_postponed" | "awaiting_payment" | "old_pending", Row[]> &
+    Partial<Record<"no_answer" | "postponed", Row[]>> & { total: number };
   staff: Record<
     "slow_replies" | "waiting_now" | "unassigned" | "price_edits" | "cancels_without_reason" | "shipped_incomplete" | "stock_negative" | "stock_missing" | "agent_cash_late" | "stale",
     Row[]
@@ -30,8 +31,8 @@ type Report = {
 };
 
 const REASON: Record<string, string> = { ...Object.fromEntries(CANCEL_REASONS.map((r) => [r.code, r.title])), unknown: "غير محدد" };
-const SOURCE: Record<string, string> = { customer: "الزبون", agent: "المندوب", staff: "الفريق" };
-const STATUS: Record<string, string> = { pending: "قيد الانتظار", confirmed: "مؤكد", requires_human_intervention: "يحتاج تدخلاً" };
+const SOURCE: Record<string, string> = { customer: "الزبون", agent: "المندوب", staff: "الفريق", auto: "تلقائي" };
+const STATUS: Record<string, string> = { pending: "قيد الانتظار", no_answer: "لا يرد", customer_postponed: "مؤجل", confirmed: "مؤكد" };
 const pct = (v: number | null) => (v === null || v === undefined ? "—" : `${v}%`);
 const money = (v: unknown) => `${Number(v ?? 0).toLocaleString("en-US")} أوقية`;
 const when = (v: unknown) => {
@@ -124,7 +125,7 @@ export default async function DailyReportPage({ searchParams }: { searchParams: 
   // The open chats' numbers, for «فتح في واتساب» (the report itself carries only names).
   const wa: WaIds = {};
   const convIds = r?.problems
-    ? [...new Set([...(r.problems.needs_attention ?? []), ...(r.problems.voice ?? []), ...(r.problems.call_list ?? [])].map((x) => x.conversation_id).filter((x): x is string => typeof x === "string"))]
+    ? [...new Set([...(r.problems.needs_attention ?? []), ...(r.problems.voice ?? []), ...(r.problems.call_list ?? []), ...(r.problems.no_answer ?? [])].map((x) => x.conversation_id).filter((x): x is string => typeof x === "string"))]
     : [];
   if (convIds.length) {
     const { data: convs } = await supabase.from("wa_conversations").select("id, wa_id").in("id", convIds);
@@ -182,6 +183,29 @@ function ReportBody({ r, wa }: { r: Report; wa: WaIds }) {
         <Items title="محادثات تنتظر شخصاً" rows={p.needs_attention} chat wa={wa} render={(x) => <>{String(x.name ?? "")} — {String(x.reason ?? "")} · {when(x.since)}</>} />
         <Items title="رسائل صوتية بلا رد" rows={p.voice} chat wa={wa} render={(x) => <>{String(x.name ?? "")} · {when(x.since)}</>} />
         <Items title="قائمة الاتصال (لم يُتصل بهم)" rows={p.call_list} wa={wa} call render={(x) => <>{code(x)} {x.product} — {String(x.customer ?? "")} · {when(x.since)}</>} />
+        <Items
+          title="لا يرد"
+          rows={p.no_answer ?? []}
+          wa={wa}
+          call
+          render={(x) => (
+            <>
+              {code(x)} {x.product} — {String(x.customer ?? "")} · {x.confirmed ? "مؤكد · " : ""}محاولات {String(x.attempts ?? 1)}
+              {x.auto_cancel_at ? ` · يُلغى ${when(x.auto_cancel_at)}` : ""}
+            </>
+          )}
+        />
+        <Items
+          title="مؤجل"
+          rows={p.postponed ?? []}
+          render={(x) => (
+            <>
+              {code(x)} {x.product} — {String(x.customer ?? "")} · {x.confirmed ? "مؤكد · " : ""}
+              {x.reminder_failed ? "لم يصل التذكير" : x.remind_at ? `التذكير ${when(x.remind_at)}` : x.until ? `الموعد ${when(x.until)}` : ""}
+              {x.auto_cancel_at ? ` · يُلغى ${when(x.auto_cancel_at)}` : ""}
+            </>
+          )}
+        />
         <Items title="مؤكدة بلا مندوب" rows={p.unaccepted} render={(x) => <>{code(x)} {x.product} — {String(x.area ?? "")} · {when(x.confirmed_at)}</>} />
         <Items title="مؤجلة فات موعدها" rows={p.overdue_postponed} render={(x) => <>{code(x)} {x.product} — {when(x.until)} · {String(x.agent ?? "بلا مندوب")}</>} />
         <Items title="دفع الداخل لم يُؤكَّد" rows={p.awaiting_payment} render={(x) => <>{code(x)} {x.product} — {money(x.total)} · {String(x.area ?? "")}</>} />

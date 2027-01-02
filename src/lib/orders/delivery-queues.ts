@@ -23,7 +23,7 @@ export type DeliveryQueues = { confirmed: QueueOrder[]; postponed: QueueOrder[] 
 
 export const EMPTY_QUEUES: DeliveryQueues = { confirmed: [], postponed: [] };
 
-const OPEN_STATUSES = ["pending", "confirmed", "requires_human_intervention"];
+const OPEN_STATUSES = ["pending", "no_answer", "customer_postponed", "confirmed"];
 
 /** "منذ 45 د" / "منذ 3 س" / "منذ 2 ي". */
 export function ageLabel(fromIso: string | null, nowMs: number): string {

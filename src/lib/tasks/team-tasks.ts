@@ -9,6 +9,8 @@ export type TeamTaskKind =
   | "chat_voice"
   | "chat_waiting"
   | "call"
+  | "no_answer"
+  | "postponed"
   | "unassigned"
   | "overdue"
   | "old_pending"
@@ -32,6 +34,8 @@ export const TASK_KIND_LABEL: Record<TeamTaskKind, string> = {
   chat_voice: "رسالة صوتية",
   chat_waiting: "عميل ينتظر ردًا",
   call: "مكالمة تأكيد",
+  no_answer: "لا يرد",
+  postponed: "مؤجل: لم يصل التذكير",
   unassigned: "مؤكد بلا مندوب",
   overdue: "مؤجل فات موعده",
   old_pending: "قيد الانتظار طويلًا",
@@ -41,7 +45,7 @@ export const TASK_KIND_LABEL: Record<TeamTaskKind, string> = {
 type Row = Record<string, unknown>;
 type Report = {
   thresholds?: { reply_min?: number; unassigned_min?: number; pending_h?: number };
-  problems?: Partial<Record<"needs_attention" | "voice" | "call_list" | "unaccepted" | "overdue_postponed" | "awaiting_payment" | "old_pending", Row[]>>;
+  problems?: Partial<Record<"needs_attention" | "voice" | "call_list" | "no_answer" | "postponed" | "unaccepted" | "overdue_postponed" | "awaiting_payment" | "old_pending", Row[]>>;
   staff?: Partial<Record<"waiting_now", Row[]>>;
   generated_at?: string;
 };
@@ -108,6 +112,30 @@ export function buildTeamTasks(raw: unknown, nowMs: number = Date.now()): TeamTa
 
   for (const x of p.call_list ?? []) {
     pushOrder({ key: `call:${str(x.id)}`, kind: "call", group: "order", title: join(code(x), x.customer), detail: str(x.product), href: orderHref(x.id), since: iso(x.since), lateAfterMin: 60 }, x.id);
+  }
+  // 160: «لا يرد» (with the automatic-cancel time) and «مؤجل» whose one reminder never reached the customer.
+  for (const x of p.no_answer ?? []) {
+    const cancelAt = iso(x.auto_cancel_at);
+    pushOrder(
+      {
+        key: `no_answer:${str(x.id)}`,
+        kind: "no_answer",
+        group: "order",
+        title: join(code(x), x.customer),
+        detail: join(x.product, x.confirmed ? "مؤكد" : "", cancelAt ? `يُلغى تلقائياً ${new Date(cancelAt).toISOString().slice(0, 16).replace("T", " ")}` : ""),
+        href: orderHref(x.id),
+        since: iso(x.since),
+        lateAfterMin: 24 * 60,
+      },
+      x.id,
+    );
+  }
+  for (const x of p.postponed ?? []) {
+    if (x.reminder_failed !== true) continue;
+    pushOrder(
+      { key: `postponed:${str(x.id)}`, kind: "postponed", group: "order", title: join(code(x), x.customer), detail: str(x.product), href: orderHref(x.id), since: iso(x.until), lateAfterMin: 0 },
+      x.id,
+    );
   }
   for (const x of p.unaccepted ?? []) {
     pushOrder({ key: `unassigned:${str(x.id)}`, kind: "unassigned", group: "order", title: join(code(x), x.product), detail: str(x.area), href: orderHref(x.id), since: iso(x.confirmed_at), lateAfterMin: unassignedMin }, x.id);

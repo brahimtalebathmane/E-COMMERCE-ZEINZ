@@ -249,7 +249,13 @@ export type Payload =
   /** 153b: the one reminder of a postponed order: «اليوم» / «غدًا» / «لاحقًا»; the id is the postponement. */
   | { kind: "postpone"; postponementId: string; choice: "today" | "tomorrow" | "later" }
   /** 153b: the day picked after «لاحقًا» (1, 2, 3, 7 days; 0 = «لا أعرف بعد»). */
-  | { kind: "postpone_day"; postponementId: string; days: number };
+  | { kind: "postpone_day"; postponementId: string; days: number }
+  /** 160: the row picked in the «تعديل الطلب» list (the order keeps its status). */
+  | { kind: "edit_field"; orderId: string; field: EditField };
+
+/** 160: what the customer wants to change after «تعديل الطلب». */
+export type EditField = "place" | "quantity" | "time" | "price" | "mistake";
+const EDIT_FIELDS: EditField[] = ["place", "quantity", "time", "price", "mistake"];
 
 /** 149: the reasons of «لست مهتمًا» that get their own payload. */
 export type PromoDeclineReason = "price" | "later" | "question";
@@ -311,6 +317,8 @@ export function encodePayload(p: Payload): string {
       return `za:pp:${p.postponementId}:${p.choice === "today" ? "t" : p.choice === "tomorrow" ? "m" : "l"}`;
     case "postpone_day":
       return `za:ppd:${p.postponementId}:${p.days}`;
+    case "edit_field":
+      return `za:ed:${p.orderId}:${p.field}`;
   }
 }
 
@@ -336,6 +344,9 @@ export function parsePayload(raw: string | null | undefined): Payload | null {
   }
   if (kind === "ppd" && UUID.test(a ?? "") && parts.length === 4 && ["0", "1", "2", "3", "7"].includes(b ?? "")) {
     return { kind: "postpone_day", postponementId: a, days: Number(b) };
+  }
+  if (kind === "ed" && UUID.test(a ?? "") && parts.length === 4 && (EDIT_FIELDS as string[]).includes(b ?? "")) {
+    return { kind: "edit_field", orderId: a, field: b as EditField };
   }
   if (kind === "pr" && UUID.test(a ?? "") && parts.length === 4) {
     const reason = (Object.keys(PROMO_REASON_CODES) as PromoDeclineReason[]).find((r) => PROMO_REASON_CODES[r] === b);
@@ -377,7 +388,7 @@ export function customerRoute(raw: string | null | undefined): "bot" | "button" 
   const p = parsePayload(raw);
   if (!p) return null;
   if (p.kind === "say" || p.kind === "area" || p.kind === "loc_nkc") return "bot";
-  if (p.kind === "confirm" || p.kind === "upsell" || p.kind === "area_out" || p.kind === "cancel" || p.kind === "feedback" || p.kind === "promo" || p.kind === "promo_reason" || p.kind === "postpone" || p.kind === "postpone_day") return "button";
+  if (p.kind === "confirm" || p.kind === "upsell" || p.kind === "area_out" || p.kind === "cancel" || p.kind === "feedback" || p.kind === "promo" || p.kind === "promo_reason" || p.kind === "postpone" || p.kind === "postpone_day" || p.kind === "edit_field") return "button";
   return null; // agent payloads from a customer number: ignored by the handler, the bot runs
 }
 
@@ -404,6 +415,58 @@ export function normalizeArabic(s: string | null | undefined): string {
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
+}
+
+// ------------------------------------------------------------ 160: typed «yes»
+
+const CONFIRM_WORDS = ["نعم", "ايه", "ايوه", "اكد", "اكدلي", "اكدو", "اكده", "تمام", "موافق", "ok", "okay", "oui", "confirmer", "confirme", "confirm", "accord"];
+/** Words that may sit next to the «yes» without changing it. */
+const CONFIRM_FILLER = ["d", "الطلب", "طلبي", "الطلبيه", "اخي", "شكرا", "من", "فضلك", "لو", "سمحت", "merci", "la", "ma", "commande", "svp", "s", "il", "vous", "plait", "و", "يا", "اخ"];
+/** Any of these makes it not a plain «yes» (a negation, a delay, a doubt). */
+const CONFIRM_STOP = ["لا", "ما", "مش", "ليس", "لست", "ماني", "non", "pas", "no", "not", "بعدين", "لاحقا", "غدا", "باكر", "demain", "plus", "tard", "لكن", "بس", "mais", "كم", "متى", "وين", "اين", "هل", "combien", "quand", "où", "ou"];
+
+function closeTo(word: string, target: string): boolean {
+  if (word === target) return true;
+  if (target.length < 4 || Math.abs(word.length - target.length) > 1) return false;
+  // One letter missing, added or changed (a typo), never for short words.
+  let i = 0;
+  let j = 0;
+  let edits = 0;
+  while (i < word.length && j < target.length) {
+    if (word[i] === target[j]) {
+      i += 1;
+      j += 1;
+      continue;
+    }
+    edits += 1;
+    if (edits > 1) return false;
+    if (word.length > target.length) i += 1;
+    else if (word.length < target.length) j += 1;
+    else {
+      i += 1;
+      j += 1;
+    }
+  }
+  return edits + (word.length - i) + (target.length - j) <= 1;
+}
+
+/**
+ * 160: «نعم / ايه / أكد / تمام / موافق / ok / oui / confirmer» (and near typos)
+ * typed as the answer to our summary: "yes" (confirm like the button),
+ * "maybe" (a confirm word with a question, an objection, a negation or a
+ * delay: answer, then ask «هل نؤكد طلبك؟»), or null.
+ */
+export function typedConfirm(raw: string | null | undefined): "yes" | "maybe" | null {
+  const text = (raw ?? "").trim();
+  if (!text || text.length > 80) return null;
+  const words = normalizeArabic(toLatinDigits(text)).replace(/['’]/g, " ").split(" ").filter(Boolean);
+  if (!words.length || words.length > 8) return null;
+  const isConfirm = (w: string) => CONFIRM_WORDS.some((c) => closeTo(w, c));
+  if (!words.some(isConfirm)) return null;
+  const question = /[?؟]/.test(text);
+  const stop = words.some((w) => CONFIRM_STOP.includes(w));
+  const other = words.some((w) => !isConfirm(w) && !CONFIRM_FILLER.includes(w) && !/^\p{N}+$/u.test(w));
+  return question || stop || other ? "maybe" : "yes";
 }
 
 export function fmtAmount(n: number): string {
@@ -803,22 +866,39 @@ export const NOUAKCHOTT_DISCOUNT = 100;
 export type ConfirmStep = "remind_1" | "remind_2" | "call_list" | null;
 
 /** What to do now with an order waiting for the customer's confirmation tap. */
+/**
+ * 160: a summary sent at night (22:00–07:59 Nouakchott = UTC) keeps its first
+ * reminder after 5 minutes; the last reminder waits for 08:30 and the call
+ * list for 09:30 (never at night). Null for a summary sent in the day.
+ */
+export function nightMorningAt(sentMs: number): number | null {
+  const d = new Date(sentMs);
+  const h = d.getUTCHours();
+  if (h >= 8 && h < 22) return null;
+  const day = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + (h >= 22 ? 1 : 0), 8, 30);
+  return day;
+}
+
 export function planConfirm(
   o: { status: string; confirm_state: string | null; confirm_sent_at: string | null },
   s: Pick<AutomationSettings, "confirm_reminders_enabled" | "confirm_reminder_1_minutes" | "confirm_reminder_2_minutes" | "confirm_call_list_minutes">,
   nowMs: number,
 ): ConfirmStep {
   if (o.status !== "pending" || !o.confirm_sent_at) return null;
-  const elapsed = nowMs - Date.parse(o.confirm_sent_at);
+  const sent = Date.parse(o.confirm_sent_at);
+  const elapsed = nowMs - sent;
   if (!Number.isFinite(elapsed)) return null;
   const m = elapsed / MINUTE;
-  const callAt = Math.max(s.confirm_call_list_minutes, s.confirm_reminder_2_minutes + 1);
+  const morning = nightMorningAt(sent);
+  // In minutes after the summary: the second reminder and the call list.
+  const r2 = morning === null ? s.confirm_reminder_2_minutes : Math.max(s.confirm_reminder_1_minutes + 1, (morning - sent) / MINUTE);
+  const callAt = morning === null ? Math.max(s.confirm_call_list_minutes, s.confirm_reminder_2_minutes + 1) : r2 + 60;
   if (!s.confirm_reminders_enabled) {
     // Without reminders the order still reaches the call list.
     return ["awaiting", "reminded_1", "reminded_2"].includes(o.confirm_state ?? "") && m >= callAt ? "call_list" : null;
   }
-  if (o.confirm_state === "awaiting" && m >= s.confirm_reminder_1_minutes) return m >= s.confirm_reminder_2_minutes ? "remind_2" : "remind_1";
-  if (o.confirm_state === "reminded_1" && m >= s.confirm_reminder_2_minutes) return "remind_2";
+  if (o.confirm_state === "awaiting" && m >= s.confirm_reminder_1_minutes) return m >= r2 ? "remind_2" : "remind_1";
+  if (o.confirm_state === "reminded_1" && m >= r2) return "remind_2";
   if (o.confirm_state === "reminded_2" && m >= callAt) return "call_list";
   return null;
 }

@@ -315,8 +315,7 @@ export const adminAr = {
     metricConfirmed: "مؤكد",
     metricShipped: "تم التسليم",
     metricCancelled: "ملغى",
-    metricNeedsAttention: "متابعة بشرية",
-    metricInternalReturn: "مرتجع داخلي",
+    metricInternalReturn: "مرتجع",
     segmentSummaryTitle: "ملخص الطلبات",
     newOrderBadge: "جديد",
     noOrdersHint: "ستظهر الطلبات الجديدة هنا فور وصولها — لا حاجة لتحديث الصفحة.",
@@ -491,15 +490,14 @@ export const adminAr = {
     confirmed: "مؤكد",
     shipped: "تم التسليم",
     cancelled: "ملغى",
-    requires_human_intervention: "يحتاج متابعة بشرية",
-    internal_return: "مرتجع داخلي",
-    customer_postponed: "مؤجل من الزبون",
-    closed_incomplete: "مغلق: لم يكتمل",
+    no_answer: "لا يرد",
+    customer_postponed: "مؤجل",
+    internal_return: "مرتجع",
   },
   analytics: {
     title: "تحليلات الأرباح",
     subtitle:
-      "صافي الربح = الإيرادات (الطلبات المسلّمة فقط) − تكلفة البضاعة − تكلفة التوصيل − الإنفاق الإعلاني (مباشر من Meta). المرتجعات الداخلية تُستثنى تلقائياً من الإيرادات والتكلفة.",
+      "صافي الربح = الإيرادات (الطلبات المسلّمة فقط) − تكلفة البضاعة − تكلفة التوصيل − الإنفاق الإعلاني (مباشر من Meta). المرتجعات تُستثنى تلقائياً من الإيرادات والتكلفة.",
 
     sectionOverviewTitle: "نظرة عامة",
     sectionFinancialTitle: "الملخص المالي",
@@ -538,7 +536,7 @@ export const adminAr = {
     startDateSaveFailed: "تعذر حفظ تاريخ بدء الحساب",
     noData: "لا توجد بيانات أرباح بعد. ستظهر هنا عند شحن أول طلب.",
     costMissing: "لم تُحدَّد التكلفة",
-    returnsNote: "مرتجع داخلي (مستبعد من الأرباح، بدون أي حدث Meta)",
+    returnsNote: "مرتجع (مستبعد من الأرباح، بدون أي حدث Meta)",
 
     summaryToday: "ربح اليوم",
     summary7d: "متوسط 7 أيام",

@@ -255,12 +255,11 @@ export type OrderStatus =
   | "confirmed"
   | "shipped"
   | "cancelled"
-  | "requires_human_intervention"
   | "internal_return"
-  /** 153: «مؤجل من الزبون» — before confirmation, one WhatsApp reminder, no stock, no agent, no Meta event. */
+  /** 153: «مؤجل» — before confirmation, one WhatsApp reminder, no stock, no agent, no Meta event. */
   | "customer_postponed"
-  /** 153: «مغلق: لم يكتمل» — not cancelled (no CancelledLead, not in agents' cancel rate); can be reopened. */
-  | "closed_incomplete";
+  /** 160: «لا يرد» — before confirmation; cancelled automatically 48 h after the first mark unless the customer writes. */
+  | "no_answer";
 
 export type OrderRow = {
   id: string;

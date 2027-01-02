@@ -7,6 +7,10 @@ import { AdminActionMenu, AdminBadge, AdminButton, AdminCard, AdminEmptyState } 
 import { ChatIcon, PhoneIcon } from "@/components/admin/AdminIcons";
 import { buildTelLink, buildWaMeLink } from "@/lib/whatsapp-inbox/wa-me";
 import { markBotOrderNoAnswerAction, setBotOrderStatusAction } from "./actions";
+import { PostponeForm } from "../../postponed/PostponeControls";
+import { CancelReasonPicker } from "@/components/admin/CancelReasonPicker";
+import { OrderStatusBadge } from "@/components/admin/OrderStatusBadge";
+import { durationAr } from "@/lib/orders/display-status";
 import { extraLinesCount, mainUnitPrice, parseExtraItems } from "@/lib/orders/order-lines";
 
 export type BotOrderRow = {
@@ -23,6 +27,10 @@ export type BotOrderRow = {
   call_outcome: string | null;
   call_attempts: number;
   last_call_attempt_at: string | null;
+  /** 160: since when it waits (the confirmation message, else the order), and the automatic cancel. */
+  confirm_sent_at?: string | null;
+  auto_cancel_at?: string | null;
+  postponed_until?: string | null;
   wa_conversation_id: string;
   /** The conversation's number, for «فتح في واتساب» / «اتصال». */
   wa_conversations?: { wa_id: string | null } | null;
@@ -52,11 +60,13 @@ function mainPrice(row: BotOrderRow): string {
 }
 
 const STATUS_LABEL: Record<string, string> = {
+  pending: "قيد الانتظار",
+  no_answer: "لا يرد",
+  customer_postponed: "مؤجل",
   confirmed: "مؤكد",
   cancelled: "ملغى",
   shipped: "تم التسليم",
-  delivered: "تم التوصيل",
-  returned: "مرتجع",
+  internal_return: "مرتجع",
 };
 
 const when = (iso: string) => new Date(iso).toISOString().slice(0, 16).replace("T", " ");
@@ -64,7 +74,7 @@ const when = (iso: string) => new Date(iso).toISOString().slice(0, 16).replace("
 function OrderCard({ row, canConfirm, canCancel }: { row: BotOrderRow; canConfirm: boolean; canCancel: boolean }) {
   const router = useRouter();
   const [pending, start] = useTransition();
-  const [notify, setNotify] = useState(true);
+  const [refusing, setRefusing] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const run = (fn: () => Promise<{ ok: true; notice?: string } | { ok: false; error: string }>, confirmText?: string) =>
@@ -98,13 +108,14 @@ function OrderCard({ row, canConfirm, canCancel }: { row: BotOrderRow; canConfir
         {row.delivery_address ? ` — ${row.delivery_address}` : ""}
       </p>
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
-        <AdminBadge size="sm" hue="sky">التوصيل مجاني</AdminBadge>
-        {row.call_outcome === "no_answer" ? (
+        <OrderStatusBadge order={row} />
+        {row.call_attempts > 0 ? (
           <AdminBadge size="sm" hue="amber">
-            لم يرد ({row.call_attempts}){row.last_call_attempt_at ? ` — ${when(row.last_call_attempt_at)}` : ""}
+            محاولات الاتصال: {row.call_attempts}
+            {row.last_call_attempt_at ? ` — ${when(row.last_call_attempt_at)}` : ""}
           </AdminBadge>
         ) : null}
-        <span className="ms-auto font-mono text-[12px] text-muted" dir="ltr">{when(row.created_at)}</span>
+        <span className="ms-auto text-[12px] font-semibold text-muted" suppressHydrationWarning>ينتظر منذ {durationAr(Date.now() - Date.parse(row.confirm_sent_at ?? row.created_at))}</span>
       </div>
 
       <div className="mt-3 flex items-center gap-2">
@@ -140,29 +151,33 @@ function OrderCard({ row, canConfirm, canCancel }: { row: BotOrderRow; canConfir
       </div>
 
       {canConfirm || canCancel ? (
-        <div className="mt-3 border-t border-line pt-3">
-          <div className="grid grid-cols-3 gap-2">
+        <div className="mt-3 space-y-2 border-t border-line pt-3">
+          {/* 160: four results only; the order leaves the list through one of them. */}
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {canConfirm ? (
               <AdminButton className="!min-h-[42px] !px-2" onClick={() => run(() => setBotOrderStatusAction(row.id, "confirmed"))} disabled={pending}>
-                مؤكد
+                أكّد
               </AdminButton>
             ) : null}
             {canConfirm ? (
-              <AdminButton variant="secondary" className="!min-h-[42px] !px-2" onClick={() => run(() => markBotOrderNoAnswerAction(row.id, notify))} disabled={pending}>
-                لم يرد
+              <AdminButton variant="secondary" className="!min-h-[42px] !px-2" onClick={() => run(() => markBotOrderNoAnswerAction(row.id, true))} disabled={pending}>
+                لا يرد
               </AdminButton>
             ) : null}
             {canCancel ? (
-              <AdminButton variant="danger" className="!min-h-[42px] !px-2" onClick={() => run(() => setBotOrderStatusAction(row.id, "cancelled"), "إلغاء هذا الطلب؟")} disabled={pending}>
-                ملغى
+              <AdminButton variant="danger" className="!min-h-[42px] !px-2" onClick={() => setRefusing((v) => !v)} disabled={pending}>
+                رفض
               </AdminButton>
             ) : null}
           </div>
-          {canConfirm ? (
-            <label className="mt-2 flex min-h-[32px] items-center gap-2 text-[13px] text-muted">
-              <input type="checkbox" className="h-4 w-4 accent-[var(--accent)]" checked={notify} onChange={(e) => setNotify(e.target.checked)} />
-              عند «لم يرد»: أرسل له رسالة واتساب
-            </label>
+          {canConfirm ? <PostponeForm orderId={row.id} onDone={() => router.refresh()} /> : null}
+          {refusing ? (
+            <CancelReasonPicker
+              busy={pending}
+              label="رفض الطلب"
+              onClose={() => setRefusing(false)}
+              onCancel={(reason, note) => run(() => setBotOrderStatusAction(row.id, "cancelled", reason, note))}
+            />
           ) : null}
         </div>
       ) : null}
@@ -196,7 +211,7 @@ export function BotOrdersView({
           <ul className="divide-y divide-line text-sm">
             {recent.map((row) => (
               <li key={row.id} className="flex flex-wrap items-center gap-2 py-2.5">
-                <AdminBadge size="sm" hue={row.status === "cancelled" ? "red" : "emerald"}>
+                <AdminBadge size="sm" hue={row.status === "cancelled" ? "red" : row.status === "no_answer" || row.status === "customer_postponed" ? "amber" : "emerald"}>
                   {STATUS_LABEL[row.status] ?? row.status}
                 </AdminBadge>
                 <span>{row.customer_name || "عميل"}</span>

@@ -53,6 +53,9 @@ const POSTPONE_RPCS = new Set([
   "order_postpone_customer_wrote",
   "order_postpone_bot_close",
   "order_postpone_reopen_for_bot",
+  // 160: the typed «yes» check, and the new delivery time of a confirmed order (update_order).
+  "order_typed_confirm_target",
+  "order_staff_postpone",
 ]);
 
 /** Long enough for the Messages API to fetch the image, short enough not to linger. */

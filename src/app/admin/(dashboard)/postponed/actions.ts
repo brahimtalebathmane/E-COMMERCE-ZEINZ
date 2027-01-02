@@ -6,6 +6,7 @@ import { canChangeOrderStatus, PERMISSIONS } from "@/lib/auth/permissions";
 import { createServiceClient } from "@/lib/supabase/service";
 import { pickerToIso } from "@/lib/orders/delivery-queues";
 import { updateOrderStatusWithEffects } from "@/lib/orders/update-status";
+import { isStaffCancelReason } from "@/lib/orders/cancel-reasons";
 import { callWaBot } from "@/lib/whatsapp/wa-bot-client";
 import {
   POSTPONE_DUE_KINDS,
@@ -16,10 +17,11 @@ import {
 } from "@/lib/orders/postponed";
 
 /**
- * 153b: orders the customer postponed before confirmation («مؤجل من الزبون»).
- * Every write goes through the database functions of 153b (one reminder only,
- * claimed once); the confirmation goes through the usual status path
- * (updateOrderStatusWithEffects: LeadSubmitted on confirm, as for any order).
+ * 153b / 160: «مؤجل» before confirmation. Every write goes through the
+ * database functions (one reminder only, claimed once; the 48 h automatic
+ * cancellation starts when that reminder went); confirming and cancelling go
+ * through the usual status path (updateOrderStatusWithEffects: LeadSubmitted on
+ * confirm, CancelledLead on cancel, the cancel reason required).
  */
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -37,7 +39,8 @@ const ERRORS: Record<string, string> = {
   past: "الموعد يجب أن يكون في المستقبل.",
   too_far: "أبعد موعد ممكن بعد 60 يوماً.",
   order_not_found: "الطلب غير موجود.",
-  not_open: "يمكن تأجيل الطلب قيد الانتظار فقط (الطلب المؤكد يؤجله المندوب).",
+  not_open: "هذا الطلب لم يعد قيد الانتظار.",
+  use_cancel: "اختر سبب الإلغاء.",
   not_found: "التأجيل غير موجود.",
   not_postponed: "الطلب لم يعد مؤجلًا.",
   not_scheduled: "التذكير أُرسل أو أُوقف من قبل.",
@@ -89,7 +92,9 @@ export async function postponeCustomerOrderAction(input: {
 }): Promise<PostponeResult<{ remindAt: string | null }>> {
   try {
     if (!UUID.test(input.orderId)) return { ok: false, error: "طلب غير صالح." };
-    if (!POSTPONE_REASONS.some((r) => r.key === (input.reason as PostponeReason))) return { ok: false, error: ERRORS.bad_reason };
+    // 160: the reason is optional («other» when none was picked).
+    const reason = input.reason ? input.reason : "other";
+    if (!POSTPONE_REASONS.some((r) => r.key === (reason as PostponeReason))) return { ok: false, error: ERRORS.bad_reason };
     if (!POSTPONE_DUE_KINDS.some((k) => k.key === (input.dueKind as PostponeDueKind))) return { ok: false, error: ERRORS.bad_time };
     let dueAt: string | null = null;
     if (input.dueKind === "exact") {
@@ -99,7 +104,7 @@ export async function postponeCustomerOrderAction(input: {
     const session = await assertMayChange();
     const { data, error } = await createServiceClient().rpc("order_customer_postpone", {
       p_order: input.orderId,
-      p_reason: input.reason,
+      p_reason: reason,
       p_due_kind: input.dueKind,
       p_due_at: dueAt,
       p_note: (input.note ?? "").trim().slice(0, 300) || null,
@@ -116,15 +121,34 @@ export async function postponeCustomerOrderAction(input: {
   }
 }
 
-/** «تغيير الموعد» / «إيقاف التذكير» / «إغلاق». */
+/** «تغيير الموعد» / «إيقاف التذكير» / «إلغاء» (160: a cancellation with its reason, no longer «مغلق: لم يكتمل»). */
 export async function postponementStaffAction(
   postponementId: string,
   action: "reschedule" | "stop" | "close",
   picker?: string | null,
+  cancelReason?: string | null,
+  cancelNote?: string | null,
 ): Promise<PostponeResult<{ reminderSent: boolean }>> {
   try {
     if (!UUID.test(postponementId)) return { ok: false, error: "تأجيل غير صالح." };
     if (!["reschedule", "stop", "close"].includes(action)) return { ok: false, error: "إجراء غير معروف." };
+    if (action === "close") {
+      if (!isStaffCancelReason(cancelReason)) return { ok: false, error: ERRORS.use_cancel };
+      const session = await assertAdminUser();
+      if (!canChangeOrderStatus(session.access, "cancelled")) throw new AuthError(403, "Forbidden");
+      const supabase = createServiceClient();
+      const { data: p } = await supabase.from("order_postponements").select("order_id").eq("id", postponementId).maybeSingle();
+      if (!p?.order_id) return { ok: false, error: ERRORS.not_found };
+      const r = await updateOrderStatusWithEffects(supabase, p.order_id as string, "cancelled", {
+        changedBy: session.access.userId,
+        cancelReason,
+        cancelNote: (cancelNote ?? "").trim().slice(0, 300) || null,
+        cancelSource: "staff",
+      });
+      if (!r.ok) return { ok: false, error: r.code === "invalid_transition" ? ERRORS.not_postponed : r.error };
+      revalidate();
+      return { ok: true, data: { reminderSent: false } };
+    }
     let at: string | null = null;
     if (action === "reschedule") {
       at = pickerToIso(picker ?? "");
@@ -183,37 +207,25 @@ export async function confirmPostponedOrderAction(orderId: string): Promise<Post
   }
 }
 
-/** «إعادة الفتح»: the same order back to the normal confirmation flow. */
-export async function reopenOrderAction(orderId: string): Promise<PostponeResult> {
-  try {
-    if (!UUID.test(orderId)) return { ok: false, error: "طلب غير صالح." };
-    const session = await assertMayChange();
-    const { data, error } = await createServiceClient().rpc("order_reopen_incomplete", {
-      p_order: orderId,
-      p_source: "staff",
-      p_user: session.access.userId,
-    });
-    if (error) return { ok: false, error: error.message };
-    const r = (data ?? {}) as Record<string, unknown>;
-    if (r.ok !== true) return { ok: false, error: errorText(r.error, "تعذّرت إعادة الفتح.") };
-    revalidate();
-    return { ok: true, data: null };
-  } catch (error) {
-    return fail(error, "تعذّرت إعادة الفتح.");
-  }
-}
-
-/** The owner's settings: hours before the automatic reminder, days before closing. */
-export async function savePostponeSettingsAction(input: { autoHours: number; closeDays: number }): Promise<PostponeResult> {
+/** The owner's settings: hours before the automatic reminder; the two automatic-cancel delays (48 h each by default). */
+export async function savePostponeSettingsAction(input: { autoHours: number; cancelHours: number; noAnswerHours: number }): Promise<PostponeResult> {
   try {
     const session = await assertOwnerUser();
     const hours = Number(input.autoHours);
-    const days = Number(input.closeDays);
+    const cancel = Number(input.cancelHours);
+    const noAnswer = Number(input.noAnswerHours);
     if (!Number.isInteger(hours) || hours < 1 || hours > 72) return { ok: false, error: "مدة التذكير التلقائي: رقم صحيح من 1 إلى 72 ساعة." };
-    if (!Number.isInteger(days) || days < 1 || days > 30) return { ok: false, error: "مدة الإغلاق: رقم صحيح من 1 إلى 30 يومًا." };
+    if (!Number.isInteger(cancel) || cancel < 1 || cancel > 720) return { ok: false, error: "مهلة إلغاء المؤجل: رقم صحيح من 1 إلى 720 ساعة." };
+    if (!Number.isInteger(noAnswer) || noAnswer < 1 || noAnswer > 720) return { ok: false, error: "مهلة إلغاء «لا يرد»: رقم صحيح من 1 إلى 720 ساعة." };
     const { error } = await createServiceClient()
       .from("automation_settings")
-      .update({ postpone_auto_hours: hours, postpone_close_days: days, updated_by: session.access.userId, updated_at: new Date().toISOString() })
+      .update({
+        postpone_auto_hours: hours,
+        postpone_cancel_hours: cancel,
+        no_answer_cancel_hours: noAnswer,
+        updated_by: session.access.userId,
+        updated_at: new Date().toISOString(),
+      })
       .eq("id", true);
     if (error) return { ok: false, error: error.message };
     revalidatePath("/admin/postponed");

@@ -1112,14 +1112,35 @@ async function cancel(agent: Agent, o: AgentOrder, reason: CancelReason, setting
 }
 
 /** Section 5: the customer cancelled an order an agent had accepted → the agent is told. */
-export async function notifyAgentCancelled(orderId: string, agentId: string, settings: AutomationSettings, deps: AgentDeps): Promise<string> {
+export async function notifyAgentCancelled(
+  orderId: string,
+  agentId: string,
+  settings: AutomationSettings,
+  deps: AgentDeps,
+  why: "customer" | "auto" = "customer",
+): Promise<string> {
   const o = await deps.store.agentOrder?.(orderId);
   const agent = await agentById(agentId, deps);
   if (!o || !agent) return "no_agent";
   const code = o.short_code ? `#${o.short_code}` : `#${o.id.slice(0, 6).toUpperCase()}`;
   const session = await deps.store.session?.(agent.id);
   if (session?.order_id === orderId) await deps.store.setSession?.(agent.id, null);
-  const r = await say(agent, `❌ أُلغي الطلب ${code}: ${productLabel(o)}، ${o.customer_name?.trim() || "—"}، ${o.delivery_area?.trim() || "—"}\nالزبون ألغى الطلب، لا تذهب إليه 🙏`, settings, deps, { purpose: "agent_cancelled" }, orderId);
+  // 160: the automatic cancel (no answer for 48 h): the agent brings the product back.
+  const tail =
+    why === "auto"
+      ? "أُلغي الطلب تلقائياً لأن الزبون لم يرد منذ 48 ساعة. لا تذهب إليه، وأعد المنتج إلى المخزن 🙏"
+      : "الزبون ألغى الطلب، لا تذهب إليه 🙏";
+  const r = await say(agent, `❌ أُلغي الطلب ${code}: ${productLabel(o)}، ${o.customer_name?.trim() || "—"}، ${o.delivery_area?.trim() || "—"}\n${tail}`, settings, deps, { purpose: "agent_cancelled" }, orderId);
+  return r.ok ? "sent" : r.reason;
+}
+
+/** 160: a short message to the agent holding an order (the customer wrote again after «لا يرد» / «مؤجل»). */
+export async function tellAgentAboutOrder(orderId: string, agentId: string, text: string, settings: AutomationSettings, deps: AgentDeps): Promise<string> {
+  const o = await deps.store.agentOrder?.(orderId);
+  const agent = await agentById(agentId, deps);
+  if (!o || !agent) return "no_agent";
+  const code = o.short_code ? `#${o.short_code}` : `#${o.id.slice(0, 6).toUpperCase()}`;
+  const r = await say(agent, `📣 الطلب ${code}: ${productLabel(o)}، ${o.customer_name?.trim() || "—"}\n${text}`, settings, deps, { purpose: "agent_order_notice" }, orderId);
   return r.ok ? "sent" : r.reason;
 }
 
@@ -1132,14 +1153,19 @@ export async function notifyAddOnAccepted(
   orderId: string,
   settings: AutomationSettings,
   deps: AgentDeps,
-  kind: "upsell" | "item" = "upsell",
+  kind: "upsell" | "item" | "edit" = "upsell",
 ): Promise<string> {
   if (!settings.agents_dispatch_enabled) return "off";
   const o = await deps.store.agentOrder?.(orderId);
   if (!o?.delivery_agent_id || !["accepted", "no_answer", "postponed"].includes(o.delivery_state ?? "")) return "no_agent";
   const agent = await agentById(o.delivery_agent_id, deps);
   if (!agent) return "no_agent";
-  const heading = kind === "item" ? "*تحديث الطلب: أضاف الزبون منتجاً* ✅" : "*تحديث الطلب: أضاف الزبون العرض التكميلي* ✅";
+  const heading =
+    kind === "edit"
+      ? "*تحديث الطلب: عدّل الزبون طلبه* ✏️"
+      : kind === "item"
+        ? "*تحديث الطلب: أضاف الزبون منتجاً* ✅"
+        : "*تحديث الطلب: أضاف الزبون العرض التكميلي* ✅";
   const lines = [agentHeader(o), heading];
   const many = agentLinesBlock(o);
   if (many.length) lines.push(...many);

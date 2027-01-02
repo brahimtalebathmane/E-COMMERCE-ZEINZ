@@ -57,6 +57,11 @@ export type AdminOrderRow = {
   /** Automation F (099): delivery agent progress and the agent holding the order. */
   delivery_state?: string | null;
   delivery_agent_id?: string | null;
+  /** 160: «مؤجل» / «لا يرد» marks and the automatic-cancel time. */
+  postponed_until?: string | null;
+  call_outcome?: string | null;
+  call_attempts?: number | null;
+  auto_cancel_at?: string | null;
   /** 109: ar / fr (null on old rows = ar). */
   customer_language?: string | null;
   /** 118: the customer's answer under the invoice (satisfied / problem). */

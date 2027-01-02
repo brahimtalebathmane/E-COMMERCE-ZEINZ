@@ -2,11 +2,12 @@
  * The automation phases that plug into the runtime: agents (E/F),
  * negotiation (C) and the daily report (G).
  */
-import { handleAgentMessage, notifyAddOnAccepted, notifyLocationUpdated, notifyPriceUpdate, resendOrder, runDispatchTick, runInteriorPayDue, runPostponedDue, type AgentDeps } from "./agents.ts";
+import { handleAgentMessage, notifyAddOnAccepted, notifyLocationUpdated, tellAgentAboutOrder, notifyPriceUpdate, resendOrder, runDispatchTick, runInteriorPayDue, runPostponedDue, type AgentDeps } from "./agents.ts";
 import { ensureInvoiceTemplates, runInvoiceTick, sendInvoiceManually, type InvoiceDeps } from "./invoice.ts";
 import { createNegotiation } from "./negotiation.ts";
 import { handleOwnerMessage, isOwnerPhone, runReportTick } from "./report.ts";
 import { ensurePostponeTemplates, handlePostponeButton, isPostponePayload, runPostponeTick, sendPostponeManually, type PostponeDeps } from "./postpone.ts";
+import { runAutoCancelTick, runConfirmWatchdog } from "./auto-cancel.ts";
 import type { WhatsAppProvider } from "../provider/types.ts";
 import type { AutomationRuntime } from "./runtime.ts";
 
@@ -32,6 +33,10 @@ export function extendAutomation(base: AutomationRuntime): Partial<AutomationRun
       itemsAdded: async (orderId) => notifyAddOnAccepted(orderId, await base.settings(), agentDeps, "item"),
       // 150: the customer sent a new location for an order an agent accepted.
       locationToAgent: async (orderId) => notifyLocationUpdated(orderId, await base.settings(), agentDeps),
+      // 160: update_order changed an order an agent holds (quantity / place): ONE message with the order as it is now.
+      orderEdited: async (orderId) => notifyAddOnAccepted(orderId, await base.settings(), agentDeps, "edit"),
+      // 160: a short notice to the agent holding the order (the new delivery time of a confirmed order).
+      agentNotice: async (orderId, agentId, text) => tellAgentAboutOrder(orderId, agentId, text, await base.settings(), agentDeps),
       // The owner's report number is never a customer: no bot run; a tap on «عرض التقرير» gets the report.
       owner: {
         is: async (waId) => isOwnerPhone(await base.settings(), waId),
@@ -82,8 +87,15 @@ export function extendAutomation(base: AutomationRuntime): Partial<AutomationRun
       { name: "report", run: (settings) => runReportTick(settings, { ...base.customer, siteUrl: base.siteUrl, db: base.db }) },
       // 118: the invoice and the feedback message of delivered orders.
       { name: "invoice", run: (settings) => runInvoiceTick(settings, invoiceDeps) },
-      // 153b: closes what waited long enough, then the due reminders (claimed once each).
+      // 153b: the due reminders (claimed once each); 160: the team told once when one cannot reach the customer.
       { name: "postpone", run: (settings) => runPostponeTick(settings, postponeDeps) },
+      // 160: the automatic cancel 48 h after «لا يرد» / the postponement reminder (stopped when the customer writes).
+      { name: "auto_cancel", run: (settings) => runAutoCancelTick(settings, { ...agentDeps, db: base.db }) },
+      // 160: a «تأكيد الطلب» tap still unanswered after 2 minutes is handled again (then the team is told).
+      {
+        name: "confirm_watchdog",
+        run: async (settings) => (settings.confirm_buttons_enabled ? runConfirmWatchdog({ db: base.db, app: base.customer.app, log: base.customer.log }, customerButton) : { state: "off" }),
+      },
     ],
   };
 }

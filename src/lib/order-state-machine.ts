@@ -1,24 +1,29 @@
 import type { OrderStatus } from "@/types";
 
 /**
- * Allowed order status transitions.
+ * Allowed order status transitions (mirror of order_status_transitions, 135 / 160).
  *
- * `internal_return` is a bookkeeping-only terminal state reachable from realized
+ * The seven statuses the team sees: قيد الانتظار، لا يرد، مؤجل، مؤكد، تم التسليم،
+ * مرتجع، ملغى. After confirmation «لا يرد» / «مؤجل» are marks on a confirmed
+ * order (the status stays confirmed: reports, treasury, commission, Meta).
+ *
+ * `internal_return` («مرتجع») is a bookkeeping-only terminal state reachable from realized
  * sales (`confirmed` / `shipped`). It removes the order from profit metrics
  * WITHOUT firing any Meta CAPI event (see `update-status.ts`), so Meta pixel
  * optimization models are never polluted with cancellation/refund signals.
  */
 export const ORDER_STATUS_TRANSITIONS: Record<OrderStatus, readonly OrderStatus[]> = {
-  pending: ["confirmed", "cancelled", "requires_human_intervention", "customer_postponed", "closed_incomplete"],
+  pending: ["confirmed", "cancelled", "customer_postponed", "no_answer"],
+  no_answer: ["pending", "confirmed", "customer_postponed", "cancelled"],
+  customer_postponed: ["pending", "confirmed", "no_answer", "cancelled"],
   confirmed: ["shipped", "cancelled", "internal_return"],
   shipped: ["internal_return"],
   cancelled: [],
-  requires_human_intervention: ["confirmed", "cancelled", "customer_postponed"],
   internal_return: [],
-  // 153: postponed before confirmation. Never → cancelled: it closes as «مغلق: لم يكتمل» (no CancelledLead).
-  customer_postponed: ["pending", "confirmed", "closed_incomplete"],
-  closed_incomplete: ["pending"],
 };
+
+/** Open and not confirmed yet (the confirmation flow, the call list, duplicate guards). */
+export const OPEN_UNCONFIRMED_STATUSES: readonly OrderStatus[] = ["pending", "no_answer", "customer_postponed"];
 
 export function assertValidOrderTransition(
   from: OrderStatus,
@@ -27,7 +32,7 @@ export function assertValidOrderTransition(
   if (from === to) {
     return { ok: true };
   }
-  const allowed = ORDER_STATUS_TRANSITIONS[from];
+  const allowed = ORDER_STATUS_TRANSITIONS[from] ?? [];
   if (!allowed.includes(to)) {
     return {
       ok: false,

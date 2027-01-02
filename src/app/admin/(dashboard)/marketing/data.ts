@@ -6,7 +6,7 @@ export type CampaignStatus = "draft" | "sending" | "paused" | "completed" | "fai
 export type AudienceType = "all_confirmed" | "by_product" | "manual" | "all_contacts" | "by_orders";
 
 /** 144: order statuses a by_orders audience can pick (orders.status, current status). */
-export const ORDER_AUDIENCE_STATUSES = ["pending", "confirmed", "shipped", "cancelled", "internal_return", "requires_human_intervention"] as const;
+export const ORDER_AUDIENCE_STATUSES = ["pending", "no_answer", "customer_postponed", "confirmed", "shipped", "cancelled", "internal_return"] as const;
 export type OrderAudienceStatus = (typeof ORDER_AUDIENCE_STATUSES)[number];
 
 export type CampaignRow = {

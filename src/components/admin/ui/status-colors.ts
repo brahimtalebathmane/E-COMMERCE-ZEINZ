@@ -57,14 +57,12 @@ export function orderStatusHue(status: OrderStatus): StatusHue {
       return "emerald";
     case "cancelled":
       return "slate";
-    case "requires_human_intervention":
-      return "red";
     case "internal_return":
       return "violet";
     case "customer_postponed":
-      return "amber";
-    case "closed_incomplete":
-      return "slate";
+      return "violet";
+    case "no_answer":
+      return "red";
     default:
       return "neutral";
   }

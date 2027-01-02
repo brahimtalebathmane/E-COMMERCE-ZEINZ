@@ -80,6 +80,9 @@ export type CustomerTexts = {
   locConfirmQuestion: string;
   /** 150: «تعديل الطلب» on a Nouakchott order: a new location or the address in writing. */
   editLocation: string;
+  /** 160: the «تعديل الطلب» list (the order keeps its status) and the answer to each row. */
+  editMenu: { body: string; button: string; section: string; rows: Record<"place" | "quantity" | "time" | "price" | "mistake", string> };
+  editAsk: Record<"place" | "quantity" | "time" | "price" | "mistake", string>;
   /** Section 3: negotiation sentences the tool hands the model word for word. */
   negAskLocation: string;
   /** Nouakchott discount (brief 2026-12-04): the station fee, 100, off; price = the new price with its currency. */
@@ -166,6 +169,19 @@ export const TEXTS: Record<Lang, CustomerTexts> = {
     locConfirmQuestion: "هل تؤكد الطلب؟",
     editLocation:
       "حسناً 👍 لتغيير موقع التوصيل، أرسل موقعك الجديد 📍 مباشرة أو اكتب عنوانك.\nولأي تعديل آخر، اكتبه هنا وسيتواصل معك فريقنا.",
+    editMenu: {
+      body: "ما الذي تريد تعديله في طلبك؟",
+      button: "اختر",
+      section: "تعديل الطلب",
+      rows: { place: "المكان", quantity: "الكمية", time: "وقت التوصيل", price: "السعر", mistake: "ضغطت بالخطأ" },
+    },
+    editAsk: {
+      place: "حسناً 👍 أرسل موقعك الجديد 📍 مباشرة أو اكتب اسم الحي والعنوان.",
+      quantity: "حسناً 👍 كم قطعة تريد؟",
+      time: "حسناً 👍 متى يناسبك التوصيل؟ اكتب اليوم والوقت.",
+      price: "حسناً 👍 اكتب لنا ما تريد بخصوص السعر.",
+      mistake: "لا بأس 👍 طلبك باقٍ كما هو.",
+    },
     negAskLocation: "أين أنت؟ في نواكشوط أم في الداخل؟ حتى أعرف هل أستطيع أن أخفض لك السعر",
     negDiscount: (d, p) => `بما أنك في نواكشوط، سنخصم لك رسوم محطة النقل ${d}، فيصبح السعر ${p}`,
     negInteriorFinal: (p) => `التوصيل إليك مجاني، ونحن من يدفع رسوم محطة النقل عنك، لذلك ${p} هو السعر النهائي 🙏`,
@@ -248,6 +264,19 @@ export const TEXTS: Record<Lang, CustomerTexts> = {
     locConfirmQuestion: "Confirmez-vous la commande ?",
     editLocation:
       "D'accord 👍 Pour changer le lieu de livraison, envoyez directement votre nouvelle position 📍 ou écrivez votre adresse.\nPour toute autre modification, écrivez-la ici, notre équipe vous contacte.",
+    editMenu: {
+      body: "Que souhaitez-vous modifier dans votre commande ?",
+      button: "Choisir",
+      section: "Modifier la commande",
+      rows: { place: "Le lieu", quantity: "La quantité", time: "L'heure de livraison", price: "Le prix", mistake: "Appuyé par erreur" },
+    },
+    editAsk: {
+      place: "D'accord 👍 Envoyez directement votre nouvelle position 📍 ou écrivez le quartier et l'adresse.",
+      quantity: "D'accord 👍 Combien de pièces souhaitez-vous ?",
+      time: "D'accord 👍 Quand la livraison vous convient-elle ? Écrivez le jour et l'heure.",
+      price: "D'accord 👍 Écrivez-nous ce que vous souhaitez au sujet du prix.",
+      mistake: "Pas de souci 👍 Votre commande reste telle quelle.",
+    },
     negAskLocation: "Où êtes-vous ? À Nouakchott ou à l'intérieur du pays ? Pour savoir si je peux vous baisser le prix",
     negDiscount: (d, p) => `Comme vous êtes à Nouakchott, nous vous retirons les frais de la gare de transport, ${d}, le prix devient donc ${p}`,
     negInteriorFinal: (p) => `La livraison chez vous est gratuite et c'est nous qui payons les frais de la gare de transport, donc ${p} est le prix final 🙏`,

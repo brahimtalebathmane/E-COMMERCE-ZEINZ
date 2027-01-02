@@ -35,7 +35,7 @@ type Portal = {
 const STATE: Record<string, string> = {
   offered: "معروض عليك",
   accepted: "مقبول",
-  no_answer: "لم يرد الزبون",
+  no_answer: "لا يرد",
   postponed: "مؤجل",
   delivered: "تم التسليم",
   cancelled: "ملغى",
@@ -104,7 +104,12 @@ export default async function AgentPortalPage({ params }: { params: Promise<{ to
             <li key={`${o.short_code ?? i}`} className="admin-card p-4">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-mono text-[15px] font-bold" dir="ltr">{o.short_code ? `#${o.short_code}` : "طلب"}</span>
-                <span className="rounded-full bg-fill px-2.5 py-0.5 text-[12px] font-medium">{STATE[o.state ?? ""] ?? "—"}</span>
+                <span className="flex items-center gap-1">
+                  <span className="rounded-full bg-fill px-2.5 py-0.5 text-[12px] font-medium">{STATE[o.state ?? ""] ?? "—"}</span>
+                  {o.state === "no_answer" || o.state === "postponed" ? (
+                    <span className="rounded-full bg-[var(--hue-emerald-bg)] px-2 py-0.5 text-[12px] font-medium text-[var(--hue-emerald-fg)]">مؤكد</span>
+                  ) : null}
+                </span>
               </div>
               <p className="mt-2 text-[16px] font-semibold">
                 {o.customer ?? "زبون"}

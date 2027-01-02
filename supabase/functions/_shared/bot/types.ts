@@ -300,6 +300,11 @@ export type CreateOrderResult =
     }
   | { ok: false; error: string; orderId?: string };
 
+export type EditOrderInput = { orderId: string; conversationId: string; quantity?: number | null; area?: string | null; address?: string | null };
+export type EditOrderResult =
+  | { ok: true; orderId: string; status: string; changed: Array<"quantity" | "place">; total: number; oldTotal: number; quantity: number; currency: string; deliveryAgentId: string | null; deliveryState: string | null }
+  | { ok: false; error: string; status?: string };
+
 export type AddItemInput = { orderId: string; conversationId: string; productId: string; quantity: number; requestKey: string };
 
 export type AddItemResult =
@@ -322,6 +327,8 @@ export interface AppClient {
   createOrder(input: CreateOrderInput): Promise<CreateOrderResult>;
   /** 140: another product (or more pieces) on the chat's open order (order_add_item, idempotent per requestKey). */
   addItem?(input: AddItemInput): Promise<AddItemResult>;
+  /** 160: «تعديل الطلب»: the place and / or the main product's quantity (the order keeps its status). */
+  editOrder?(input: EditOrderInput): Promise<EditOrderResult>;
   leadSubmitted(conversationId: string): Promise<{ state: string; reason?: string }>;
   /** kind "handoff": the chat went to a person; "notice": the team should know, the bot keeps going. */
   notifyHandoff(input: { conversationId: string; customerName: string | null; reason: string; kind?: "handoff" | "notice" | "voice" }): Promise<void>;
@@ -344,8 +351,11 @@ export type OrderActionInput = {
   /** The delivery agent who did it (order_status_history + delivery events). */
   agentId?: string | null;
   cancelReason?: string | null;
-  /** Who cancelled from WhatsApp (103): the customer's button or the agent. */
-  cancelSource?: "customer" | "agent" | null;
+  /** Who cancelled from WhatsApp (103): the customer's button or the agent; 160: «auto» = the 48 h automatic cancel. */
+  cancelSource?: "customer" | "agent" | "auto" | null;
+  cancelNote?: string | null;
+  /** 160: the automatic cancellation (re-checked by the app just before; no CancelledLead if never confirmed). */
+  autoCancel?: boolean;
 };
 
 export type OrderActionResult = { ok: true; status: string; unchanged?: boolean } | { ok: false; code?: string; error: string };

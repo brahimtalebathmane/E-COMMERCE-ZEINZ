@@ -29,13 +29,52 @@ export type AutomationActionResult =
  * Applies a status change asked by a customer button or a delivery agent.
  * The agent (when there is one) is written on the order_status_history row
  * this change created, and on the order's delivery fields (099).
+ *
+ * 160: a cancel carries its reason and who asked (customer / agent / auto).
+ * autoCancel = the 48 h automatic cancellation («لا يرد» / «مؤجل»): the order
+ * is re-checked just before (the customer may have written, the timer may
+ * have been cleared), and a never-confirmed order sends no CancelledLead.
  */
 export async function applyAutomationOrderAction(
   supabase: SupabaseClient,
-  input: { action: AutomationOrderAction; orderId: string; agentId?: string | null; cancelReason?: string | null },
+  input: {
+    action: AutomationOrderAction;
+    orderId: string;
+    agentId?: string | null;
+    cancelReason?: string | null;
+    cancelSource?: "customer" | "agent" | "auto" | null;
+    cancelNote?: string | null;
+    autoCancel?: boolean;
+  },
 ): Promise<AutomationActionResult> {
   const to = TARGET[input.action];
-  const result = await updateOrderStatusWithEffects(supabase, input.orderId, to, { changedBy: null });
+  let autoKind: string | null = null;
+  let skipMetaCancel = false;
+  if (input.autoCancel) {
+    if (to !== "cancelled") return { ok: false, code: "bad_request", error: "autoCancel is a cancel" };
+    const { data, error } = await supabase.rpc("order_auto_cancel_check", { p_order: input.orderId });
+    if (error) return { ok: false, code: "check_failed", error: error.message };
+    const c = (data ?? {}) as { ok?: boolean; kind?: string | null; confirmed_ever?: boolean };
+    if (c.ok !== true) return { ok: false, code: "auto_cancel_stale", error: "the order no longer qualifies" };
+    autoKind = c.kind ?? null;
+    skipMetaCancel = c.confirmed_ever !== true;
+  }
+  const result = await updateOrderStatusWithEffects(supabase, input.orderId, to, {
+    changedBy: null,
+    cancelReason: to === "cancelled" ? input.cancelReason ?? null : null,
+    cancelSource: to === "cancelled" ? input.cancelSource ?? (input.agentId ? "agent" : null) : null,
+    cancelNote: to === "cancelled" ? input.cancelNote ?? null : null,
+    skipMetaCancel,
+  });
+  if (input.autoCancel) {
+    const { error } = await supabase.rpc("order_auto_cancel_done", {
+      p_order: input.orderId,
+      p_ok: result.ok && !result.unchanged,
+      p_kind: autoKind,
+      p_error: result.ok ? (result.unchanged ? "unchanged" : null) : result.error,
+    });
+    if (error) console.warn("[automation] auto cancel bookkeeping failed", { orderId: input.orderId, error: error.message });
+  }
   if (!result.ok) return { ok: false, code: result.code, error: result.error };
   if (!result.unchanged && input.agentId) {
     const { error } = await supabase.rpc("automation_after_agent_transition", {

@@ -138,7 +138,19 @@ export default async function AdminHomePage() {
     deliveryCost: number;
     adSpend: number;
     productsMissingCost: number;
-    recent: { id: string; productName: string | null; phone: string | null; status: string; total: number; orderedAt: string }[];
+    recent: {
+      id: string;
+      productName: string | null;
+      phone: string | null;
+      status: string;
+      total: number;
+      orderedAt: string;
+      postponedUntil?: string | null;
+      deliveryState?: string | null;
+      deliveryAgentId?: string | null;
+      callOutcome?: string | null;
+      autoCancelAt?: string | null;
+    }[];
   };
   const [productsRes, summaryRes, opex, countryAutofills] = await Promise.all([
     // Owned-only, matching /admin/analytics: this KPI is deliberately the
@@ -231,6 +243,11 @@ export default async function AdminHomePage() {
           status: o.status as OrderStatus,
           total: num(o.total),
           orderedAt: String(o.orderedAt),
+          postponed_until: o.postponedUntil ?? null,
+          delivery_state: o.deliveryState ?? null,
+          delivery_agent_id: o.deliveryAgentId ?? null,
+          call_outcome: o.callOutcome ?? null,
+          auto_cancel_at: o.autoCancelAt ?? null,
         }))
       : [];
 

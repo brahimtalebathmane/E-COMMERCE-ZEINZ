@@ -152,8 +152,9 @@ export const ADMIN_ASSISTANT_TOOLS = [
               "confirmed",
               "shipped",
               "cancelled",
-              "requires_human_intervention",
               "internal_return",
+              "no_answer",
+              "customer_postponed",
             ],
             description: "Optional status filter.",
           },
@@ -184,7 +185,7 @@ export const ADMIN_ASSISTANT_TOOLS = [
     function: {
       name: "update_order_status",
       description:
-        "Change an order's status across the state machine (pending → confirmed/cancelled/requires_human_intervention, confirmed → shipped/cancelled/internal_return, shipped → internal_return). Setting it to 'confirmed' sends Meta LeadSubmitted (WhatsApp sales); the Meta Purchase is sent automatically after delivery ('shipped'), never on confirmation; 'cancelled' fires CancelledLead. 'internal_return' removes the order from profit metrics: from 'confirmed' (returned before delivery) it fires CancelledLead, from 'shipped' (returned after delivery) it fires nothing and the Purchase stays. For a shipped owned order returning to stock, pass return_disposition (resellable by default, or damaged). Invalid transitions are rejected.",
+        "Change an order's status across the state machine (pending → confirmed/cancelled, confirmed → shipped/cancelled/internal_return, shipped → internal_return). Setting it to 'confirmed' sends Meta LeadSubmitted (WhatsApp sales); the Meta Purchase is sent automatically after delivery ('shipped'), never on confirmation; 'cancelled' needs cancel_reason and fires CancelledLead. 'internal_return' removes the order from profit metrics: from 'confirmed' (returned before delivery) it fires CancelledLead, from 'shipped' (returned after delivery) it fires nothing and the Purchase stays. For a shipped owned order returning to stock, pass return_disposition (resellable by default, or damaged). Invalid transitions are rejected.",
       parameters: {
         type: "object",
         properties: {
@@ -196,9 +197,13 @@ export const ADMIN_ASSISTANT_TOOLS = [
               "confirmed",
               "shipped",
               "cancelled",
-              "requires_human_intervention",
               "internal_return",
             ],
+          },
+          cancel_reason: {
+            type: "string",
+            enum: ["refused", "price", "changed_mind", "unreachable", "wrong_number", "other"],
+            description: "Required with status cancelled: why the order is cancelled.",
           },
           return_disposition: {
             type: "string",

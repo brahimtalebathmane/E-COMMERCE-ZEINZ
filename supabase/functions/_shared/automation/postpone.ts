@@ -9,8 +9,12 @@
  *   - 24 h window open: a normal message with «اليوم» / «غدًا» / «لاحقًا»;
  *   - closed: the approved template zeinz_postponed_reminder (ar / fr);
  *   - closed and the template not approved yet: waiting_template, claimed
- *     again once approved, closed «مغلق: لم يكتمل» after N days without
- *     sending (order_postpone_close_due).
+ *     again once approved.
+ * 160: 48 h after the reminder actually reached the customer, the order is
+ * cancelled automatically (orders.auto_cancel_at, the auto_cancel tick phase).
+ * A reminder that did not reach the customer (template not approved, failed,
+ * opted out) never starts that: the order stays «مؤجل» with «لم يصل التذكير»
+ * and the team is told once (order_postpone_alert_claim).
  * The customer's taps come back here (handlePostponeButton).
  */
 import type { CreateTemplateResult, TemplateDefinition, TemplateInfo, TemplateMessage } from "../provider/types.ts";
@@ -102,6 +106,8 @@ async function call<T>(db: unknown, fn: string, args: Record<string, unknown> = 
 
 export type PostponeDeps = SendDeps & {
   db?: unknown;
+  /** 160: the team push when a reminder could not reach the customer. */
+  app?: { alert?: (input: { title: string; body: string; orderId?: string | null; conversationId?: string | null; kind?: string | null }) => Promise<void> };
   listTemplates?: () => Promise<TemplateInfo[]>;
 };
 
@@ -184,6 +190,7 @@ export async function sendPostponeReminder(id: string, settings: AutomationSetti
   const mark = async (status: PostponeSendResult["status"], error: string | null = null, channel: string | null = null, messageId: string | null = null) => {
     await call(deps.db, "order_postpone_mark", { p_postponement: id, p_status: status, p_channel: channel, p_message: messageId, p_error: error });
     deps.log("postpone: reminder", { id, status, channel, error });
+    if (status !== "sent") await reminderMissedAlert(id, error, deps);
     return { ok: status === "sent", status, error } satisfies PostponeSendResult;
   };
   const ctx = await call<Context>(deps.db, "order_postpone_context", { p_postponement: id });
@@ -231,6 +238,28 @@ export async function sendPostponeReminder(id: string, settings: AutomationSetti
   return mark("sent", null, sent.via === "template" ? "template" : "session", sent.messageId);
 }
 
+/** 160: the reminder did not reach the customer: the team is told ONCE (the order is not cancelled automatically). */
+async function reminderMissedAlert(id: string, error: string | null, deps: PostponeDeps): Promise<void> {
+  try {
+    const c = await call<{ ok: boolean; order_id?: string; short_code?: string | null; conversation_id?: string | null; error?: string | null }>(
+      deps.db,
+      "order_postpone_alert_claim",
+      { p_postponement: id },
+    );
+    if (!c?.ok || !c.order_id || !deps.app?.alert) return;
+    const code = c.short_code ? `#${c.short_code}` : `#${c.order_id.slice(0, 6).toUpperCase()}`;
+    await deps.app.alert({
+      title: "مؤجل: لم يصل التذكير",
+      body: `⚠️ ${code}: تذكير الطلب المؤجل لم يصل الزبون (${(c.error ?? error ?? "").slice(0, 90)}). لن يُلغى تلقائياً، تابعه بنفسك.`,
+      orderId: c.order_id,
+      conversationId: c.conversation_id ?? null,
+      kind: "postpone_reminder_failed",
+    });
+  } catch (e) {
+    deps.log("postpone: missed reminder alert failed", { id, error: e instanceof Error ? e.message : String(e) });
+  }
+}
+
 function inBackground(p: Promise<unknown>): Promise<unknown> | null {
   const edge = (globalThis as { EdgeRuntime?: { waitUntil(p: Promise<unknown>): void } }).EdgeRuntime;
   if (!edge) return p;
@@ -241,9 +270,12 @@ function inBackground(p: Promise<unknown>): Promise<unknown> | null {
 /** Tick phase (always on: it only acts on orders postponed after 153b). */
 export async function runPostponeTick(settings: AutomationSettings, deps: PostponeDeps): Promise<Record<string, unknown>> {
   if (!deps.db) return { state: "unsupported" };
-  const closed = (await call<number>(deps.db, "order_postpone_close_due", { p_limit: 20 })) ?? 0;
+  // 160: no more «مغلق: لم يكتمل» (the automatic cancel is the auto_cancel phase). The template's
+  // status is read again every 5 minutes while a language is not approved, or a reminder waits for it.
   const waiting = (await call<boolean>(deps.db, "order_postpone_waiting_template")) === true;
-  const status = waiting ? await templateStatus(settings, deps) : (settings.postpone_template_status ?? {});
+  const known = settings.postpone_template_status ?? {};
+  const notApproved = LANGS.some((l) => known[l] !== "APPROVED");
+  const status = waiting || notApproved ? await templateStatus(settings, deps) : known;
   const fresh: AutomationSettings = { ...settings, postpone_template_status: status };
   const ready = LANGS.filter((l) => status[l] === "APPROVED");
   const ids = (await call<string[]>(deps.db, "order_postpone_claim_due", { p_limit: PER_TICK, p_ready_languages: ready })) ?? [];
@@ -261,7 +293,7 @@ export async function runPostponeTick(settings: AutomationSettings, deps: Postpo
       })(),
     );
   }
-  return { state: "done", claimed: ids.length, closed };
+  return { state: "done", claimed: ids.length };
 }
 
 const CLAIM_ERROR: Record<string, string> = {

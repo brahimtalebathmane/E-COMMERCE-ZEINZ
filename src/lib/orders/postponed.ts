@@ -1,6 +1,8 @@
 /**
- * 153b: orders postponed by the customer before confirmation — labels and
- * types shared by the order modal and «المؤجلات». Pure (no I/O).
+ * 153b / 160: «مؤجل» before confirmation — labels and types shared by the
+ * order modal, the call list and «المؤجلات». Pure (no I/O). The reason is
+ * optional (none = «other»); ONE reminder goes at the time, and the order is
+ * cancelled automatically 48 h after that reminder if the customer never writes.
  */
 
 export const POSTPONE_REASONS = [
@@ -16,9 +18,12 @@ export const POSTPONE_DUE_KINDS = [
   { key: "tonight", label: "اليوم مساءً" },
   { key: "tomorrow", label: "غدًا" },
   { key: "in_3_days", label: "بعد 3 أيام" },
-  { key: "exact", label: "تاريخ ووقت محدد" },
+  { key: "in_week", label: "بعد أسبوع" },
+  { key: "exact", label: "تاريخ محدد" },
   { key: "unset", label: "لم يحدد" },
 ] as const;
+/** 160: the shortcuts offered to the team (unset is the bot's only). */
+export const STAFF_DUE_KINDS = POSTPONE_DUE_KINDS.filter((k) => k.key !== "unset");
 export type PostponeDueKind = (typeof POSTPONE_DUE_KINDS)[number]["key"];
 
 export const REASON_LABEL: Record<string, string> = Object.fromEntries(POSTPONE_REASONS.map((r) => [r.key, r.label]));
@@ -31,8 +36,8 @@ export const REMINDER_STATUS_LABEL: Record<string, string> = {
   waiting_template: "ينتظر اعتماد القالب",
   stopped: "أُوقف",
   cancelled: "أُلغي",
-  skipped: "لم يُرسل",
-  failed: "تعذّر الإرسال",
+  skipped: "لم يصل التذكير",
+  failed: "لم يصل التذكير",
   none: "بلا تذكير",
 };
 
@@ -91,8 +96,7 @@ export function fmtAt(iso: string | null | undefined): string {
 export function reminderLine(p: Pick<OrderPostponementInfo, "reminder_status" | "remind_at" | "reminder_sent_at" | "reminder_cancel_reason" | "close_at" | "response">): string {
   const s = REMINDER_STATUS_LABEL[p.reminder_status] ?? p.reminder_status;
   if (p.reminder_status === "scheduled" || p.reminder_status === "waiting_template") return `${s}: ${fmtAt(p.remind_at)}`;
-  if (p.reminder_status === "sent") return `${s} ${fmtAt(p.reminder_sent_at)}${p.close_at ? ` · يُغلق ${fmtAt(p.close_at)} إن لم يرد` : ""}`;
+  if (p.reminder_status === "sent") return `${s} ${fmtAt(p.reminder_sent_at)}`;
   if (p.reminder_status === "cancelled" && p.reminder_cancel_reason) return `${s}: ${CANCEL_REASON_LABEL[p.reminder_cancel_reason] ?? p.reminder_cancel_reason}`;
-  if (p.close_at) return `${s} · يُغلق ${fmtAt(p.close_at)}`;
   return s;
 }

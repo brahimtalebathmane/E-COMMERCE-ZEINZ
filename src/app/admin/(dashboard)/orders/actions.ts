@@ -6,6 +6,7 @@ import { assertAdminUser, assertPermission, AuthError } from "@/lib/auth/admin";
 import { canEditOrderDetails, PERMISSIONS, permissionForOrderStatus } from "@/lib/auth/permissions";
 import { requireCountryScope } from "@/lib/auth/country-scope";
 import { createServiceClient } from "@/lib/supabase/service";
+import { isStaffCancelReason } from "@/lib/orders/cancel-reasons";
 import { updateOrderStatusWithEffects, type MetaSideEffect } from "@/lib/orders/update-status";
 import { createOrderPhoneSchema } from "@/lib/validation/phone";
 import { lineTotal, quantityTotals } from "@/lib/orders/quantity-prices";
@@ -255,10 +256,19 @@ export type BulkStatusActionResult =
 export async function updateOrdersStatusBulkAction(
   orderIds: string[],
   nextStatus: OrderStatus,
+  cancelReason?: string | null,
+  cancelNote?: string | null,
 ): Promise<BulkStatusActionResult> {
   const uniqueIds = [...new Set(orderIds.filter(Boolean))];
   if (uniqueIds.length === 0) {
     return { ok: false, error: "No orders selected." };
+  }
+  // 160: «لا يرد» / «مؤجل» have their own buttons (attempt count, reminder); a cancel needs its reason.
+  if (nextStatus === "no_answer" || nextStatus === "customer_postponed") {
+    return { ok: false, error: "استعمل زر «لا يرد» أو «تأجيل» في نافذة الطلب." };
+  }
+  if (nextStatus === "cancelled" && !isStaffCancelReason(cancelReason)) {
+    return { ok: false, error: "اختر سبب الإلغاء." };
   }
 
   try {
@@ -276,6 +286,9 @@ export async function updateOrdersStatusBulkAction(
       const result = await updateOrderStatusWithEffects(supabase, orderId, nextStatus, {
         requestHeaders,
         changedBy: session.access.userId,
+        cancelReason: nextStatus === "cancelled" ? cancelReason : null,
+        cancelNote: nextStatus === "cancelled" ? cancelNote ?? null : null,
+        cancelSource: nextStatus === "cancelled" ? "staff" : null,
       });
       if (result.ok) succeededIds.push(orderId);
       else failedIds.push(orderId);

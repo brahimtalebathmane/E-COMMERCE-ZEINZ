@@ -121,8 +121,7 @@ export function permissionForOrderStatus(status: string): PermissionKey | null {
   if (status === "confirmed" || status === "shipped") return PERMISSIONS.confirm_orders;
   if (
     status === "cancelled" ||
-    status === "internal_return" ||
-    status === "requires_human_intervention"
+    status === "internal_return"
   ) {
     return PERMISSIONS.cancel_orders;
   }

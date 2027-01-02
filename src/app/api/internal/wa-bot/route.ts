@@ -3,7 +3,7 @@ import { isServiceCaller } from "@/lib/auth/service-bearer";
 import { notifyAdminsPush } from "@/lib/onesignal/post-order-notify";
 import { createServiceClient, normalizeEnv } from "@/lib/supabase/service";
 import { getPublicSiteUrl } from "@/lib/site-url";
-import { addBotOrderItem, createBotOrder, parseBotAddItemInput, parseBotOrderInput } from "@/lib/whatsapp/bot-orders";
+import { addBotOrderItem, createBotOrder, editBotOrder, parseBotAddItemInput, parseBotOrderInput } from "@/lib/whatsapp/bot-orders";
 import { applyAutomationOrderAction, sendAutomationAlert, setOrderPrice } from "@/lib/automation/orders";
 import { conversationWaId, handoffKind, notifyAllowed, notifyLink, wantsWaMe } from "@/lib/automation/notify";
 
@@ -63,6 +63,18 @@ export async function POST(request: Request) {
         return NextResponse.json(result, { status: result.ok ? 200 : 422 });
       }
 
+      // 160: «تعديل الطلب»: the bot changes the place / the main quantity itself (status unchanged).
+      case "edit_order": {
+        const orderId = typeof body.orderId === "string" ? body.orderId : "";
+        const conversationId = typeof body.conversationId === "string" ? body.conversationId : "";
+        if (!UUID.test(orderId) || !UUID.test(conversationId)) return NextResponse.json({ ok: false, error: "orderId and conversationId required" }, { status: 400 });
+        const quantity = body.quantity === undefined || body.quantity === null ? null : Number(body.quantity);
+        const area = typeof body.area === "string" ? body.area : null;
+        const address = typeof body.address === "string" ? body.address : null;
+        const result = await editBotOrder(createServiceClient(), { orderId, conversationId, quantity, area, address });
+        return NextResponse.json(result, { status: result.ok ? 200 : 422 });
+      }
+
       case "lead_submitted": {
         const id = typeof body.conversationId === "string" ? body.conversationId : "";
         if (!UUID.test(id)) return NextResponse.json({ error: "conversationId required" }, { status: 400 });
@@ -109,7 +121,20 @@ export async function POST(request: Request) {
         }
         const agentId = typeof body.agentId === "string" && UUID.test(body.agentId) ? body.agentId : null;
         const cancelReason = typeof body.cancelReason === "string" ? body.cancelReason.slice(0, 60) : null;
-        const result = await applyAutomationOrderAction(createServiceClient(), { action, orderId, agentId, cancelReason });
+        // 160: who asked for the cancel, its note, and the automatic cancellation (re-checked before it runs).
+        const cancelSource =
+          body.cancelSource === "customer" || body.cancelSource === "agent" || body.cancelSource === "auto" ? body.cancelSource : null;
+        const cancelNote = typeof body.cancelNote === "string" ? body.cancelNote.slice(0, 300) : null;
+        const autoCancel = body.autoCancel === true;
+        const result = await applyAutomationOrderAction(createServiceClient(), {
+          action,
+          orderId,
+          agentId,
+          cancelReason,
+          cancelSource: autoCancel ? "auto" : cancelSource,
+          cancelNote,
+          autoCancel,
+        });
         return NextResponse.json(result, { status: result.ok ? 200 : 409 });
       }
 

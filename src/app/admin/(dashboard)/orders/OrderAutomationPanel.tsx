@@ -15,6 +15,7 @@ import { canResendToAgents, ResendToAgentsButton } from "./ResendToAgentsButton"
 import { useAdminAccess } from "@/components/admin/AdminPermissionsContext";
 import { canEditOrderDetails } from "@/lib/auth/permissions";
 import { DELIVERY_LANGUAGES, LANGUAGE_LABEL, type DeliveryLanguage } from "@/lib/automation/logic";
+import { CANCEL_REASON_LABELS, CANCEL_SOURCE_LABELS } from "@/lib/orders/cancel-reasons";
 import { OrderPostponePanel } from "../postponed/PostponeControls";
 import { tomorrowPicker } from "@/lib/orders/postponed";
 
@@ -47,21 +48,14 @@ const CONFIRM_STATE_LABEL: Record<string, string> = {
   reminded_2: "تذكير ثانٍ",
   call_list: "قائمة الاتصال",
   confirmed: "أكّده الزبون بالزر",
-  edit_requested: "طلب الزبون التعديل",
+  edit_requested: "طلب الزبون التعديل (قديم)",
 };
 
-const CANCEL_REASON_LABEL: Record<string, string> = {
-  refused: "رفض الاستلام",
-  price: "السعر",
-  changed_mind: "غيّر رأيه",
-  unreachable: "لا يرد نهائياً",
-  wrong_number: "رقم خاطئ",
-  other: "أخرى",
-};
+const CANCEL_REASON_LABEL: Record<string, string> = CANCEL_REASON_LABELS;
 
 const SOURCE_LABEL: Record<string, string> = { admin: "موظف", agent: "مندوب", bot: "البوت" };
 
-const CANCEL_SOURCE_LABEL: Record<string, string> = { customer: "الزبون عبر واتساب", agent: "المندوب" };
+const CANCEL_SOURCE_LABEL: Record<string, string> = CANCEL_SOURCE_LABELS;
 
 // 153b: before confirmation the customer's postponement (reason + one reminder) is OrderPostponePanel;
 // this date picker stays for a confirmed order (the agent's postponement, default tomorrow 09:00).
@@ -328,7 +322,7 @@ export function OrderAutomationPanel({
 
       {OPEN_STATUSES.includes(info.status) ? (
         <div className="border-t border-line pt-3">
-          <label className="text-[11px] font-semibold uppercase tracking-wide text-muted">تأجيل الطلب</label>
+          <label className="text-[11px] font-semibold uppercase tracking-wide text-muted">مؤجل (بعد التأكيد)</label>
           {info.postponedUntil ? (
             <p className="mt-1 text-xs text-muted">مؤجل حالياً إلى {info.postponedUntil.slice(0, 16).replace("T", " ")}</p>
           ) : null}
@@ -345,7 +339,7 @@ export function OrderAutomationPanel({
               تأجيل
             </button>
           </div>
-          <p className="mt-1 text-xs text-muted">بتوقيت نواكشوط (مقترح: غدًا 09:00 إن لم يحدد الزبون موعدًا). يصلك والمندوبَ تنبيه «حان موعد الطلب المؤجل» مرة واحدة في موعده، ولا يُرسل للزبون شيء.</p>
+          <p className="mt-1 text-xs text-muted">بتوقيت نواكشوط (مقترح: غدًا 09:00 إن لم يحدد الزبون موعدًا). يبقى الطلب مؤكداً. يصل المندوبَ (أو الفريقَ إن لم يكن له مندوب) تنبيه مرة واحدة في موعده، ولا يُرسل للزبون شيء.</p>
         </div>
       ) : null}
     </div>

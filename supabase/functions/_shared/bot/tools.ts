@@ -40,7 +40,7 @@ export const TOOLS: Anthropic.Tool[] = [
   {
     name: "create_order",
     description:
-      'Create the order as soon as the customer confirms it: they sent their area (district, city or wilaya) after seeing the price, or said yes to "هل نؤكد طلبك؟". Do not ask for a name, an address or a summary first. Put EVERY product the customer clearly asked for in this one order (items: one entry per product with its quantity), never one order per product. Asking about a product or its price is not asking for it. If the customer already has a pending or confirmed order in this conversation, do not call this: use add_to_order.',
+      'Create the order as soon as the customer confirms it: they sent their area (district, city or wilaya) after seeing the price, or said yes to "هل نؤكد طلبك؟". Do not ask for a name, an address or a summary first. Put EVERY product the customer clearly asked for in this one order (items: one entry per product with its quantity), never one order per product. Asking about a product or its price is not asking for it. If the customer already has a pending or confirmed order in this conversation, do not call this: use add_to_order. A customer who is only undecided or wants to see the shop first gets NO order (answer, and record_area if they said where they are); one who says they will take it at a known later time (tomorrow, end of the month…) gets the order, then postpone_order with that time.',
     input_schema: {
       type: "object",
       properties: {
@@ -237,7 +237,7 @@ export const CANCEL_TOOL: Anthropic.Tool = {
 export const POSTPONE_TOOL: Anthropic.Tool = {
   name: "postpone_order",
   description:
-    "The customer clearly postpones their order that is NOT confirmed yet: they will call or write later, the money is not ready, they are travelling, they want to ask someone first. Records the postponement; the shop sends them ONE reminder at the time they said (or about a day later). Never use it for a confirmed order, never insist, never promise a phone call.",
+    "The customer clearly postpones their order that is NOT confirmed yet: they will call or write later, the money is not ready, they are travelling, they want to ask someone first, or they want it delivered at a later day/time. Also right after create_order when a new customer said they will take it at a known later time. Records «مؤجل»; the shop sends them ONE reminder at that time (or about a day later). For a confirmed order use update_order with deliver_at. Never insist, never promise a phone call.",
   input_schema: {
     type: "object",
     properties: {
@@ -248,7 +248,7 @@ export const POSTPONE_TOOL: Anthropic.Tool = {
       },
       when: {
         type: "string",
-        enum: ["tonight", "tomorrow", "in_3_days", "exact", "unset"],
+        enum: ["tonight", "tomorrow", "in_3_days", "in_week", "exact", "unset"],
         description: "When the customer said they will be ready. unset when they gave no time.",
       },
       at: { type: "string", description: "Only with when=exact: the day and time in Nouakchott, YYYY-MM-DD HH:MM (no time said: 10:00)." },
@@ -262,7 +262,7 @@ export const POSTPONE_TOOL: Anthropic.Tool = {
 export const CLOSE_POSTPONED_TOOL: Anthropic.Tool = {
   name: "close_postponed_order",
   description:
-    "The customer clearly says they no longer want the order they had postponed. Closes it as «not completed» (not a cancellation). Reply with one short polite line.",
+    "The customer clearly says they no longer want their order that is not confirmed yet (postponed, or we could not reach them). Cancels it (reason: changed their mind). Reply with one short polite line.",
   input_schema: { type: "object", properties: { reason: { type: "string", description: "Their reason in a few words, if they gave one." } } },
 };
 
@@ -272,6 +272,25 @@ export const SUMMARY_TOOL: Anthropic.Tool = {
   description:
     "The customer of an order that was postponed (now pending again) wants it delivered now: the shop sends the order summary with the «تأكيد الطلب» button right after your reply. Keep your reply to one short line. Never create a new order for it.",
   input_schema: { type: "object", properties: {} },
+};
+
+/**
+ * 160: «تعديل الطلب»: the place and the main product's quantity, changed by the
+ * bot itself; the order keeps its status (a confirmed order stays confirmed).
+ */
+export const UPDATE_ORDER_TOOL: Anthropic.Tool = {
+  name: "update_order",
+  description:
+    "The customer clearly asks to change their open order (pending or confirmed): the delivery place (area / address), the number of pieces of the main product, or, for a CONFIRMED order, the delivery day/time. Applies it now: the order keeps its status and needs no new confirmation; the shop sends the new summary and tells the delivery agent. For another product use add_to_order; for the time of an order not confirmed yet use postpone_order; for the price follow the shop's negotiation rules. Give only what changes.",
+  input_schema: {
+    type: "object",
+    properties: {
+      area: { type: "string", description: "The new delivery area as the customer wrote it (district, city or wilaya)." },
+      address: { type: "string", description: "The new address or landmark, if they gave more than the area." },
+      quantity: { type: "integer", minimum: 1, maximum: MAX_ORDER_QUANTITY, description: "The new total number of pieces of the main product." },
+      deliver_at: { type: "string", description: "Only for a confirmed order: the new delivery day and time in Nouakchott, YYYY-MM-DD HH:MM (no time said: 10:00)." },
+    },
+  },
 };
 
 /** Section 12 (usage_video_enabled): the product's usage video, on request. */
@@ -286,7 +305,8 @@ type Outcome = { ok: boolean; result: string };
 
 /** «transport company:», «compagnie (de transport):», «transporteur:» written for «شركة النقل:» in a French chat. */
 const INTERIOR_LABEL_OTHER_LANG = /\b(?:transport\s+company|compagnie(?:\s+de\s+transport)?|transporteur)\s*:/i;
-const ALREADY_ORDERED = "Already ordered in this conversation. Do not create it again. If the customer wants a change, call handoff_to_human.";
+const ALREADY_ORDERED =
+  "Already ordered in this conversation. Do not create it again. If the customer wants a change: update_order (place, quantity, or the delivery time of a confirmed order), postpone_order (the delivery time of an order not confirmed yet), add_to_order (another product).";
 const NO_OPEN_ORDER =
   "No open order in this conversation (the latest one is delivered or cancelled): this is a new order. Once the customer confirms (area or yes), call create_order with every product they asked for.";
 
@@ -416,7 +436,7 @@ export class ToolRunner {
   /** The chat's latest order when it is still open (pending / confirmed); a delivered or cancelled one means a new order. */
   private openOrder(): BotOrderRef | null {
     const latest = [...(this.ctx.orders ?? [])].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0];
-    return latest && (latest.status === "pending" || latest.status === "confirmed") ? latest : null;
+    return latest && ["pending", "no_answer", "customer_postponed", "confirmed"].includes(latest.status) ? latest : null;
   }
 
   /** items [{product_id, quantity}] (or the older product_id + quantity): catalog products, one line each, quantities summed. */

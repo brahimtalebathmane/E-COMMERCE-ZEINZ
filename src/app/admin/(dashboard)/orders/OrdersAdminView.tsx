@@ -29,6 +29,8 @@ import { ZeinaLoader } from "@/components/ZeinaLoader";
 import { prefetchOrderDetails } from "./order-prefetch";
 import { sanitizePhoneForMetaE164 } from "@/lib/meta-user-data";
 import { ConfirmDialog } from "@/components/admin/ConfirmDialog";
+import { OrderStatusBadge as SharedOrderStatusBadge } from "@/components/admin/OrderStatusBadge";
+import { CANCEL_REASON_LABELS, STAFF_CANCEL_REASONS, type StaffCancelReason } from "@/lib/orders/cancel-reasons";
 import { formatMoney } from "@/lib/currency";
 import {
   chunkIds,
@@ -55,7 +57,6 @@ import {
   AdminInput,
   AdminPageHeader,
   AdminSelect,
-  orderStatusHue,
   STATUS_HUE_CLASSES,
 } from "@/components/admin/ui";
 
@@ -142,14 +143,8 @@ const ALL_PRODUCTS = "__all__";
 const BULK_STATUS_CHUNK = 20;
 const BULK_DELETE_CHUNK = 100;
 
-const BULK_STATUS_OPTIONS: OrderStatus[] = [
-  "pending",
-  "confirmed",
-  "shipped",
-  "cancelled",
-  "requires_human_intervention",
-  "internal_return",
-];
+// 160: «لا يرد» / «مؤجل» are set one order at a time (each needs its own time or call).
+const BULK_STATUS_OPTIONS: OrderStatus[] = ["pending", "confirmed", "shipped", "cancelled", "internal_return"];
 
 type ProductTab = {
   id: string;
@@ -159,7 +154,8 @@ type ProductTab = {
   confirmed: number;
   shipped: number;
   cancelled: number;
-  needsAttention: number;
+  noAnswer: number;
+  postponed: number;
   internalReturn: number;
 };
 
@@ -176,21 +172,15 @@ function emptyCounts() {
     confirmed: 0,
     shipped: 0,
     cancelled: 0,
-    needsAttention: 0,
+    noAnswer: 0,
+    postponed: 0,
     internalReturn: 0,
   };
 }
 
-const OrderStatusBadge = memo(function OrderStatusBadge({
-  status,
-}: {
-  status: OrderStatus;
-}) {
-  return (
-    <AdminBadge hue={orderStatusHue(status)}>
-      {a.orderStatus[status]}
-    </AdminBadge>
-  );
+/** 160: the seven statuses as the team sees them, with the green «مؤكد» badge and the sub-line. */
+const OrderStatusBadge = memo(function OrderStatusBadge({ order }: { order: AdminOrderRow }) {
+  return <SharedOrderStatusBadge order={order} />;
 });
 
 /** Automation F: the delivery agent progress, with the agent who holds the order. */
@@ -259,6 +249,7 @@ function MetricPill({
     | "shipped"
     | "cancelled"
     | "attention"
+    | "postponed"
     | "return";
 }) {
   const hueMap = {
@@ -267,6 +258,7 @@ function MetricPill({
     shipped: "emerald",
     cancelled: "slate",
     attention: "red",
+    postponed: "violet",
     return: "violet",
   } as const;
   const hue = STATUS_HUE_CLASSES[hueMap[tone]];
@@ -551,6 +543,7 @@ export function OrdersAdminView({
   const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number } | null>(null);
   const filtersActive = hasServerFilters(filters);
   const [bulkStatusValue, setBulkStatusValue] = useState<OrderStatus | "">("");
+  const [bulkCancelReason, setBulkCancelReason] = useState<StaffCancelReason | "">("");
   const [bulkStatusApplying, setBulkStatusApplying] = useState(false);
   const [confirmState, setConfirmState] = useState<ConfirmState | null>(null);
   // The search is sent to the server 300ms after the last key stroke.
@@ -744,7 +737,8 @@ export function OrdersAdminView({
         counts.confirmed += tab.confirmed;
         counts.shipped += tab.shipped;
         counts.cancelled += tab.cancelled;
-        counts.needsAttention += tab.needsAttention;
+        counts.noAnswer += tab.noAnswer;
+        counts.postponed += tab.postponed;
         counts.internalReturn += tab.internalReturn;
       }
       return counts;
@@ -925,7 +919,7 @@ export function OrdersAdminView({
     });
   }
 
-  async function onBulkStatusChange(ids: string[], nextStatus: OrderStatus) {
+  async function onBulkStatusChange(ids: string[], nextStatus: OrderStatus, cancelReason: StaffCancelReason | null) {
     setBulkStatusApplying(true);
     // Same server action and rules as before (Meta events, stock, permissions),
     // sent in small chunks so a large "all matching" selection never runs into
@@ -934,7 +928,7 @@ export function OrdersAdminView({
     setBulkProgress({ done: 0, total: ids.length });
     try {
       for (const chunk of chunkIds(ids, BULK_STATUS_CHUNK)) {
-        const part = await updateOrdersStatusBulkAction(chunk, nextStatus);
+        const part = await updateOrdersStatusBulkAction(chunk, nextStatus, cancelReason);
         if (!part.ok) {
           toast.error(part.error);
           if (res.succeededIds.length === 0) return;
@@ -948,6 +942,7 @@ export function OrdersAdminView({
       }
       setSelectedIds(new Set());
       setBulkStatusValue("");
+      setBulkCancelReason("");
       if (res.failedIds.length > 0) {
         toast.warning(
           a.orders.bulkStatusResult
@@ -967,8 +962,13 @@ export function OrdersAdminView({
 
   function requestBulkStatusChange() {
     if (!bulkStatusValue || selectedCount === 0 || bulkStatusApplying) return;
+    if (bulkStatusValue === "cancelled" && !bulkCancelReason) {
+      toast.error("اختر سبب الإلغاء.");
+      return;
+    }
     const ids = [...selectedIds];
     const nextStatus = bulkStatusValue;
+    const cancelReason = nextStatus === "cancelled" && bulkCancelReason ? bulkCancelReason : null;
     setConfirmState({
       title: a.orders.confirmTitle,
       message:
@@ -979,7 +979,7 @@ export function OrdersAdminView({
       tone: "default",
       onConfirm: () => {
         setConfirmState(null);
-        void onBulkStatusChange(ids, nextStatus);
+        void onBulkStatusChange(ids, nextStatus, cancelReason);
       },
     });
   }
@@ -1128,9 +1128,8 @@ export function OrdersAdminView({
           <MetricPill label={a.orders.metricConfirmed} value={segmentCounts.confirmed} tone="confirmed" {...statusFilter("confirmed")} />
           <MetricPill label={a.orders.metricShipped} value={segmentCounts.shipped} tone="shipped" {...statusFilter("shipped")} />
           <MetricPill label={a.orders.metricCancelled} value={segmentCounts.cancelled} tone="cancelled" {...statusFilter("cancelled")} />
-          {segmentCounts.needsAttention > 0 ? (
-            <MetricPill label={a.orders.metricNeedsAttention} value={segmentCounts.needsAttention} tone="attention" {...statusFilter("requires_human_intervention")} />
-          ) : null}
+          <MetricPill label={a.orderStatus.no_answer} value={segmentCounts.noAnswer} tone="attention" {...statusFilter("no_answer")} />
+          <MetricPill label={a.orderStatus.customer_postponed} value={segmentCounts.postponed} tone="postponed" {...statusFilter("customer_postponed")} />
           {segmentCounts.internalReturn > 0 ? (
             <MetricPill label={a.orders.metricInternalReturn} value={segmentCounts.internalReturn} tone="return" {...statusFilter("internal_return")} />
           ) : null}
@@ -1198,9 +1197,25 @@ export function OrdersAdminView({
                       </option>
                     ))}
                   </AdminSelect>
+                  {bulkStatusValue === "cancelled" ? (
+                    <AdminSelect
+                      value={bulkCancelReason}
+                      disabled={bulkStatusApplying}
+                      onChange={(e) => setBulkCancelReason(e.target.value as StaffCancelReason | "")}
+                      className="!min-h-[40px] !py-1.5 !text-xs"
+                      aria-label="سبب الإلغاء"
+                    >
+                      <option value="">سبب الإلغاء</option>
+                      {STAFF_CANCEL_REASONS.map((r) => (
+                        <option key={r} value={r}>
+                          {CANCEL_REASON_LABELS[r]}
+                        </option>
+                      ))}
+                    </AdminSelect>
+                  ) : null}
                   <button
                     type="button"
-                    disabled={!bulkStatusValue || bulkStatusApplying}
+                    disabled={!bulkStatusValue || bulkStatusApplying || (bulkStatusValue === "cancelled" && !bulkCancelReason)}
                     className="min-h-[40px] rounded-lg border border-[var(--accent)] bg-brand px-3 py-1.5 text-xs font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
                     onClick={requestBulkStatusChange}
                   >
@@ -1276,7 +1291,7 @@ export function OrdersAdminView({
                     <div className="min-w-0 flex-1 space-y-2.5">
                       {/* Line 1: status, new, time, menu */}
                       <div className="flex items-center gap-2">
-                        <OrderStatusBadge status={o.status} />
+                        <OrderStatusBadge order={o} />
                         {isNew ? <NewOrderBadge /> : null}
                         {o.feedback_status === "problem" ? <AdminBadge hue="red" size="sm">شكوى</AdminBadge> : null}
                         <span className="ms-auto font-mono text-[12px] tabular-nums text-muted" dir="ltr">
@@ -1426,7 +1441,7 @@ export function OrdersAdminView({
                       </td>
                       <td className="px-4 py-3.5">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <OrderStatusBadge status={o.status} />
+                          <OrderStatusBadge order={o} />
                           {o.source === "manual" ? <ManualSaleBadge /> : null}
                           <DeliveryBadge
                             state={o.delivery_state}

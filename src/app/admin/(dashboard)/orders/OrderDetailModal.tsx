@@ -27,7 +27,11 @@ import { OrderEditDialog } from "./OrderEditDialog";
 import { OrderHistoryPanel } from "./OrderHistoryPanel";
 import { META_DELIVERY_TIMING_SINCE } from "@/lib/meta/delivery-timing";
 import { canCollect, CollectButton } from "./CollectionDialog";
-import { AdminBadge, orderStatusHue } from "@/components/admin/ui";
+import { AdminBadge } from "@/components/admin/ui";
+import { OrderStatusBadge } from "@/components/admin/OrderStatusBadge";
+import { CancelReasonPicker } from "@/components/admin/CancelReasonPicker";
+import type { StaffCancelReason } from "@/lib/orders/cancel-reasons";
+import { markNoAnswerAction } from "./call-actions";
 import { extraLinesCount, orderLines } from "@/lib/orders/order-lines";
 
 type Props = {
@@ -159,6 +163,7 @@ export function OrderDetailModal({ order, open, onClose, onDeleted, onOrderUpdat
   const titleId = useId();
   const [draftStatus, setDraftStatus] = useState<OrderStatus>("pending");
   const [returnDisposition, setReturnDisposition] = useState<"resellable" | "damaged">("resellable");
+  const [cancelReason, setCancelReason] = useState<{ reason: StaffCancelReason; note: string | null } | null>(null);
   const [saving, setSaving] = useState(false);
   const [mounted, setMounted] = useState(false);
   const saveLockRef = useRef(false);
@@ -189,6 +194,7 @@ export function OrderDetailModal({ order, open, onClose, onDeleted, onOrderUpdat
     if (!order) return;
     setDraftStatus(order.status);
     setReturnDisposition("resellable");
+    setCancelReason(null);
     setSaving(false);
   }, [order]);
 
@@ -198,6 +204,11 @@ export function OrderDetailModal({ order, open, onClose, onDeleted, onOrderUpdat
 
   async function onSaveChanges() {
     if (saveLockRef.current || saving || !hasChanges) return;
+    // 160: a cancel always carries its reason (picked under the list).
+    if (draftStatus === "cancelled" && !cancelReason) {
+      toast.error("اختر سبب الإلغاء.");
+      return;
+    }
     // «تم التسليم» always asks where the money went: status and treasury change together.
     if (draftStatus === "shipped" && onCollect && canCollect(currentOrder)) {
       onCollect(currentOrder.id);
@@ -217,7 +228,9 @@ export function OrderDetailModal({ order, open, onClose, onDeleted, onOrderUpdat
         body: JSON.stringify(
           draftStatus === "internal_return" && prevStatus === "shipped"
             ? { status: draftStatus, return_disposition: returnDisposition }
-            : { status: draftStatus },
+            : draftStatus === "cancelled" && cancelReason
+              ? { status: draftStatus, cancel_reason: cancelReason.reason, cancel_note: cancelReason.note }
+              : { status: draftStatus },
         ),
       });
       const json = (await res.json().catch(() => ({}))) as {
@@ -356,6 +369,8 @@ export function OrderDetailModal({ order, open, onClose, onDeleted, onOrderUpdat
               onDraftStatusChange={setDraftStatus}
               returnDisposition={returnDisposition}
               onReturnDispositionChange={setReturnDisposition}
+              cancelReason={cancelReason}
+              onCancelReasonChange={setCancelReason}
               saving={saving}
               hasChanges={hasChanges}
               onSaveChanges={() => void onSaveChanges()}
@@ -378,6 +393,8 @@ type SectionsProps = {
   /** Shipped owned order → internal_return: does the item go back into stock? */
   returnDisposition: "resellable" | "damaged";
   onReturnDispositionChange: (value: "resellable" | "damaged") => void;
+  cancelReason: { reason: StaffCancelReason; note: string | null } | null;
+  onCancelReasonChange: (value: { reason: StaffCancelReason; note: string | null } | null) => void;
   saving: boolean;
   hasChanges: boolean;
   onSaveChanges: () => void;
@@ -401,6 +418,8 @@ function OrderDetailSections({
   onDraftStatusChange,
   returnDisposition,
   onReturnDispositionChange,
+  cancelReason,
+  onCancelReasonChange,
   saving,
   hasChanges,
   onSaveChanges,
@@ -456,7 +475,7 @@ function OrderDetailSections({
       <section className="!bg-transparent !p-0">
         <div className="rounded-2xl bg-surface p-4">
           <div className="flex flex-wrap items-center gap-1.5">
-            <AdminBadge hue={orderStatusHue(order.status)}>{a.orderStatus[order.status]}</AdminBadge>
+            <OrderStatusBadge order={order} size="md" />
             {order.short_code ? (
               <span className="rounded-full bg-fill px-2 py-0.5 font-mono text-[12px] text-muted" dir="ltr">#{order.short_code}</span>
             ) : null}
@@ -518,20 +537,9 @@ function OrderDetailSections({
             value={draftStatus}
             onChange={(e) => onDraftStatusChange(e.target.value as OrderStatus)}
           >
-            {(
-              [
-                "pending",
-                "confirmed",
-                "shipped",
-                "cancelled",
-                "requires_human_intervention",
-                "internal_return",
-                "customer_postponed",
-                "closed_incomplete",
-              ] as OrderStatus[]
-            ).map((value) => {
-              // 153: «مؤجل من الزبون» goes through «تأجيل» (reason + time), never this list.
-              if (value === "customer_postponed" && value !== order?.status) return null;
+            {(["pending", "no_answer", "customer_postponed", "confirmed", "shipped", "internal_return", "cancelled"] as OrderStatus[]).map((value) => {
+              // 160: «مؤجل» (a time) and «لا يرد» (a call attempt) have their own buttons, never this list.
+              if ((value === "customer_postponed" || value === "no_answer") && value !== order?.status) return null;
               if (!canChangeOrderStatus(access, value) && value !== order?.status) return null;
               return (
                 <option key={value} value={value}>
@@ -540,6 +548,28 @@ function OrderDetailSections({
               );
             })}
           </select>
+          {draftStatus === "cancelled" && order.status !== "cancelled" ? (
+            cancelReason ? (
+              <p className="rounded-xl bg-fill p-3 text-sm">
+                سبب الإلغاء: {CANCEL_LABEL[cancelReason.reason] ?? cancelReason.reason}
+                {cancelReason.note ? ` — ${cancelReason.note}` : ""}{" "}
+                <button type="button" className="text-brand underline" onClick={() => onCancelReasonChange(null)}>
+                  تغيير
+                </button>
+              </p>
+            ) : (
+              <CancelReasonPicker
+                busy={saving}
+                label="اعتماد السبب"
+                onCancel={(reason, note) => onCancelReasonChange({ reason, note })}
+              />
+            )
+          ) : null}
+          {(order.status === "pending" || order.status === "no_answer" || order.status === "customer_postponed" ||
+            (order.status === "confirmed" && order.delivery_state !== "delivered")) &&
+          canChangeOrderStatus(access, "confirmed") ? (
+            <NoAnswerButton order={order} onOrderUpdated={onOrderUpdated} />
+          ) : null}
           {draftStatus === "internal_return" &&
           order.status === "shipped" &&
           order.products?.fulfillment_type !== "affiliate" ? (
@@ -1032,5 +1062,48 @@ function DeliveryCostEditor({
         {saving ? a.analytics.saving : a.analytics.save}
       </button>
     </div>
+  );
+}
+
+const CANCEL_LABEL: Record<string, string> = {
+  refused: "رفض الطلب",
+  price: "السعر",
+  changed_mind: "غيّر رأيه",
+  unreachable: "لا يرد",
+  wrong_number: "رقم خاطئ",
+  other: "سبب آخر",
+};
+
+/**
+ * 160: «لا يرد» in one click: counts the attempt, sends the customer the one
+ * «حاولنا الاتصال بكم» message of this order, starts the 48 h automatic cancel
+ * at the first mark. A confirmed order stays confirmed (the mark shows next to «مؤكد»).
+ */
+function NoAnswerButton({ order, onOrderUpdated }: { order: AdminOrderRow; onOrderUpdated: (orderId: string, patch: Partial<AdminOrderRow>) => void }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <button
+      type="button"
+      disabled={busy}
+      className="admin-btn-secondary w-full"
+      onClick={async () => {
+        setBusy(true);
+        const r = await markNoAnswerAction(order.id);
+        setBusy(false);
+        if (!r.ok) {
+          toast.error(r.error);
+          return;
+        }
+        toast.success(r.notice ?? "سُجّل «لا يرد».");
+        onOrderUpdated(
+          order.id,
+          order.status === "confirmed"
+            ? { call_outcome: "no_answer", call_attempts: (order.call_attempts ?? 0) + 1 }
+            : { status: "no_answer", call_attempts: (order.call_attempts ?? 0) + 1 },
+        );
+      }}
+    >
+      {busy ? "…" : `لا يرد${order.call_attempts ? ` (محاولات: ${order.call_attempts})` : ""}`}
+    </button>
   );
 }

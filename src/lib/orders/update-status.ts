@@ -3,6 +3,7 @@ import type { OrderStatus } from "@/types";
 import { assertValidOrderTransition } from "@/lib/order-state-machine";
 import { dispatchMetaEvent } from "@/lib/meta/dispatch";
 import { sendLeadSubmittedSafely } from "@/lib/meta/lead-submitted";
+import { cleanCancelNote, isStaffCancelReason } from "@/lib/orders/cancel-reasons";
 
 /** Confirmation payload describing the Meta CAPI side effect for an order status change. */
 export type MetaSideEffect =
@@ -26,7 +27,7 @@ export type OrderStatusChangeResult =
     }
   | {
       ok: false;
-      code: "not_found" | "invalid_transition" | "conflict" | "db_error";
+      code: "not_found" | "invalid_transition" | "conflict" | "db_error" | "cancel_reason_required";
       error: string;
     };
 
@@ -65,6 +66,15 @@ export async function updateOrderStatusWithEffects(
     changedBy?: string | null;
     /** Only used for shipped → internal_return; defaults to resellable. */
     returnDisposition?: ReturnDisposition | null;
+    /**
+     * 160: → cancelled. A staff member (changedBy set) must give a reason: the
+     * change is refused without one. Written with the source after the change.
+     */
+    cancelReason?: string | null;
+    cancelNote?: string | null;
+    cancelSource?: "staff" | "customer" | "agent" | "auto" | null;
+    /** 160: an automatic cancel of an order never confirmed sends no CancelledLead. */
+    skipMetaCancel?: boolean;
   } = {},
 ): Promise<OrderStatusChangeResult> {
   const { data: existing, error: fetchErr } = await supabase
@@ -96,6 +106,10 @@ export async function updateOrderStatusWithEffects(
   if (!transition.ok) {
     return { ok: false, code: "invalid_transition", error: transition.error };
   }
+  // 160: a staff cancellation always carries its reason (enforced here, not only in the forms).
+  if (nextStatus === "cancelled" && options.changedBy && !isStaffCancelReason(options.cancelReason)) {
+    return { ok: false, code: "cancel_reason_required", error: "اختر سبب الإلغاء." };
+  }
 
   const { data: newStatus, error: changeErr } = await supabase.rpc("change_order_status", {
     p_order_id: orderId,
@@ -121,6 +135,16 @@ export async function updateOrderStatusWithEffects(
   }
 
   const toStatus = ((newStatus as string | null) ?? nextStatus) as OrderStatus;
+  if (toStatus === "cancelled" && (options.cancelReason || options.cancelSource)) {
+    const source = options.cancelSource ?? (options.changedBy ? "staff" : null);
+    const patch: Record<string, string> = {};
+    if (options.cancelReason) patch.cancel_reason = options.cancelReason;
+    if (source) patch.cancel_source = source;
+    const note = cleanCancelNote(options.cancelNote);
+    if (note) patch.cancel_note = note;
+    const { error: reasonErr } = await supabase.from("orders").update(patch).eq("id", orderId).eq("status", "cancelled");
+    if (reasonErr) console.warn("[updateOrderStatusWithEffects] cancel reason not saved", { orderId, error: reasonErr.message });
+  }
   const result: OrderStatusChangeResult = {
     ok: true,
     orderId,
@@ -145,7 +169,7 @@ export async function updateOrderStatusWithEffects(
   }
 
   const sendsCancel =
-    toStatus === "cancelled" || (toStatus === "internal_return" && fromStatus === "confirmed");
+    !options.skipMetaCancel && (toStatus === "cancelled" || (toStatus === "internal_return" && fromStatus === "confirmed"));
   if (sendsCancel) {
     try {
       const cancel = await dispatchMetaEvent(supabase, orderId, "cancel", {

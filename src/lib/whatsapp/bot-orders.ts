@@ -219,7 +219,7 @@ export async function createBotOrder(
       };
     }
     // Some products are on an open order already: the bot adds the others to it (add_item), never a second order.
-    const open = recent.find((o) => (o.status === "pending" || o.status === "confirmed") && ids.some((id) => inOrder(o, id)));
+    const open = recent.find((o) => ["pending", "no_answer", "customer_postponed", "confirmed"].includes(o.status) && ids.some((id) => inOrder(o, id)));
     if (open) return { ok: false, error: "open_order", orderId: String(open.id) };
   }
 
@@ -484,7 +484,7 @@ export async function addBotOrderItem(supabase: SupabaseClient, input: BotAddIte
   const order = orderRes.data as AddOrderRow | null;
   // The order must belong to the chat that asks.
   if (!order || order.deleted_at || order.wa_conversation_id !== input.conversationId) return { ok: false, error: "order_not_found" };
-  if (order.status !== "pending" && order.status !== "confirmed") return { ok: false, error: "order_not_open", status: order.status };
+  if (!["pending", "no_answer", "customer_postponed", "confirmed"].includes(order.status)) return { ok: false, error: "order_not_open", status: order.status };
   if (productRes.error) return { ok: false, error: productRes.error.message };
   const product = productRes.data as unknown as ProductRow | null;
   if (!sellable(product)) return { ok: false, error: "product not available" };
@@ -536,5 +536,140 @@ export async function addBotOrderItem(supabase: SupabaseClient, input: BotAddIte
       merged: a.merged === true,
     },
     lines: botLines(r.lines),
+  };
+}
+
+// ---------------------------------------------------------------- 160: update_order
+
+export type BotEditInput = {
+  conversationId: string;
+  orderId: string;
+  quantity?: number | null;
+  area?: string | null;
+  address?: string | null;
+};
+
+export type BotEditResult =
+  | {
+      ok: true;
+      orderId: string;
+      status: string;
+      changed: Array<"quantity" | "place">;
+      total: number;
+      oldTotal: number;
+      quantity: number;
+      currency: string;
+      deliveryAgentId: string | null;
+      deliveryState: string | null;
+    }
+  | { ok: false; error: string; status?: string };
+
+const EDITABLE_STATUSES = ["pending", "no_answer", "customer_postponed", "confirmed"];
+
+/**
+ * 160: «تعديل الطلب» — the bot changes the place and the main product's
+ * quantity itself. The order keeps its status (a confirmed order stays
+ * confirmed and needs no new confirmation). A quantity is priced like
+ * create_order: the quantity offer of that quantity if there is one, else the
+ * unit price (the catalog price when the old unit price came from an offer).
+ */
+export async function editBotOrder(supabase: SupabaseClient, input: BotEditInput): Promise<BotEditResult> {
+  const { data, error } = await supabase
+    .from("orders")
+    .select(
+      "id, status, deleted_at, wa_conversation_id, product_id, quantity, unit_price, total_price, currency, upsell_items, delivery_area, delivery_address, delivery_agent_id, delivery_state, products(price, discount_price)",
+    )
+    .eq("id", input.orderId)
+    .maybeSingle();
+  if (error) return { ok: false, error: error.message };
+  const o = data as unknown as {
+    id: string;
+    status: string;
+    deleted_at: string | null;
+    wa_conversation_id: string | null;
+    product_id: string | null;
+    quantity: number | string | null;
+    unit_price: number | string | null;
+    total_price: number | string | null;
+    currency: string | null;
+    upsell_items: unknown;
+    delivery_area: string | null;
+    delivery_address: string | null;
+    delivery_agent_id: string | null;
+    delivery_state: string | null;
+    products: { price: number | string | null; discount_price: number | string | null } | null;
+  } | null;
+  // The order must belong to the chat that asks.
+  if (!o || o.deleted_at || o.wa_conversation_id !== input.conversationId) return { ok: false, error: "order_not_found" };
+  if (!EDITABLE_STATUSES.includes(o.status)) return { ok: false, error: "order_not_open", status: o.status };
+  if (o.delivery_state === "delivered") return { ok: false, error: "order_not_open", status: "delivered" };
+
+  const patch: Record<string, unknown> = {};
+  const changed: Array<"quantity" | "place"> = [];
+  const oldTotal = Number(o.total_price) || 0;
+  const curQ = Math.max(1, Number(o.quantity) || 1);
+  let newTotal = oldTotal;
+  let q = curQ;
+
+  if (input.quantity !== undefined && input.quantity !== null) {
+    q = Math.trunc(Number(input.quantity));
+    if (!Number.isFinite(q) || q < 1 || q > BOT_ORDER_MAX_QUANTITY) return { ok: false, error: "bad_quantity" };
+    if (q !== curQ && o.product_id) {
+      const lines = orderLines(o);
+      const main = lines[0];
+      const extrasTotal = lines.slice(1).reduce((s, l) => s + l.lineTotal, 0);
+      const offers = await quantityTotals(supabase, [
+        { productId: o.product_id, quantity: curQ },
+        { productId: o.product_id, quantity: q },
+      ]);
+      const catalog = Number(o.products?.discount_price ?? o.products?.price);
+      const hadOffer = offers.has(`${o.product_id}:${curQ}`);
+      const unit = hadOffer && Number.isFinite(catalog) && catalog > 0 ? catalog : main.unitPrice;
+      const mainTotal = Math.min(lineTotal(offers, o.product_id, q, unit), Math.round(unit * q * 100) / 100);
+      if (!(mainTotal > 0)) return { ok: false, error: "no_price" };
+      newTotal = Math.round((extrasTotal + mainTotal) * 100) / 100;
+      patch.quantity = q;
+      patch.unit_price = Math.round((mainTotal / q) * 100) / 100;
+      patch.total_price = newTotal;
+      changed.push("quantity");
+    }
+  }
+  const area = (input.area ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
+  const address = (input.address ?? "").replace(/\s+/g, " ").trim().slice(0, 300);
+  if (area && area !== (o.delivery_area ?? "")) {
+    patch.delivery_area = area;
+    if (!changed.includes("place")) changed.push("place");
+  }
+  if (address && address !== (o.delivery_address ?? "")) {
+    patch.delivery_address = address;
+    if (!changed.includes("place")) changed.push("place");
+  }
+  if (changed.length) {
+    const { error: upErr } = await supabase.from("orders").update(patch).eq("id", o.id).eq("status", o.status);
+    if (upErr) return { ok: false, error: upErr.message };
+    await supabase
+      .from("order_status_history")
+      .insert({
+        order_id: o.id,
+        old_status: null,
+        new_status: "customer edited",
+        changed_by: null,
+        detail: { via: "bot", changed, quantity: changed.includes("quantity") ? { from: curQ, to: q } : undefined, total: { from: oldTotal, to: newTotal } },
+      })
+      .then(({ error: hErr }) => {
+        if (hErr) console.warn("[bot-orders] edit history not saved", { orderId: o.id, error: hErr.message });
+      });
+  }
+  return {
+    ok: true,
+    orderId: o.id,
+    status: o.status,
+    changed,
+    total: newTotal,
+    oldTotal,
+    quantity: q,
+    currency: o.currency ?? "MRU",
+    deliveryAgentId: o.delivery_agent_id,
+    deliveryState: o.delivery_state,
   };
 }

@@ -399,3 +399,45 @@ behaviour the least), and why. Brief of 2026-12-02.
     from its own line; counts, rates, delivery cost and ad cost per order on the
     main product. Meta: one event per type and order, contents = every line.
 
+81. **Seven statuses (160, 2027-01-02).** The team sees قيد الانتظار، لا يرد،
+    مؤجل، مؤكد، تم التسليم، مرتجع، ملغى. Before confirmation «لا يرد» and
+    «مؤجل» are statuses (no_answer, customer_postponed); after confirmation
+    they are marks on a confirmed order (call_outcome / delivery_state no_answer,
+    postponed_until) shown as «لا يرد» / «مؤجل» with a green «مؤكد» badge: a mark
+    never changes the status. One definition: SQL `order_display_status`,
+    mirrored by `src/lib/orders/display-status.ts`. requires_human_intervention
+    and closed_incomplete are gone (161); «مرتجع داخلي» reads «مرتجع» (the value
+    stays internal_return).
+82. **One automatic cancel.** `orders.auto_cancel_at` / `auto_cancel_kind`:
+    «لا يرد» 48 h after the FIRST mark (later attempts never move it), «مؤجل»
+    48 h after the reminder actually reached the customer (before confirmation)
+    or after the agent's due time (after). A reminder that did not reach the
+    customer starts nothing: «لم يصل التذكير» and one team push. Any customer
+    message, a confirmation, delivery, cancel, a new postponement, staff back to
+    pending or a payment stops it (trigger + `order_auto_cancel_resume`). The
+    tick claims with a 10-minute lease and cancels through the app's own path
+    (`order_action cancel`, re-checked by `order_auto_cancel_check` just before);
+    never-confirmed orders send no CancelledLead. No customer message; the agent
+    holding it is told to bring the product back. At deploy no order was
+    cancelled retroactively: existing timers start from the deploy.
+83. **Every cancel has a reason.** Staff pick one (refused, price, changed_mind,
+    unreachable, wrong_number, other) + an optional note, single or bulk;
+    `updateOrderStatusWithEffects` refuses a staff cancel without it.
+    Automatic: unreachable / no_reply_after_reminder with cancel_source auto.
+84. **«تعديل الطلب» is a list, not a state.** المكان، الكمية، وقت التوصيل،
+    السعر، ضغطت بالخطأ; opening it changes nothing; the bot applies the place and
+    the quantity itself (update_order, quantity offers), the time through
+    «مؤجل», the price through the negotiation rule; «تأكيد الطلب» keeps working.
+85. **Typed «yes».** نعم / ايه / أكد / أكدلي / تمام / موافق / ok / oui /
+    confirmer (and one-letter typos of the longer words), alone, right after our
+    summary, a reminder or «هل نؤكد؟», confirm through the button's own path.
+    With a question, an objection, a delay or a negation the bot answers and asks
+    «هل نؤكد طلبك؟» again.
+86. **Night orders.** Summary + first reminder after 5 min as in the day; a
+    summary sent 22:00–07:59 gets its last reminder at 08:30 and reaches the
+    call list at 09:30. At most two reminders per order.
+87. **Confirm-button watchdog.** A «تأكيد الطلب» tap whose order is still
+    pending 2 minutes later is handled again once (confirm_tap_retries); if that
+    fails the team is told. Cause of the Dec 29–30 outage: extend.ts read
+    base.handlers.button at tap time after the runtime replaced it with its own
+    wrapper (endless recursion, wa-bot built from 4d35dc1), fixed in d2d1338.
